@@ -1,6 +1,6 @@
 // Bookmarks bar along the top of the dashboard (extension only, uses chrome.bookmarks and chrome.topSites).
 import { settings, on } from './store.js';
-import { h, iconEl, setOpen, dismissible } from './ui.js';
+import { h, iconEl, setOpen, dismissible, toggleOpen } from './ui.js';
 
 let bar;
 const favicon = (url) => { try { return `https://www.google.com/s2/favicons?sz=32&domain=${new URL(url).hostname}`; } catch { return ''; } };
@@ -14,7 +14,7 @@ function link(node) {
 function folder(title, children, icon = 'board') {
   const pop = h('div', { class: 'pop bm-pop', hidden: true }, ...children.map((c) => (c.url ? h('a', { class: 'link-row', href: c.url, target: target() },
     h('img', { src: favicon(c.url), alt: '' }), c.title || c.url) : '')));
-  const btn = h('button', { class: 'bm', onclick: () => setOpen(pop, pop.hidden) }, iconEl(icon), settings.linksOpts.iconsOnly ? '' : h('span', {}, title));
+  const btn = h('button', { class: 'bm', onclick: () => toggleOpen(pop) }, iconEl(icon), settings.linksOpts.iconsOnly ? '' : h('span', {}, title));
   const wrap = h('div', { class: 'anchor' }, btn, pop);
   dismissible(pop, () => setOpen(pop, false), [btn]);
   return wrap;

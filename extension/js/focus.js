@@ -278,7 +278,8 @@ export function initFocus({ topLeft, topRight }) {
       if (fresh.running && fresh.endsAt === state.endsAt) complete(); else state = fresh;
     }
     render();
-    requestAnimationFrame(() => setTimeout(tick, 250));
+    // Plain timers keep ticking in background tabs (animation frames pause), so sessions end on time.
+    setTimeout(tick, 250);
   };
   tick();
   apply();

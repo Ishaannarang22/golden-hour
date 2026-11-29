@@ -1,6 +1,6 @@
 // Links popover (top left) and optional search box.
 import { settings, saveSettings } from './store.js';
-import { h, iconEl, setOpen, dismissible } from './ui.js';
+import { h, iconEl, setOpen, dismissible, toggleOpen } from './ui.js';
 
 const ENGINES = {
   google: 'https://www.google.com/search?q=',
@@ -47,7 +47,7 @@ export function initLinks() {
         onclick: (e) => { e.preventDefault(); settings.links.splice(i, 1); saveSettings(); render(); },
       }, iconEl('close')))));
   render();
-  const btn = h('button', { class: 'tile', onclick: () => setOpen(pop, pop.hidden) }, iconEl('links'), 'Links');
+  const btn = h('button', { class: 'tile', onclick: () => toggleOpen(pop) }, iconEl('links'), 'Links');
   root.classList.add('anchor');
   root.append(btn, pop);
   dismissible(pop, () => { if (!settings.linksOpts.stayOpen) setOpen(pop, false); }, [btn]);

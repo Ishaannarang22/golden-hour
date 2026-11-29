@@ -1,0 +1,71 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { nextCron, parseCron, putCard, removeCard, addEvent, takeEvents, ensure, addSchedule, runDue, pruneExpired } from '../../bridge/canvas.mjs';
+
+const at = (y, m, d, h, mi) => new Date(y, m - 1, d, h, mi);
+
+test('cron: weekdays at 9 skips the weekend', () => {
+  assert.equal(nextCron('0 9 * * 1-5', at(2026, 11, 28, 10, 0)).toString(), at(2026, 11, 30, 9, 0).toString());
+});
+test('cron: steps, ranges and lists', () => {
+  assert.equal(nextCron('*/15 * * * *', at(2026, 11, 29, 4, 50)).getMinutes(), 0);
+  assert.equal(nextCron('30 8 1 * *', at(2026, 11, 29, 4, 50)).toString(), at(2026, 12, 1, 8, 30).toString());
+  assert.equal(nextCron('0 9,17 * * *', at(2026, 11, 29, 10, 0)).getHours(), 17);
+  assert.equal(nextCron('0 18 * * 7', at(2026, 11, 29, 4, 50)).getDay(), 0, 'day 7 means Sunday');
+});
+test('cron: rejects bad input', () => {
+  assert.throws(() => parseCron('61 * * * *'));
+  assert.throws(() => parseCron('* * *'));
+  assert.throws(() => nextCron('0 0 31 2 *'), /never runs/);
+});
+
+test('cards: create, update in place, validate, remove', () => {
+  const s = {}; ensure(s);
+  const a = putCard(s, { id: 'x', title: 'One' }, 'Bot');
+  assert.equal(a.created, true);
+  assert.equal(s.cards[0].place, 'stack');
+  assert.equal(s.cards[0].agent, 'Bot');
+  const b = putCard(s, { id: 'x', title: 'Two' }, 'Bot');
+  assert.equal(b.created, false);
+  assert.equal(s.cards.length, 1);
+  assert.equal(s.cards[0].title, 'Two');
+  assert.throws(() => putCard(s, { place: 'moon' }), /place/);
+  assert.throws(() => putCard(s, { kind: 'chart', chart: { type: 'pie' } }), /chart.type/);
+  assert.throws(() => putCard(s, { actions: [1, 2, 3, 4, 5] }), /actions/);
+  assert.ok(removeCard(s, 'x'));
+  assert.equal(s.cards.length, 0);
+});
+test('cards: ttl expires and is pruned', () => {
+  const s = {}; ensure(s);
+  putCard(s, { id: 'old', expiresAt: new Date(Date.now() - 1000).toISOString() });
+  putCard(s, { id: 'new', ttlMinutes: 10 });
+  assert.ok(pruneExpired(s));
+  assert.deepEqual(s.cards.map((c) => c.id), ['new']);
+});
+test('events: actions, checks, removeOnAction, delivered once per agent', () => {
+  const s = {}; ensure(s);
+  putCard(s, { id: 'q', actions: [{ id: 'yes' }], removeOnAction: true }, 'A');
+  putCard(s, { id: 'l', kind: 'list', items: [{ id: 'i1', text: 'x', done: false }] }, 'B');
+  addEvent(s, { cardId: 'l', type: 'check', itemId: 'i1', value: true });
+  assert.equal(s.cards.find((c) => c.id === 'l').items[0].done, true);
+  addEvent(s, { cardId: 'q', type: 'action', action: 'yes' });
+  assert.equal(s.cards.some((c) => c.id === 'q'), false);
+  assert.equal(takeEvents(s, { agent: 'a', peek: true }).length, 1);
+  assert.equal(takeEvents(s, { agent: 'A' }).length, 1);
+  assert.equal(takeEvents(s, { agent: 'A' }).length, 0, 'delivered events are not repeated');
+  assert.equal(takeEvents(s, { agent: 'B' }).length, 1);
+});
+test('schedules: one-off runs once, cron keeps going, bad input rejected', () => {
+  const s = {}; ensure(s);
+  addSchedule(s, { at: new Date(Date.now() - 1000).toISOString(), do: { type: 'task', title: 't' } }, 'A');
+  addSchedule(s, { cron: '* * * * *', do: { type: 'message', text: 'hi' } }, 'A');
+  s.schedules[1].nextRun = new Date(Date.now() - 1000).toISOString();
+  const ran = [];
+  assert.ok(runDue(s, (x) => ran.push(x.do.type)));
+  assert.deepEqual(ran.sort(), ['message', 'task']);
+  assert.equal(s.schedules.length, 1);
+  assert.ok(new Date(s.schedules[0].nextRun) > new Date());
+  assert.throws(() => addSchedule(s, { do: { type: 'task' } }), /exactly one/);
+  assert.throws(() => addSchedule(s, { at: 'soon', do: { type: 'task' } }), /valid/);
+  assert.throws(() => addSchedule(s, { at: new Date().toISOString(), do: { type: 'dance' } }), /do.type/);
+});

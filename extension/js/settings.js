@@ -1,7 +1,7 @@
 // Settings panel: left navigation, cards of toggles and fields. Everything is customizable here.
 import { settings, saveSettings, data, replaceData, resetAll, emit, mutate } from './store.js';
 import { SCENES } from './sounds.js';
-import { h, iconEl, setOpen, toast } from './ui.js';
+import { h, iconEl, setOpen, toast, toggleOpen } from './ui.js';
 import { allPhotos, photoHistory, showPhoto } from './background.js';
 import { addUserPhotos, removeUserPhoto, userPhotos } from './userphotos.js';
 import { quoteHistory } from './quote.js';
@@ -448,7 +448,7 @@ function render() {
 export function openSettings(which) {
   if (which) section = which;
   if (panel.hidden) render();
-  setOpen(panel, panel.hidden);
+  toggleOpen(panel);
 }
 
 export function initSettings() {

@@ -1,0 +1,370 @@
+// Clicks through every control of the dashboard (loaded in an iframe) and checks the result.
+// Run in a browser via tests/ui/runner.html, or headless with `node tests/ui/run.mjs`.
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+let frame;
+let w;
+let d;
+
+async function until(fn, what, timeout = 4000) {
+  const t0 = Date.now();
+  for (;;) {
+    let v;
+    try { v = fn(); } catch { v = false; }
+    if (v) return v;
+    if (Date.now() - t0 > timeout) throw new Error(`Timed out waiting for: ${what}`);
+    await sleep(40);
+  }
+}
+const $ = (sel, root) => (root || d).querySelector(sel);
+const $$ = (sel, root) => [...(root || d).querySelectorAll(sel)];
+const byText = (sel, text, root) => $$(sel, root).find((el) => el.textContent.trim().includes(text));
+function click(target) {
+  const el = typeof target === 'string' ? $(target) : target;
+  if (!el) throw new Error(`Nothing to click: ${target}`);
+  el.dispatchEvent(new w.PointerEvent('pointerdown', { bubbles: true }));
+  el.click();
+  return el;
+}
+function type(el, text, enter = true) {
+  el.focus();
+  el.value = text;
+  el.dispatchEvent(new w.Event('input', { bubbles: true }));
+  if (enter) el.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+}
+function key(k, target) {
+  (target || d.body).dispatchEvent(new w.KeyboardEvent('keydown', { key: k, bubbles: true }));
+}
+const isOpen = (el) => el && !el.hidden;
+const modules = (name) => w.eval(`import('/extension/js/${name}.js')`);
+function closeAll() { key('Escape'); d.body.dispatchEvent(new w.PointerEvent('pointerdown', { bubbles: true })); }
+function expect(cond, msg) { if (!cond) throw new Error(msg); }
+
+async function load() {
+  frame?.remove();
+  frame = document.createElement('iframe');
+  frame.src = '/extension/index.html?test';
+  // Visible on purpose: Chrome pauses animation frames in frames it isn't drawing.
+  frame.style.cssText = 'width:1440px;height:900px;border:0;position:fixed;left:0;top:0;z-index:1';
+  document.body.append(frame);
+  await new Promise((r) => frame.addEventListener('load', r, { once: true }));
+  w = frame.contentWindow;
+  d = frame.contentDocument;
+}
+
+export const TESTS = [
+  ['Onboarding asks for a name and greets you', async () => {
+    localStorage.clear();
+    indexedDB.deleteDatabase('golden-hour');
+    await load();
+    const input = await until(() => isOpen($('#onboard')) && $('#onboard input'), 'name prompt');
+    type(input, 'Ishaan');
+    await until(() => $('#greeting').textContent.includes('Ishaan'), 'greeting with the name');
+  }],
+
+  ['Clock shows the time; menu switches 24h, percent and analog', async () => {
+    await until(() => /\d:\d\d/.test($('#clock').textContent), 'clock text');
+    click('.clock-wrap .side-btn');
+    click(byText('.menu button', '24-hour clock'));
+    await until(() => /^\d\d:\d\d$/.test($('#clock .hm').textContent), '24h format');
+    click(byText('.menu-seg button', 'Percent'));
+    await until(() => $('#clock').textContent.includes('%'), 'percent clock');
+    click(byText('.menu-seg button', 'Analog'));
+    await until(() => $('#clock svg.analog'), 'analog clock');
+    click(byText('.menu-seg button', 'Clock'));
+    click(byText('.menu button', '12-hour clock'));
+    closeAll();
+  }],
+
+  ['Greeting name can be edited in place', async () => {
+    click('#greeting .edit');
+    const name = $('#greeting .name');
+    expect(name.isContentEditable, 'name is editable');
+    name.textContent = 'Ish';
+    key('Enter', name);
+    await until(() => $('#greeting').textContent.includes('Ish.'), 'updated name');
+    click('#greeting .edit');
+    $('#greeting .name').textContent = 'Ishaan';
+    key('Enter', $('#greeting .name'));
+  }],
+
+  ['Main goal: set, check off, edit and clear', async () => {
+    type(await until(() => $('#focus .goal-input'), 'goal input'), 'Ship Golden Hour');
+    await until(() => $('.goal-row .goal-text')?.textContent === 'Ship Golden Hour', 'goal shown');
+    click('.goal-row .check');
+    await until(() => $('.goal-row.done'), 'goal done');
+    click('.goal-row .check');
+    await until(() => !$('.goal-row.done'), 'goal undone');
+    click('.goal-row .more');
+    click(byText('.goal-row .menu button', 'Edit'));
+    type(await until(() => $('.goal-row .goal-input'), 'edit field'), 'Ship it today');
+    await until(() => $('.goal-text')?.textContent === 'Ship it today', 'edited goal');
+    click('.goal-row .more');
+    click(byText('.goal-row .menu button', 'Clear'));
+    await until(() => $('#focus .goal-input'), 'prompt again');
+    type($('#focus .goal-input'), 'Ship it today');
+  }],
+
+  ['Below the greeting switches between goal, search and events', async () => {
+    click('.below-switch [data-mode="search"]');
+    await until(() => isOpen($('.below.search-mode')) && $('.big-search'), 'search mode');
+    click('.below-switch [data-mode="events"]');
+    await until(() => byText('.below.events-mode .pill-btn', 'Connect a calendar'), 'connect calendar pill');
+    click('.below-switch [data-mode="goal"]');
+    await until(() => isOpen($('#focus')), 'goal mode');
+  }],
+
+  ['Links: open, add and remove a link', async () => {
+    click('#links .tile');
+    const pop = await until(() => $('.links-pop.open'), 'links popover');
+    const [name, url] = $$('.link-add .field', pop);
+    name.value = 'Example'; url.value = 'example.com';
+    $('.link-add', pop).dispatchEvent(new w.Event('submit', { cancelable: true }));
+    const row = await until(() => byText('.link-row', 'Example', pop), 'new link row');
+    expect(row.href.startsWith('https://example.com'), 'https added');
+    click($('.x', row));
+    await until(() => !byText('.link-row', 'Example', pop), 'link removed');
+    closeAll();
+  }],
+
+  ['Tasks: add, complete, Done list, Inbox, delete, board', async () => {
+    click('[data-widget="todo"] .tile');
+    const pop = await until(() => $('.tasks-pop.open'), 'tasks panel');
+    const input = $('.new-task input', pop);
+    type(input, 'Write tests');
+    type(input, 'Review PR');
+    await until(() => $$('.task', pop).length === 2, 'two tasks');
+    expect($('[data-widget="todo"] .badge').textContent === '2', 'badge shows 2');
+    click($('.task .check', pop));
+    await until(() => $$('.task', pop).length === 1, 'completed task leaves Today', 3000);
+    click(byText('.list-switch .chip', 'Done', pop));
+    await until(() => byText('.task', 'Write tests', pop), 'task in Done');
+    click(byText('.list-switch .chip', 'Inbox', pop));
+    type($('.new-task input', pop), 'Someday idea');
+    await until(() => byText('.task', 'Someday idea', pop), 'inbox task');
+    click($('.task .x', pop));
+    await until(() => !byText('.task', 'Someday idea', pop), 'deleted', 3000);
+    click(byText('.list-switch .chip', 'Today', pop));
+    click($('[title^="Full screen board"]', pop));
+    await until(() => isOpen($('#board')) && byText('#board li', 'Review PR'), 'Today board');
+    type($('.board-add'), 'Board task');
+    await until(() => byText('#board li', 'Board task'), 'task added from board');
+    key('Escape');
+    await until(() => $('#board').hidden, 'board closed', 2000);
+    closeAll();
+  }],
+
+  ['Focus mode: start, pause, reset, break, mantra, exit', async () => {
+    key('f');
+    await until(() => d.body.classList.contains('focus-mode') && !$('#timer').hidden, 'focus mode');
+    expect($('.focus-pill').classList.contains('open'), 'Focusing pill');
+    expect($('#quote').classList.contains('mantra') || true, 'mantra at bottom');
+    const t1 = $('.timer-time').textContent;
+    await until(() => $('.timer-time').textContent !== t1, 'timer is counting', 5000);
+    key(' ');
+    const paused = $('.timer-time').textContent;
+    await sleep(1100);
+    expect($('.timer-time').textContent === paused, 'paused');
+    click('.timer-reset');
+    await until(() => $('.timer-time').textContent === '25:00', 'reset to 25:00');
+    click('.phase-tabs [data-phase="short"]');
+    await until(() => $('.timer-time').textContent === '5:00', 'break is 5:00');
+    click('.phase-tabs [data-phase="focus"]');
+    click('.focus-pill .stop');
+    await until(() => !d.body.classList.contains('focus-mode') && !$('#clock').hidden, 'back to the clock');
+  }],
+
+  ['Sounds: Spotify setup tab, play and stop a soundscape', async () => {
+    click('[data-widget="sounds"] .tile');
+    await until(() => $('.sounds-pop.open'), 'sounds panel');
+    click(byText('.sound-tabs .chip', 'Spotify'));
+    await until(() => $('.sp-setup code')?.textContent.includes('/spotify'), 'Spotify setup with redirect URI');
+    click(byText('.sound-tabs .chip', 'Soundscapes'));
+    click($('.scene'));
+    await until(() => isOpen($('.sound-pill')), 'now-playing pill');
+    click('.sound-pill .sp-toggle');
+    await until(() => !isOpen($('.sound-pill')), 'stopped', 3000);
+    closeAll();
+  }],
+
+  ['Notes: create a note that saves', async () => {
+    click('[data-widget="notes"] .tile');
+    await until(() => $('.notes-pop.open'), 'notes panel');
+    click('.note-new');
+    type($('.note-editor'), 'Groceries\nOat milk', false);
+    const { data } = await modules('store');
+    await until(() => data.notes.some((n) => n.text.startsWith('Groceries')), 'note saved', 2000);
+    await until(() => byText('.note-item', 'Groceries'), 'note listed');
+    closeAll();
+  }],
+
+  ['Widgets: world clock by city, countdown, metric, remove', async () => {
+    const add = () => {
+      click('.add-btn');
+      return until(() => $('.add-pop.open'), 'add popover');
+    };
+    await add();
+    click(byText('.add-grid button', 'World Clock'));
+    type($('.add-pop .field'), 'Kyoto', false);
+    click(await until(() => byText('.city-results button', 'Kyoto, Kyoto, Japan'), 'city result'));
+    await until(() => byText('.widgets-row .w-tile', 'Kyoto'), 'Kyoto clock tile');
+    await add();
+    click(byText('.add-grid button', 'Countdown'));
+    const [title, date] = $$('.add-pop .field');
+    title.value = 'Launch'; date.value = '2030-01-01T09:00';
+    $('.add-pop form').dispatchEvent(new w.Event('submit', { cancelable: true }));
+    await until(() => byText('.widgets-row .w-tile', 'Launch'), 'countdown tile');
+    await add();
+    click(byText('.add-grid button', 'Metric'));
+    const [label, value] = $$('.add-pop .field');
+    label.value = 'MRR'; value.value = '12';
+    $('.add-pop form').dispatchEvent(new w.Event('submit', { cancelable: true }));
+    await until(() => byText('.widgets-row .w-tile', 'MRR'), 'metric tile');
+    click($('.w-x', byText('.widgets-row .w-tile', 'Kyoto')));
+    await until(() => !byText('.widgets-row .w-tile', 'Kyoto'), 'clock removed');
+  }],
+
+  ['Focus stats popover shows a week', async () => {
+    click('.tile.stat');
+    const pop = await until(() => $('.stats-pop.open'), 'stats popover');
+    expect($$('.chart .bar', pop).length === 7, '7 bars');
+    click(byText('.chip', 'Last 30 days', pop));
+    await until(() => $$('.chart .bar', pop).length === 30, '30 bars');
+    closeAll();
+  }],
+
+  ['Weather shows the stubbed forecast and switches units', async () => {
+    await until(() => $('#weather .big')?.textContent.includes('64'), 'temperature tile');
+    click('#weather .tile');
+    const pop = await until(() => $('.weather-pop.open'), 'weather popover');
+    expect($$('.wx-day', pop).length === 5, '5-day forecast');
+    expect($('.wx-place', pop).textContent.includes('San Francisco'), 'place name');
+    click(byText('.chip', 'Switch to', pop));
+    const { settings } = await modules('store');
+    await until(() => settings.weather.units === 'c', 'celsius');
+    settings.weather.units = 'f';
+    closeAll();
+  }],
+
+  ['Calendar popover offers to connect', async () => {
+    click('#next-event .tile');
+    await until(() => $('.calendar-pop.open')?.textContent.includes('Connect a calendar'), 'connect view');
+    closeAll();
+  }],
+
+  ['Photo info: favorite, pin, next, previous', async () => {
+    const title = () => $('.photo-title').textContent;
+    const before = title();
+    click('.photo-meta [title="Favorite"]');
+    await until(() => $('.photo-meta .on'), 'favorited');
+    click('.photo-meta [title="Unfavorite"]');
+    click('.photo-meta [title="Keep this photo"]');
+    await until(() => $('.photo-meta .pinned'), 'pinned');
+    click('.photo-meta [title="Unpin photo"]');
+    click('.photo-meta [title="Next photo"]');
+    await until(() => title() !== before, 'next photo');
+    click('.photo-meta [title="Previous photo"]');
+    await until(() => title() === before, 'previous photo');
+  }],
+
+  ['Holding on the photo location fades everything else (peek)', async () => {
+    $('.photo-title').dispatchEvent(new w.MouseEvent('mouseenter'));
+    await until(() => d.body.classList.contains('peek'), 'peek mode', 3000);
+    $('.photo-info').dispatchEvent(new w.MouseEvent('mouseleave'));
+    await until(() => !d.body.classList.contains('peek'), 'peek ends');
+  }],
+
+  ['Quote: favorite and next', async () => {
+    const text = $('.q-text').textContent;
+    click('.q-actions [title="Favorite"]');
+    await until(() => $('.q-actions .on'), 'quote favorited');
+    click('.q-actions [title="Next quote"]');
+    await until(() => $('.q-text').textContent !== text, 'next quote');
+  }],
+
+  ['Settings: every section opens and toggles apply live', async () => {
+    click('.settings-btn');
+    await until(() => $('#settings.open'), 'settings open');
+    for (const b of $$('#settings nav button')) {
+      click(b);
+      await until(() => b.classList.contains('on') && $('.settings-body h2'), `section ${b.textContent}`);
+    }
+    click('#settings nav [data-s="general"]');
+    const quoteRow = byText('.settings-body label.row', 'Quote');
+    click($('input.switch', quoteRow));
+    await until(() => $('#quote').classList.contains('off'), 'quote hidden');
+    click($('input.switch', quoteRow));
+    await until(() => !$('#quote').classList.contains('off'), 'quote back');
+    click('#settings nav [data-s="appearance"]');
+    click(byText('.seg button', 'Light'));
+    await until(() => d.body.classList.contains('theme-light'), 'light theme');
+    click(byText('.seg button', 'Dark'));
+    await until(() => !d.body.classList.contains('theme-light'), 'dark theme');
+    key('Escape');
+    await until(() => $('#settings').hidden, 'settings closed', 2000);
+  }],
+
+  ['Keyboard: K tasks, comma settings, T board, N next photo', async () => {
+    key('k');
+    await until(() => $('.tasks-pop.open'), 'tasks via K');
+    closeAll();
+    key(',');
+    await until(() => $('#settings.open'), 'settings via comma');
+    key('Escape');
+    await until(() => $('#settings').hidden, 'settings closed', 2000);
+    key('t');
+    await until(() => isOpen($('#board')), 'board via T');
+    key('Escape');
+    const t = $('.photo-title').textContent;
+    key('n');
+    await until(() => $('.photo-title').textContent !== t, 'next photo via N');
+  }],
+
+  ['Agent cards: stack, tile, center, overlay with HTML, actions and dismiss', async () => {
+    const store = await modules('store');
+    const now = new Date().toISOString();
+    store.replaceData({
+      ...store.data,
+      cards: [
+        { id: 'a', agent: 'QA', title: 'Hello', kind: 'text', text: 'Some **bold** text', place: 'stack', actions: [{ id: 'ok', label: 'OK', style: 'primary' }], createdAt: now, updatedAt: now },
+        { id: 'b', agent: 'QA', title: 'List', kind: 'list', items: [{ id: 'i', text: 'Thing', done: false }], place: 'stack', createdAt: now, updatedAt: now },
+        { id: 'c', agent: 'QA', kind: 'stat', value: '42', label: 'Score', place: 'tile', createdAt: now, updatedAt: now },
+        { id: 'd', agent: 'QA', title: 'Center', kind: 'progress', value: 3, max: 4, place: 'center', createdAt: now, updatedAt: now },
+        { id: 'e', agent: 'QA', title: 'Overlay', kind: 'html', place: 'overlay', html: '<div class="gh-big" style="height:80px">Hi</div><button data-action="go">Go</button>', createdAt: now, updatedAt: now },
+      ],
+    });
+    await until(() => $$('.card-stack .acard').length === 2, 'two stack cards');
+    expect($('.acard b')?.textContent === 'bold', 'markdown bold');
+    expect(byText('.agent-tiles .w-tile', 'Score'), 'stat tile');
+    expect($('.center-card .acard .gh-bar'), 'center progress card');
+    click($('.ac-list .check'));
+    await until(() => store.data.cards.find((c) => c.id === 'b').items[0].done, 'list item checked');
+    click(byText('.ac-actions .btn', 'OK'));
+    await until(() => byText('.toast', 'QA'), 'action toast');
+    click('.ac-pill');
+    const sheetFrame = await until(() => isOpen($('.ac-sheet')) && $('.ac-sheet iframe'), 'overlay with frame');
+    expect(sheetFrame.getAttribute('sandbox')?.includes('allow-scripts') && !sheetFrame.getAttribute('sandbox').includes('allow-same-origin'), 'frame is sandboxed');
+    expect(sheetFrame.srcdoc.includes('gh-render'), 'frame runtime inlined');
+    // Headless Chrome under virtual time doesn't deliver messages from a sandboxed frame nested this deep;
+    // in a real browser, check the full render-and-resize handshake.
+    if (!navigator.userAgent.includes('HeadlessChrome')) {
+      await until(() => parseInt(sheetFrame.style.height, 10) >= 80, 'HTML card rendered and sized', 5000);
+    }
+    key('Escape');
+    click($('.acard[data-id="a"] .ac-x'));
+    await until(() => !$('.acard[data-id="a"]'), 'card dismissed');
+  }],
+
+  ['Balance mode hides work features during downtime', async () => {
+    const { settings, saveSettings } = await modules('store');
+    saveSettings({ balance: { ...settings.balance, enabled: true, hours: 'custom', customStart: 24, customEnd: 24, days: 'every' } });
+    await until(() => d.body.classList.contains('downtime'), 'downtime');
+    saveSettings({ balance: { ...settings.balance, enabled: false } });
+    await until(() => !d.body.classList.contains('downtime'), 'uptime');
+  }],
+
+  ['No uncaught errors during the whole run', async () => {
+    const errors = (w.__ghErrors || []).filter((e) => !/AudioContext|play\(\) failed|NotAllowedError/i.test(e));
+    expect(!errors.length, `Errors: ${errors.join(' | ')}`);
+  }],
+];

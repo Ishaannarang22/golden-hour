@@ -1,6 +1,6 @@
 // Clock, greeting and the first-run name prompt.
 import { settings, saveSettings, on } from './store.js';
-import { h, iconEl, setOpen, dismissible } from './ui.js';
+import { h, iconEl, setOpen, dismissible, toggleOpen } from './ui.js';
 import { greetingMantra } from './mantras.js';
 
 let clockEl;
@@ -106,7 +106,7 @@ function clockMenu(wrap) {
     !settings.clock24 && h('button', { onclick: () => { saveSettings({ showAmPm: !settings.showAmPm }); fill(); render(); } }, settings.showAmPm ? 'Hide AM/PM' : 'Show AM/PM'),
   );
   fill();
-  const btn = h('button', { class: 'icon-btn side-btn right', title: 'Clock options', onclick: () => setOpen(menu, menu.hidden) }, iconEl('more'));
+  const btn = h('button', { class: 'icon-btn side-btn right', title: 'Clock options', onclick: () => toggleOpen(menu) }, iconEl('more'));
   wrap.append(btn, menu);
   dismissible(menu, () => setOpen(menu, false), [btn]);
 }

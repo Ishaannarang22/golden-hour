@@ -31,6 +31,7 @@ export function greetingMantra() {
   if (chosen !== undefined) return chosen;
   const m = settings.mantras;
   chosen = null;
+  if (!settings.name) return chosen;   // first visit: always greet
   if (m.enabled && Math.random() < (CHANCE[m.frequency] || 0)) {
     const p = pool();
     chosen = p[Math.floor(Math.random() * p.length)];

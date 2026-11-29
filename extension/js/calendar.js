@@ -1,7 +1,7 @@
 // Calendar (top right): next event chip + "Upcoming events" popover, from private iCal links.
 import { settings, saveSettings, on, emit } from './store.js';
 import { parseICS } from './ics.js';
-import { h, iconEl, setOpen, dismissible, toast } from './ui.js';
+import { h, iconEl, setOpen, dismissible, toast, toggleOpen } from './ui.js';
 
 const CACHE = 'gh.events';
 const TTL = 10 * 60_000;
@@ -113,7 +113,7 @@ function listView() {
 
 function render() {
   const nx = nextEvent();
-  const chip = h('button', { class: 'tile', title: 'Upcoming events', onclick: () => setOpen(pop, pop.hidden) },
+  const chip = h('button', { class: 'tile', title: 'Upcoming events', onclick: () => toggleOpen(pop) },
     h('span', { class: 'big' }, iconEl('calendar'), nx ? relative(nx.start).replace('in ', '') : ''),
     nx ? nx.title.slice(0, 22) : 'Calendar');
   pop.replaceChildren(

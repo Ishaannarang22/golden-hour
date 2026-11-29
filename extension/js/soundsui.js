@@ -1,6 +1,6 @@
 // Sounds pill (top left) and the Sounds panel: Soundscapes and Spotify tabs.
 import { settings, saveSettings, on, emit } from './store.js';
-import { h, iconEl, setOpen, dismissible, toast } from './ui.js';
+import { h, iconEl, setOpen, toggleOpen, dismissible, toast } from './ui.js';
 import { SCENES, play, stop, setVolume, playing, sceneLabel } from './sounds.js';
 import * as sp from './spotify.js';
 
@@ -192,9 +192,9 @@ export function initSoundsUI(container) {
       onclick: () => { stopSpotify(); playing() === s.id ? stop() : play(s.id); },
     }, h('span', { class: 'scene-name' }, s.label), playing() === s.id ? h('span', { class: 'scene-eq' }, h('i'), h('i'), h('i')) : '')));
 
-  const opener = h('button', { class: 'tile', title: 'Sounds', onclick: () => setOpen(panel, panel.hidden) }, iconEl('sound'), 'Sounds');
+  const opener = h('button', { class: 'tile', title: 'Sounds', onclick: () => toggleOpen(panel) }, iconEl('sound'), 'Sounds');
   const pill = h('div', { class: 'sound-pill' }, iconEl('sound'), label, toggle, skip, vol);
-  pill.addEventListener('click', (e) => { if (e.target === pill || e.target === label) setOpen(panel, panel.hidden); });
+  pill.addEventListener('click', (e) => { if (e.target === pill || e.target === label) toggleOpen(panel); });
   toggle.addEventListener('click', async () => {
     if (spotifyNow?.mode === 'remote') {
       await (spotifyNow.isPlaying ? sp.pause() : sp.resume()).catch((e) => toast(e.message));

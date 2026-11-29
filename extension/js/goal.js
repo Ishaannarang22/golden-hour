@@ -1,6 +1,6 @@
 // "What is your main goal for today?" — one goal per day, checkable, editable.
 import { data, mutate, on, today } from './store.js';
-import { h, iconEl, setOpen, dismissible } from './ui.js';
+import { h, iconEl, setOpen, dismissible, toggleOpen } from './ui.js';
 
 const CHEERS = ['Great work.', 'Nicely done.', 'That’s the one that mattered.', 'Way to go.', 'Done. Enjoy the rest of the day.'];
 let root;
@@ -38,7 +38,7 @@ function renderGoal(g) {
     h('button', { onclick: () => { setOpen(menu, false); editGoal(text, g); } }, iconEl('edit'), 'Edit'),
     h('button', { onclick: () => { setOpen(menu, false); clearGoal(); } }, iconEl('trash'), 'Clear'),
   );
-  const more = h('button', { class: 'icon-btn more', title: 'More', onclick: () => setOpen(menu, menu.hidden) }, iconEl('more'));
+  const more = h('button', { class: 'icon-btn more', title: 'More', onclick: () => toggleOpen(menu) }, iconEl('more'));
   const row = h('div', { class: `goal-row ${g.done ? 'done' : ''}` }, check, text, more, menu);
   const cheer = h('div', { class: 'goal-cheer' }, '');
   check.addEventListener('click', () => {

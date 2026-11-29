@@ -68,7 +68,8 @@ const toastRoot = () => document.getElementById('toasts');
 export function toast(text, { timeout = 3600, kind = '' } = {}) {
   const t = h('div', { class: `toast ${kind}` }, text);
   toastRoot().append(t);
-  requestAnimationFrame(() => t.classList.add('in'));
+  void t.offsetWidth;
+  t.classList.add('in');
   setTimeout(() => {
     t.classList.remove('in');
     t.addEventListener('transitionend', () => t.remove(), { once: true });
@@ -90,7 +91,8 @@ export function dismissible(panel, onClose, ignore = []) {
 export function setOpen(el, open) {
   if (open) {
     el.hidden = false;
-    requestAnimationFrame(() => requestAnimationFrame(() => el.classList.add('open')));
+    void el.offsetWidth; // apply the closed styles first so the open transition runs
+    el.classList.add('open');
   } else {
     el.classList.remove('open');
     const done = () => { if (!el.classList.contains('open')) el.hidden = true; };
@@ -98,6 +100,10 @@ export function setOpen(el, open) {
     setTimeout(done, 450);
   }
 }
+
+// Toggle by the open state, not `hidden`: a panel that is still fading out should reopen on click.
+export const isPanelOpen = (el) => el.classList.contains('open');
+export function toggleOpen(el) { setOpen(el, !isPanelOpen(el)); }
 
 export function escapeHtml(s) {
   return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));

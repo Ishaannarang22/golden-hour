@@ -35,7 +35,7 @@ export const DEFAULT_SETTINGS = {
   },
   weather: { units: 'f', place: null },   // place: {name, lat, lon} or null for auto
   calendar: { sources: [] },               // [{name, url}]
-  bridge: { url: 'http://localhost:7788', token: '', enabled: true },
+  bridge: { url: 'http://localhost:7788', token: '', enabled: false },
   agents: { allowHtml: true, hidden: [] },
   links: [
     { title: 'Gmail', url: 'https://mail.google.com' },
