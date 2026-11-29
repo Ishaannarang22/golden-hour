@@ -3,6 +3,7 @@ import { settings, saveSettings, data, mutate, on, emit, today } from './store.j
 import { h, iconEl, toast } from './ui.js';
 import { setQuoteMode } from './quote.js';
 import { currentGoal } from './goal.js';
+import { initStats } from './stats.js';
 import * as sound from './sounds.js';
 import { playSpotifyItem, spotifyPlaying } from './soundsui.js';
 
@@ -108,7 +109,11 @@ function complete() {
   closeSegment();
   state.running = false;
   state.remaining = 0;
-  if (wasFocus) state.count += 1;
+  if (wasFocus) {
+    state.count += 1;
+    const day = today();
+    mutate((d) => { d.focusSessions = { ...d.focusSessions, [day]: (d.focusSessions?.[day] || 0) + 1 }; }, { type: 'focus.session', day });
+  }
   save();
   if (settings.timer.chime) chime();
   notify(wasFocus ? 'Focus session complete. Time for a break.' : 'Break is over. Ready to focus?');
@@ -233,6 +238,7 @@ export function initFocus({ topLeft, topRight }) {
   // Top-right "Focused today" stat
   statEl = h('div', { class: 'tile stat', 'data-widget': 'focusStat', title: 'Minutes focused today' }, h('span', { class: 'big' }, '0m'), 'Focused today');
   topRight.prepend(statEl);
+  initStats(statEl);
 
   // Focus-mode top bar: "Focusing ■" pill and quick tools
   pillEl = h('div', { class: 'focus-pill' },

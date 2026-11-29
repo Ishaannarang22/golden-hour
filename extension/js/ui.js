@@ -56,6 +56,7 @@ export const icon = {
   copy: svg('<rect x="8" y="8" width="12" height="12" rx="2"/>' + P('M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3')),
   stash: svg(P('M4 13h4l1.5 2.5h5L16 13h4') + P('M4 13l2-8h12l2 8v6H4z') + P('M12 5v6') + P('M9.5 8.5L12 11l2.5-2.5')),
   block: svg('<circle cx="12" cy="12" r="8"/>' + P('M6.5 6.5l11 11')),
+  flag: svg(P('M5 21V4') + P('M5 4h11l-2 4 2 4H5')),
   board: svg('<rect x="3" y="4" width="18" height="16" rx="2"/>' + P('M7 9h10M7 13h7')),
 };
 

@@ -14,6 +14,8 @@ import { initSettings, openSettings } from './settings.js';
 import { initBoard, toggleBoard } from './board.js';
 import { initBridge } from './bridge.js';
 import { completeRedirect } from './spotify.js';
+import { initWidgets } from './widgets.js';
+import { initBelow } from './below.js';
 import { toast } from './ui.js';
 
 function applyVisibility() {
@@ -53,6 +55,8 @@ async function start() {
   initTasks(document.getElementById('dock'), { onExpand: () => toggleBoard(true) });
   initWeather();
   initCalendar();
+  initWidgets(topRight);
+  initBelow();
   initBoard();
   initBridge();
   applyVisibility();
