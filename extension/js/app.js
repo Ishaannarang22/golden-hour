@@ -12,6 +12,7 @@ import { initWeather } from './weather.js';
 import { initCalendar } from './calendar.js';
 import { initSettings, openSettings } from './settings.js';
 import { initBoard, toggleBoard } from './board.js';
+import { initBridge } from './bridge.js';
 
 function applyVisibility() {
   document.querySelectorAll('[data-widget]').forEach((el) => {
@@ -49,6 +50,7 @@ async function start() {
   initWeather();
   initCalendar();
   initBoard();
+  initBridge();
   applyVisibility();
   on('settings', applyVisibility);
   shortcuts();
