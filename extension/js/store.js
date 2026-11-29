@@ -21,7 +21,14 @@ export const DEFAULT_SETTINGS = {
     motion: true,                  // slow drift on the photo
   },
   timer: { work: 25, short: 5, long: 15, longEvery: 4, autoBreaks: true, chime: true, focusSound: 'none' },
-  sound: { volume: 0.5 },
+  sound: { volume: 0.5, last: 'rain', customUrl: '' },
+  focusMode: {
+    blockSites: false,
+    blocked: ['x.com', 'twitter.com', 'instagram.com', 'reddit.com', 'youtube.com', 'facebook.com', 'tiktok.com'],
+    blurBackground: false,
+    mantras: true,
+    stashes: [],
+  },
   weather: { units: 'f', place: null },   // place: {name, lat, lon} or null for auto
   calendar: { sources: [] },               // [{name, url}]
   bridge: { url: 'http://localhost:7788', token: '', enabled: true },

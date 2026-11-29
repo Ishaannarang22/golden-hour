@@ -6,6 +6,12 @@ import { initGoal } from './goal.js';
 import { initQuote } from './quote.js';
 import { initTasks, openTasks } from './tasks.js';
 import { initLinks, initSearch } from './links.js';
+import { initFocus } from './focus.js';
+import { initSoundsUI } from './soundsui.js';
+import { initWeather } from './weather.js';
+import { initCalendar } from './calendar.js';
+import { initSettings, openSettings } from './settings.js';
+import { initBoard, toggleBoard } from './board.js';
 
 function applyVisibility() {
   document.querySelectorAll('[data-widget]').forEach((el) => {
@@ -21,20 +27,28 @@ function shortcuts() {
     const k = e.key.toLowerCase();
     if (k === 'n') nextPhoto();
     if (k === 'k') openTasks();
+    if (k === ',') openSettings();
     if (k === '/') { e.preventDefault(); document.querySelector('#search input')?.focus(); }
   });
 }
 
 async function start() {
   initBackground();
-  const dock = document.getElementById('dock');
-  mountPhotoInfo(document.getElementById('bottom-left'), () => {});
-  initLinks();
-  initSearch();
+  const topLeft = document.querySelector('.top-left');
+  const topRight = document.querySelector('.top-right');
+  initSettings();
+  mountPhotoInfo(document.getElementById('bottom-left'), () => openSettings());
   initClock();
   initGoal();
   initQuote();
-  initTasks(dock);
+  initLinks();
+  initFocus({ topLeft, topRight });
+  initSoundsUI(topLeft);
+  initSearch();
+  initTasks(document.getElementById('dock'), { onExpand: () => toggleBoard(true) });
+  initWeather();
+  initCalendar();
+  initBoard();
   applyVisibility();
   on('settings', applyVisibility);
   shortcuts();

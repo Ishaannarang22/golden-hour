@@ -57,6 +57,7 @@ export function initSearch() {
   const form = document.getElementById('search');
   const input = h('input', { placeholder: 'Search', 'aria-label': 'Search the web' });
   form.append(iconEl('search'), input);
+  form.parentElement.append(form); // keep it last so it never leaves a gap when hidden
   form.addEventListener('submit', (e) => {
     e.preventDefault();
     const q = input.value.trim();

@@ -3,8 +3,16 @@
   "name": "Golden Hour",
   "version": "0.1.0",
   "description": "A calm California new tab: clock, daily focus, tasks, focus timer, soundscapes, weather and calendar.",
-  "chrome_url_overrides": { "newtab": "index.html" },
-  "permissions": ["geolocation"],
+  "chrome_url_overrides": {
+    "newtab": "index.html"
+  },
+  "permissions": [
+    "geolocation",
+    "declarativeNetRequest",
+    "alarms",
+    "tabs",
+    "notifications"
+  ],
   "host_permissions": [
     "http://localhost:7788/*",
     "http://127.0.0.1:7788/*",
@@ -13,5 +21,8 @@
     "https://calendar.google.com/*",
     "https://outlook.office365.com/*",
     "https://outlook.live.com/*"
-  ]
+  ],
+  "background": {
+    "service_worker": "sw.js"
+  }
 }

@@ -63,6 +63,7 @@ function render() {
 }
 
 export function setQuoteMode(m) {
+  if (m === mode) return;
   mode = m;
   root.style.opacity = '0';
   setTimeout(() => { render(); root.style.opacity = ''; }, 350);
