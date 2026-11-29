@@ -14,7 +14,6 @@ let layers;
 let front = 0;
 let current = null;
 let history = [];
-let failures = 0;
 
 function hash(str) {
   let x = 2166136261;
@@ -64,34 +63,50 @@ function load(url) {
   });
 }
 
-async function show(photo, { remember = true } = {}) {
+// A photo is committed (caption, history, saved choice) only after its image has loaded, so the
+// caption never names a photo that isn't on screen. Offline, the current photo simply stays.
+let showToken = 0;
+let offlineNoted = false;
+
+async function show(photo, { remember = true, attempt = 0 } = {}) {
   if (!photo) return;
-  if (current && remember) history.push(current.id);
+  const token = ++showToken;
+  const ok = await load(photo.preview).then(() => true, () => false);
+  if (token !== showToken) return;          // a newer request won
+  if (!ok) return failed(photo, remember, attempt);
+
+  if (current && remember && current !== photo) history.push(current.id);
   current = photo;
   if (remember) localStorage.setItem(STATE_KEY, JSON.stringify({ key: periodKey(), id: photo.id }));
   localStorage.setItem(HISTORY_KEY, JSON.stringify([photo.id, ...photoHistory().filter((x) => x !== photo.id)].slice(0, 60)));
   renderInfo();
   const target = layers[1 - front];
-  try {
-    // Low-res first for an instant paint, then swap in the full image on the same layer.
-    await load(photo.preview).catch(() => null);
-    if (current !== photo) return;
-    target.style.backgroundImage = `url("${photo.preview}")`;
-    swap(target);
-    const full = sized(photo);
-    await load(full);
-    if (current !== photo) return;
-    target.style.backgroundImage = `url("${full}")`;
-  } catch {
-    // Try a few other photos, then stop quietly (for example when offline) instead of looping.
-    failures += 1;
-    if (failures <= 3) next();
-    else if (failures === 4) { document.body.classList.remove('loading'); toast('Photos are unavailable right now. They\u2019ll come back when you\u2019re online.'); }
+  target.style.backgroundImage = `url("${photo.preview}")`;
+  swap(target);
+  emit('photo', photo);
+  // Sharpen with the full-size image when it arrives; if it can't load, the preview stays.
+  const full = sized(photo);
+  load(full).then(() => { if (current === photo && token === showToken) target.style.backgroundImage = `url("${full}")`; }, () => {});
+}
+
+function failed(photo, remember, attempt) {
+  // Offline, or several photos in a row failed: keep what's on screen and say so once.
+  if (!navigator.onLine || attempt >= 2) {
+    document.body.classList.remove('loading');
+    if (!offlineNoted) {
+      offlineNoted = true;
+      toast(navigator.onLine ? 'Photos aren\u2019t loading right now. Keeping this one.' : 'You\u2019re offline. New photos will load when you\u2019re back online.');
+    }
     return;
   }
-  failures = 0;
-  emit('photo', photo);
+  show(after(photo), { remember, attempt: attempt + 1 });
 }
+
+const after = (photo) => {
+  const list = pool();
+  const i = list.findIndex((p) => p.id === photo.id);
+  return list[(i + 1 + list.length) % list.length];
+};
 
 // 1920px is plenty for most screens; 3840px only for large or high-density displays.
 function sized(photo) {
@@ -107,14 +122,15 @@ function swap(target) {
 }
 
 export function next() {
-  const list = pool();
-  const i = current ? list.findIndex((p) => p.id === current.id) : -1;
-  show(list[(i + 1 + list.length) % list.length]);
+  if (!navigator.onLine) { failed(current, true, 0); return; }
+  show(current ? after(current) : pool()[0]);
 }
 export function prev() {
-  const id = history.pop();
+  const id = history[history.length - 1];
   const ph = allPhotos().find((p) => p.id === id);
-  if (ph) show(ph, { remember: false });
+  if (!ph) return;
+  // Only drop it from history once it's actually on screen.
+  show(ph, { remember: false }).then(() => { if (current === ph) history.pop(); });
 }
 
 function toggleFavorite() {
@@ -173,6 +189,11 @@ export function showPhoto(id) {
 export async function initBackground() {
   // Your uploaded photos live in IndexedDB. Never let a slow or stuck database hold up the first paint.
   await Promise.race([loadUserPhotos(), new Promise((r) => setTimeout(r, 400))]);
+  addEventListener('online', () => {
+    offlineNoted = false;
+    if (!current) show(choose(), { remember: false });
+  });
+  addEventListener('offline', () => { offlineNoted = false; });
   layers = [...document.querySelectorAll('.bg-layer')];
   document.body.classList.toggle('motion', settings.photos.motion);
   on('settings', () => document.body.classList.toggle('motion', settings.photos.motion));

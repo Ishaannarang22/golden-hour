@@ -31,14 +31,15 @@ async function direct() {
 
 export async function refreshEvents(force = false) {
   const cached = JSON.parse(localStorage.getItem(CACHE) || 'null');
-  if (!force && cached && Date.now() - cached.at < TTL) {
+  if (cached && (!navigator.onLine || (!force && Date.now() - cached.at < TTL))) {
     events = cached.events;
   } else if (settings.calendar.sources.length) {
     try {
       events = await direct().catch(fromBridge);
       localStorage.setItem(CACHE, JSON.stringify({ at: Date.now(), events }));
     } catch {
-      toast('Could not load your calendar. Check the iCal link in Settings > Calendar.');
+      if (cached) events = cached.events;
+      if (navigator.onLine) toast('Could not load your calendar. Check the iCal link in Settings > Calendar.');
     }
   } else {
     events = [];
@@ -132,5 +133,6 @@ export function initCalendar() {
   dismissible(pop, () => setOpen(pop, false), [root]);
   refreshEvents(false);
   setInterval(() => refreshEvents(false), 60_000);
+  addEventListener('online', () => refreshEvents(true));
   on('calendar-sources', () => refreshEvents(true));
 }

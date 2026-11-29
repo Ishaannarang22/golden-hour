@@ -39,6 +39,7 @@ async function fetchWeather(force = false) {
   const cached = JSON.parse(localStorage.getItem(CACHE) || 'null');
   const unitKey = settings.weather.units + JSON.stringify(settings.weather.place);
   if (!force && cached && Date.now() - cached.at < TTL && cached.unitKey === unitKey) return cached;
+  if (!navigator.onLine && cached) return cached;   // offline: last forecast beats an error
   const place = await locate();
   const u = settings.weather.units === 'c' ? 'celsius' : 'fahrenheit';
   const url = `https://api.open-meteo.com/v1/forecast?latitude=${place.lat}&longitude=${place.lon}`
@@ -100,6 +101,8 @@ async function load(force) {
   try {
     render(await fetchWeather(force));
   } catch {
+    const cached = JSON.parse(localStorage.getItem(CACHE) || 'null');
+    if (cached) { render(cached); return; }
     root.replaceChildren(h('button', { class: 'tile', title: 'Choose a location', onclick: () => toggleOpen(pop) }, iconEl('cloud'), 'Weather'), pop);
     pop.replaceChildren(h('div', { class: 'wx-place' }, 'Where are you?'), h('p', { class: 'muted' }, 'Allow location, or type a city.'), placeSearch());
   }
@@ -112,4 +115,5 @@ export function initWeather() {
   dismissible(pop, () => setOpen(pop, false), [root]);
   load(false);
   setInterval(() => load(false), TTL);
+  addEventListener('online', () => load(true));
 }

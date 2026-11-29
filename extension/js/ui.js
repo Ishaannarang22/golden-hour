@@ -65,15 +65,28 @@ export function iconEl(name, cls = 'ico') {
 }
 
 const toastRoot = () => document.getElementById('toasts');
+const MAX_TOASTS = 3;
+// One toast per message: repeating a message that is already showing just keeps it up longer.
 export function toast(text, { timeout = 3600, kind = '' } = {}) {
-  const t = h('div', { class: `toast ${kind}` }, text);
-  toastRoot().append(t);
-  void t.offsetWidth;
-  t.classList.add('in');
-  setTimeout(() => {
+  const root = toastRoot();
+  const hide = (t) => {
     t.classList.remove('in');
     t.addEventListener('transitionend', () => t.remove(), { once: true });
-  }, timeout);
+    setTimeout(() => t.remove(), 500);
+  };
+  const same = [...root.children].find((t) => t.textContent === text && t.classList.contains('in'));
+  if (same) {
+    clearTimeout(same._timer);
+    same._timer = setTimeout(() => hide(same), timeout);
+    return;
+  }
+  const t = h('div', { class: `toast ${kind}` }, text);
+  root.append(t);
+  void t.offsetWidth;
+  t.classList.add('in');
+  t._timer = setTimeout(() => hide(t), timeout);
+  const live = [...root.children].filter((x) => x.classList.contains('in'));
+  live.slice(0, Math.max(0, live.length - MAX_TOASTS)).forEach((x) => { clearTimeout(x._timer); hide(x); });
 }
 
 // Close a popover when clicking outside it or pressing Escape.

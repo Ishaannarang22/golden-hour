@@ -25,6 +25,18 @@
     return realFetch(input, init);
   };
 
+  // Test-only offline switch: photos fail to load and navigator.onLine reports false.
+  window.__ghOffline = false;
+  Object.defineProperty(navigator, 'onLine', { get: () => !window.__ghOffline });
+  const RealImage = window.Image;
+  window.Image = class extends RealImage {
+    set src(v) {
+      if (window.__ghOffline && /wikimedia/.test(v)) { setTimeout(() => this.onerror?.(new Event('error')), 5); return; }
+      super.src = v;
+    }
+    get src() { return super.src; }
+  };
+
   const pos = { coords: { latitude: 37.77, longitude: -122.42 } };
   Object.defineProperty(navigator, 'geolocation', { value: { getCurrentPosition: (ok) => setTimeout(() => ok(pos), 10) } });
   window.Notification = Object.assign(function Notification() {}, { permission: 'denied', requestPermission: async () => 'denied' });
