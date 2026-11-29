@@ -16,6 +16,10 @@ import { initBridge } from './bridge.js';
 import { completeRedirect } from './spotify.js';
 import { initWidgets } from './widgets.js';
 import { initBelow } from './below.js';
+import { initAppearance } from './appearance.js';
+import { initBalance } from './balance.js';
+import { initNotes } from './notes.js';
+import { initBookmarks } from './bookmarks.js';
 import { toast } from './ui.js';
 
 function applyVisibility() {
@@ -40,7 +44,10 @@ function shortcuts() {
 async function start() {
   // Returning from Spotify sign-in on the bridge page.
   completeRedirect().then((ok) => ok && toast('Spotify connected')).catch((e) => toast(e.message));
-  initBackground();
+  await initBackground();
+  initAppearance();
+  initBalance();
+  initBookmarks();
   const topLeft = document.querySelector('.top-left');
   const topRight = document.querySelector('.top-right');
   initSettings();
@@ -51,6 +58,7 @@ async function start() {
   initLinks();
   initFocus({ topLeft, topRight });
   initSoundsUI(topLeft);
+  initNotes(topLeft);
   initSearch();
   initTasks(document.getElementById('dock'), { onExpand: () => toggleBoard(true) });
   initWeather();

@@ -19,6 +19,10 @@ A calm new-tab dashboard for Chrome, built around California photography. Big Pl
 
 **Spotify**: sign in with your Spotify account inside Sounds, browse your playlists, Liked Songs and recent albums, or search. With Premium the dashboard controls playback on any open Spotify app (play, pause, skip, volume) and shows the current track. Without Premium, or with no Spotify app open, it plays in an embedded Spotify player. Any playlist can be set as your focus playlist so it starts with every focus session.
 
+**Dashboard extras**: clock styles (classic, percent of the day, analog), a switcher under the greeting (your goal, search and links, or next events), a Launchpad of top sites, Focus Stats (click "Focused today" for your week), and Add widgets for world clocks, countdowns and metrics. Notes live in the top left.
+
+**Settings** cover General, Appearance (dark, light, system or photo-matched theme, eight fonts, labels on hover, low performance, contrast boost), Focus Mode (count up, top task in center, what stays visible), Calendar, Mantras (your own, favorites, history, how often they replace the greeting), Photos (history, favorites, upload your own), Quotes (yours, favorites, history), Links & Bookmarks (Chrome bookmarks bar, top sites), Balance (hide work features outside your hours), Weather, Connections, Data and Help.
+
 **Today board** (press T): a full-screen list of today's tasks, your main goal and today's events.
 
 ### Keyboard shortcuts
@@ -42,7 +46,7 @@ A calm new-tab dashboard for Chrome, built around California photography. Big Pl
 
 The bridge stores tasks and the main goal in `~/.golden-hour/state.json` and pushes every change to open dashboards instantly. Assistants get these MCP tools:
 
-`get_dashboard`, `list_tasks`, `add_tasks`, `update_task`, `complete_task`, `delete_task`, `clear_completed`, `set_main_goal`, `complete_main_goal`, `get_calendar`, `start_focus`, `stop_focus`, `play_sound`, `stop_sound`, `play_spotify`, `stop_spotify`, `next_photo`, `show_message`, `show_today_board`
+`get_dashboard`, `list_tasks`, `add_tasks`, `update_task`, `complete_task`, `delete_task`, `clear_completed`, `set_main_goal`, `complete_main_goal`, `get_calendar`, `start_focus`, `stop_focus`, `play_sound`, `stop_sound`, `play_spotify`, `stop_spotify`, `set_metric`, `add_countdown`, `add_note`, `list_notes`, `next_photo`, `show_message`, `show_today_board`
 
 Tasks added by an assistant carry a small label (ChatGPT, Claude, Friday) so you can tell where they came from.
 
@@ -132,6 +136,15 @@ extension/            Chrome extension (also served by the bridge at http://loca
   js/calendar.js      upcoming events
   js/ics.js           iCal parser (shared with the bridge)
   js/settings.js      settings panel
+  js/appearance.js    themes, fonts, comfort options
+  js/mantras.js       mantras
+  js/balance.js       Balance mode
+  js/notes.js         notes
+  js/bookmarks.js     Chrome bookmarks bar
+  js/below.js         switcher under the greeting, Launchpad
+  js/stats.js         Focus Stats
+  js/widgets.js       world clocks, countdowns, metrics
+  js/userphotos.js    your uploaded photos (IndexedDB)
   js/board.js         full-screen Today board
   js/bridge.js        sync with the local bridge
   sw.js               service worker for the site blocker

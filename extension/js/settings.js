@@ -1,13 +1,19 @@
 // Settings panel: left navigation, cards of toggles and fields. Everything is customizable here.
 import { settings, saveSettings, data, replaceData, resetAll, emit } from './store.js';
-import { PHOTOS } from './photos.js';
 import { SCENES } from './sounds.js';
 import { h, iconEl, setOpen, toast } from './ui.js';
+import { allPhotos, photoHistory, showPhoto } from './background.js';
+import { addUserPhotos, removeUserPhoto, userPhotos } from './userphotos.js';
+import { quoteHistory } from './quote.js';
+import { QUOTES } from './quotes.js';
+import { BUILTIN as MANTRA_LIST, history as mantraHistory, toggleFavorite as toggleMantraFav } from './mantras.js';
+import { FONTS } from './appearance.js';
+import { enter as startFocus } from './focus.js';
 
 const CATEGORIES = [
   ['parks', 'National parks'], ['waterfalls', 'Waterfalls'], ['greenery', 'Greenery'], ['goldengate', 'Golden Gate'],
   ['sf', 'San Francisco'], ['wine', 'Sonoma & Napa'], ['coast', 'Coast & beaches'], ['lakes', 'Mountains & lakes'],
-  ['socal', 'LA & San Diego'], ['desert', 'Desert'],
+  ['socal', 'LA & San Diego'], ['desert', 'Desert'], ['mine', 'My photos'],
 ];
 
 let panel;
@@ -36,6 +42,19 @@ function select(path, title, options, desc) {
   sel.addEventListener('change', () => set(path, isNaN(Number(sel.value)) || sel.value === '' ? sel.value : Number(sel.value)));
   return h('label', { class: 'row' }, h('div', {}, h('div', { class: 'row-title' }, title), desc && h('div', { class: 'row-desc' }, desc)), sel);
 }
+function seg(path, title, options, desc) {
+  const wrap = h('div', { class: 'seg' }, ...options.map(([v, l]) => h('button', {
+    class: String(get(path)) === String(v) ? 'on' : '',
+    onclick: (e) => { set(path, v); wrap.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b === e.currentTarget)); },
+  }, l)));
+  return h('div', { class: 'row' }, h('div', {}, h('div', { class: 'row-title' }, title), desc && h('div', { class: 'row-desc' }, desc)), wrap);
+}
+function tabs(key, list, onChange) {
+  return h('div', { class: 'list-switch tabs-row' }, ...list.map(([k, l]) =>
+    h('button', { class: `chip ${tabState[key] === k ? 'on' : ''}`, onclick: () => { tabState[key] = k; onChange(); } }, l)));
+}
+const tabState = { photos: 'all', quotes: 'mine', mantras: 'mine' };
+
 function number(path, title, min, max, suffix) {
   const input = h('input', { type: 'number', class: 'field num', min, max, value: get(path) });
   input.addEventListener('change', () => {
@@ -61,15 +80,26 @@ const SECTIONS = {
       toggle('show.links', 'Links'), toggle('show.focusButton', 'Focus button'), toggle('show.search', 'Search box'),
       toggle('show.sounds', 'Sounds'), toggle('show.focusStat', 'Focused today'), toggle('show.calendar', 'Next event'),
       toggle('show.weather', 'Weather'), toggle('show.greeting', 'Greeting'), toggle('show.goal', 'Main goal'),
-      toggle('show.quote', 'Quote'), toggle('show.todo', 'Tasks')),
-    card('Clock & greeting',
+      toggle('show.quote', 'Quote'), toggle('show.todo', 'Tasks'), toggle('show.notes', 'Notes'), toggle('show.widgets', 'Clocks, countdowns & metrics')),
+    card('Center',
+      seg('clockStyle', 'Clock', [['digital', 'Clock'], ['percent', 'Percent'], ['analog', 'Analog']]),
       text('name', 'Your name'),
       toggle('clock24', '24-hour clock'), toggle('showSeconds', 'Show seconds'), toggle('showAmPm', 'Show AM/PM')),
+    card('Below the center',
+      seg('below.mode', 'Show', [['goal', 'Your #1 goal'], ['search', 'Search & Links'], ['events', 'Next events']]),
+      toggle('below.launchpad', 'Launchpad', 'Your top sites under the clock')),
     card('Search',
       select('search.engine', 'Search engine', [['google', 'Google'], ['duckduckgo', 'DuckDuckGo'], ['bing', 'Bing'], ['chatgpt', 'ChatGPT']])),
   ],
   focus: () => [
-    ...head('Focus Mode', 'Timers, sounds and fewer distractions.'),
+    h('div', { class: 'head-row' }, ...head('Focus Mode', 'Timers, sounds and fewer distractions.'),
+      h('button', { class: 'btn primary', onclick: () => { setOpen(panel, false); startFocus(); } }, iconEl('play'), 'Start focusing')),
+    card('Focus on one task at a time',
+      toggle('focusExtras.showTasks', 'Show tasks', 'Keep the Tasks button while focusing'),
+      toggle('focusExtras.topTaskInCenter', 'Top task in center', 'Use your first task for today as "I will focus on"'),
+      seg('focusExtras.countUp', 'Time', [[false, 'Pomodoro'], [true, 'Count up']], 'Focus/break timers, or simply count up')),
+    card('Show during focus',
+      toggle('focusExtras.showLinks', 'Links'), toggle('focusExtras.showCalendar', 'Calendar'), toggle('focusExtras.showWidgets', 'Clocks, countdowns & metrics')),
     card('Timer',
       number('timer.work', 'Focus length', 1, 180, 'min'), number('timer.short', 'Short break', 1, 60, 'min'),
       number('timer.long', 'Long break', 1, 90, 'min'), number('timer.longEvery', 'Long break after', 2, 10, 'sessions'),
@@ -100,20 +130,25 @@ const SECTIONS = {
           e.currentTarget.classList.toggle('on');
           render();
         },
-      }, label, h('span', { class: 'n' }, PHOTOS.filter((p) => p.category === id).length));
+      }, label, h('span', { class: 'n' }, allPhotos().filter((p) => p.category === id).length));
     }))),
-    card('Favorites', settings.photos.favorites.length
-      ? h('div', { class: 'thumbs' }, ...settings.photos.favorites.map((id) => PHOTOS.find((p) => p.id === id)).filter(Boolean)
-        .map((p) => h('div', { class: 'thumb', style: { backgroundImage: `url("${p.preview}")` }, title: p.title })))
-      : h('p', { class: 'muted' }, 'Tap the heart next to a photo’s location to save it here.')),
+    gallery(),
   ],
   quotes: () => [
     ...head('Quotes', 'A line to start the day.'),
-    card('Your quotes', customQuotes()),
+    quotesCard(),
   ],
   links: () => [
-    ...head('Links & Bookmarks', 'Shortcuts in the top-left Links menu.'),
-    card('Links', ...settings.links.map((l, i) => h('div', { class: 'row' },
+    ...head('Links & Bookmarks', 'Quick access to your favorite places.'),
+    card('Links',
+      toggle('linksOpts.newTab', 'Open links in a new tab'),
+      toggle('linksOpts.stayOpen', 'Stay open', 'Keep the Links menu open on every new tab')),
+    card('Bookmarks bar',
+      toggle('linksOpts.bookmarksBar', 'Show bookmarks bar', 'Your Chrome bookmarks along the top (extension only)'),
+      toggle('linksOpts.iconsOnly', 'Icons only', 'Hide titles for a clean, compact look'),
+      toggle('linksOpts.topSitesFolder', 'Top sites folder', 'Your most visited sites as the first folder'),
+      toggle('linksOpts.bookmarksManager', 'Bookmarks manager shortcut')),
+    card('Your links', ...settings.links.map((l, i) => h('div', { class: 'row' },
       h('div', {}, h('div', { class: 'row-title' }, l.title), h('div', { class: 'row-desc' }, l.url)),
       h('button', { class: 'icon-btn', title: 'Remove', onclick: () => { settings.links.splice(i, 1); saveSettings(); render(); } }, iconEl('trash'))))),
   ],
@@ -130,6 +165,49 @@ const SECTIONS = {
       select('weather.units', 'Units', [['f', 'Fahrenheit'], ['c', 'Celsius']]),
       h('div', { class: 'row' }, h('div', {}, h('div', { class: 'row-title' }, 'Location'), h('div', { class: 'row-desc' }, settings.weather.place?.name || 'Automatic')),
         settings.weather.place && h('button', { class: 'btn', onclick: () => { saveSettings({ weather: { ...settings.weather, place: null } }); localStorage.removeItem('gh.weather'); render(); } }, 'Use my location'))),
+  ],
+  appearance: () => [
+    ...head('Appearance', 'Make it yours.'),
+    card('Style',
+      seg('appearance.theme', 'Theme', [['dark', 'Dark'], ['light', 'Light'], ['system', 'System'], ['photo', 'Photo match']], 'Color of panels and menus'),
+      h('div', { class: 'row col' }, h('div', { class: 'row-title' }, 'Font'), h('div', { class: 'font-grid' }, ...Object.entries(FONTS).map(([k, f]) =>
+        h('button', { class: `font-opt ${settings.appearance.font === k ? 'on' : ''}`, style: { fontFamily: f.display }, onclick: () => { set('appearance.font', k); render(); } }, f.label)))),
+      seg('appearance.labels', 'Text labels', [['always', 'Always'], ['hover', 'Only on hover']], 'Text under the icons in the corners')),
+    card('Comfort',
+      toggle('appearance.lowPerformance', 'Low performance', 'Fewer blurs and animations for a faster, lighter page'),
+      seg('appearance.contrast', 'Contrast boost', [['off', 'Off'], ['low', 'Low'], ['high', 'High']], 'Darken the photo behind text')),
+  ],
+  mantras: () => [
+    ...head('Mantras', 'Simple phrases to shape your mindset.'),
+    card('General',
+      toggle('mantras.enabled', 'Enable mantras', 'Show a mantra in place of the greeting now and then'),
+      seg('mantras.frequency', 'Frequency', [['rarely', 'Rarely'], ['often', 'Often'], ['always', 'Always']])),
+    card('Feeds',
+      toggle('mantras.useBuiltin', 'Golden Hour mantras', 'A curated set of calm phrases'),
+      toggle('mantras.useMine', 'My mantras', 'Your own phrases, mixed in')),
+    mantrasCard(),
+  ],
+  balance: () => [
+    ...head('Balance', 'Uptime for work, downtime for you.'),
+    card('Balance mode',
+      toggle('balance.enabled', 'Enable Balance mode', 'Hide tasks, focus and work widgets outside your uptime')),
+    card('Uptime schedule',
+      seg('balance.hours', 'Hours of the day', [['8:30-4:30', '8:30-4:30'], ['9-5', '9:00-5:00'], ['9:30-5:30', '9:30-5:30'], ['custom', 'Custom']]),
+      settings.balance.hours === 'custom' ? h('div', { class: 'row' }, h('div', { class: 'row-title' }, 'Custom hours'), h('span', { class: 'num-wrap' },
+        hourInput('balance.customStart'), 'to', hourInput('balance.customEnd'))) : '',
+      seg('balance.days', 'Days', [['weekdays', 'Weekdays'], ['every', 'Every day'], ['custom', 'Custom']]),
+      settings.balance.days === 'custom' ? h('div', { class: 'chips' }, ...['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d, i) => {
+        const on = settings.balance.customDays.includes(i);
+        return h('button', { class: `chip ${on ? 'on' : ''}`, onclick: () => { settings.balance.customDays = on ? settings.balance.customDays.filter((x) => x !== i) : [...settings.balance.customDays, i]; saveSettings(); render(); } }, d);
+      })) : ''),
+  ],
+  help: () => [
+    ...head('Help', 'Tips and tricks for getting around.'),
+    tipCard(),
+    card('Keyboard shortcuts', ...HOTKEYS.map(([k, d]) => h('div', { class: 'row' }, h('span', { class: 'row-title' }, d), h('kbd', {}, k)))),
+    card('Guides',
+      h('a', { class: 'row link', href: 'https://github.com/Ishaannarang22/golden-hour#readme', target: '_blank', rel: 'noopener' }, h('span', {}, 'README and setup guides'), iconEl('external')),
+      h('a', { class: 'row link', href: 'https://github.com/Ishaannarang22/golden-hour/issues/new', target: '_blank', rel: 'noopener' }, h('span', {}, 'Report a problem or idea'), iconEl('external'))),
   ],
   connections: () => [
     ...head('Connections', 'Let ChatGPT, Claude or Friday read and update this dashboard.'),
@@ -154,8 +232,98 @@ const SECTIONS = {
   ],
 };
 
-const NAV = [['general', 'General'], ['focus', 'Focus Mode'], ['photos', 'Photos'], ['quotes', 'Quotes'], ['links', 'Links & Bookmarks'],
-  ['calendar', 'Calendar'], ['weather', 'Weather'], ['connections', 'Connections'], ['data', 'Data']];
+const NAV = [['general', 'General'], ['appearance', 'Appearance'], ['focus', 'Focus Mode'], ['calendar', 'Calendar'], ['mantras', 'Mantras'],
+  ['photos', 'Photos'], ['quotes', 'Quotes'], ['links', 'Links & Bookmarks'], ['balance', 'Balance'], ['weather', 'Weather'],
+  ['connections', 'Connections'], ['data', 'Data'], ['help', 'Help']];
+
+const HOTKEYS = [['F', 'Focus mode on or off'], ['Space', 'Pause or resume the timer'], ['T', 'Today board'], ['K', 'Tasks'], ['N', 'Next photo'], [',', 'Settings'], ['/', 'Search'], ['Esc', 'Close panels, leave focus mode']];
+const TIPS = [
+  'Double-click your name in the greeting to change it.',
+  'Rest the pointer on the photo location for a moment to see just the photo.',
+  'Hover the area under the greeting to switch between your goal, search and next events.',
+  'Pin any Spotify playlist as your focus playlist and it starts with every session.',
+  'Ask ChatGPT or Claude to "set my main goal" or "start a 50 minute focus session".',
+  'Click Focused today to see your week of focus.',
+  'Hover the clock for clock styles: classic, percent of the day or analog.',
+  'Press T for a full-screen view of today.',
+];
+let tipIndex = Math.floor(Math.random() * TIPS.length);
+function tipCard() {
+  const text = h('span', {}, TIPS[tipIndex]);
+  return card('Tip', h('div', { class: 'row' }, text, h('button', { class: 'btn', onclick: () => { tipIndex = (tipIndex + 1) % TIPS.length; text.textContent = TIPS[tipIndex]; } }, 'Next tip')));
+}
+
+function hourInput(path) {
+  const input = h('input', { type: 'number', class: 'field num', min: 0, max: 24, step: 0.5, value: get(path) });
+  input.addEventListener('change', () => set(path, Math.min(24, Math.max(0, Number(input.value) || 0))));
+  return input;
+}
+
+function gallery() {
+  const favs = settings.photos.favorites;
+  const byId = new Map(allPhotos().map((p) => [p.id, p]));
+  const sets = {
+    all: allPhotos().filter((p) => !p.mine),
+    history: photoHistory().map((id) => byId.get(id)).filter(Boolean),
+    favorites: favs.map((id) => byId.get(id)).filter(Boolean),
+    mine: userPhotos(),
+  };
+  const items = sets[tabState.photos];
+  const upload = h('input', { type: 'file', accept: 'image/*', multiple: true, hidden: true });
+  upload.addEventListener('change', async () => {
+    if (!upload.files.length) return;
+    toast('Adding your photos\u2026');
+    await addUserPhotos([...upload.files]);
+    if (!settings.photos.categories.includes('mine')) { settings.photos.categories.push('mine'); saveSettings(); }
+    tabState.photos = 'mine';
+    toast('Photos added to the rotation');
+    render();
+  });
+  return card('Gallery',
+    h('div', { class: 'head-row' }, tabs('photos', [['all', 'All'], ['history', 'History'], ['favorites', 'Favorites'], ['mine', 'My photos']], render),
+      h('button', { class: 'btn primary', onclick: () => upload.click() }, iconEl('plus'), 'Add photo'), upload),
+    items.length ? h('div', { class: 'thumbs' }, ...items.map((p) => h('div', { class: 'thumb-wrap' },
+      h('button', { class: 'thumb', style: { backgroundImage: `url("${p.preview}")` }, title: `Show ${p.title}`, onclick: () => showPhoto(p.id) }),
+      h('div', { class: 'thumb-title' }, p.title),
+      p.mine ? h('button', { class: 'icon-btn thumb-x', title: 'Remove', onclick: async () => { await removeUserPhoto(p.id); render(); } }, iconEl('trash')) : '')))
+      : h('p', { class: 'muted' }, { history: 'Photos you see will show up here.', favorites: 'Tap the heart next to a photo\u2019s location to save it here.', mine: 'Add your own photos and they join the rotation.', all: '' }[tabState.photos]));
+}
+
+function quotesCard() {
+  const fav = settings.quotes.favorites;
+  const authorOf = (text) => QUOTES.find(([t]) => t === text)?.[1] || settings.quotes.custom.find((q) => q.text === text)?.author || '';
+  const row = (q) => h('div', { class: 'row' }, h('div', {}, h('div', { class: 'row-title' }, `\u201C${q.text}\u201D`), h('div', { class: 'row-desc' }, q.author)),
+    h('button', {
+      class: `icon-btn ${fav.includes(q.text) ? 'pinned' : ''}`, title: 'Favorite',
+      onclick: () => { const i = fav.indexOf(q.text); if (i >= 0) fav.splice(i, 1); else fav.push(q.text); saveSettings(); render(); },
+    }, iconEl('heart')));
+  const views = {
+    mine: () => [customQuotes()],
+    favorites: () => (fav.length ? fav.map((t) => row({ text: t, author: authorOf(t) })) : [h('p', { class: 'muted' }, 'Heart a quote on the dashboard to keep it here.')]),
+    history: () => quoteHistory().map(row),
+  };
+  return card('Quotes', tabs('quotes', [['mine', 'My quotes'], ['favorites', 'Favorites'], ['history', 'History']], render), ...views[tabState.quotes]());
+}
+
+function mantrasCard() {
+  const m = settings.mantras;
+  const row = (text, removable) => h('div', { class: 'row' }, h('span', { class: 'row-title' }, text), h('span', {},
+    h('button', { class: `icon-btn ${m.favorites.includes(text) ? 'pinned' : ''}`, title: 'Favorite', onclick: () => { toggleMantraFav(text); render(); } }, iconEl('heart')),
+    removable ? h('button', { class: 'icon-btn', title: 'Remove', onclick: () => { m.custom = m.custom.filter((c) => c.text !== text); saveSettings(); render(); } }, iconEl('trash')) : ''));
+  const input = h('input', { class: 'field', placeholder: 'Add a mantra, e.g. "Slow is smooth."' });
+  input.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' || !input.value.trim()) return;
+    m.custom.push({ text: input.value.trim() });
+    saveSettings();
+    render();
+  });
+  const views = {
+    mine: () => [...m.custom.map((c) => row(c.text, true)), input, h('div', { class: 'row-desc' }, `Built in: ${MANTRA_LIST.length} mantras`)],
+    favorites: () => (m.favorites.length ? m.favorites.map((t) => row(t)) : [h('p', { class: 'muted' }, 'Heart a mantra to keep it here.')]),
+    history: () => (mantraHistory().length ? mantraHistory().map((t) => row(t)) : [h('p', { class: 'muted' }, 'Mantras you see will show up here.')]),
+  };
+  return card('Your mantras', tabs('mantras', [['mine', 'My mantras'], ['favorites', 'Favorites'], ['history', 'History']], render), ...views[tabState.mantras]());
+}
 
 function blockedSites() {
   const input = h('textarea', { class: 'field', rows: '3' }, settings.focusMode.blocked.join(', '));

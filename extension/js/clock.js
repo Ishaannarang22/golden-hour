@@ -1,6 +1,7 @@
 // Clock, greeting and the first-run name prompt.
 import { settings, saveSettings, on } from './store.js';
 import { h, iconEl, setOpen, dismissible } from './ui.js';
+import { greetingMantra } from './mantras.js';
 
 let clockEl;
 let greetingEl;
@@ -62,6 +63,11 @@ function partOfDay(d) {
 
 let lastGreeting = '';
 function renderGreeting(d) {
+  const mantra = greetingMantra();
+  if (mantra) {
+    if (lastGreeting !== mantra) { lastGreeting = mantra; greetingEl.replaceChildren(h('span', { class: 'mantra-line' }, mantra)); }
+    return;
+  }
   const text = `Good ${partOfDay(d)}`;
   const key = text + settings.name;
   if (key === lastGreeting || greetingEl.querySelector('[contenteditable="true"]')) return;

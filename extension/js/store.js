@@ -12,7 +12,7 @@ export const DEFAULT_SETTINGS = {
   below: { mode: 'goal', launchpad: false },
   show: {
     links: true, focusButton: true, search: false, weather: true, focusStat: true,
-    greeting: true, goal: true, quote: true, todo: true, calendar: true, sounds: true,
+    greeting: true, goal: true, quote: true, todo: true, calendar: true, sounds: true, notes: true, widgets: true,
   },
   photos: {
     frequency: 'daily',            // 'tab' | 'hourly' | 'daily'
@@ -43,6 +43,11 @@ export const DEFAULT_SETTINGS = {
     { title: 'ChatGPT', url: 'https://chatgpt.com' },
   ],
   quotes: { favorites: [], custom: [] },
+  mantras: { enabled: true, frequency: 'rarely', useBuiltin: true, useMine: true, custom: [], favorites: [] },
+  appearance: { theme: 'dark', font: 'classic', labels: 'always', lowPerformance: false, contrast: 'off' },
+  balance: { enabled: false, hours: '9-5', customStart: 9, customEnd: 17, days: 'weekdays', customDays: [1, 2, 3, 4, 5] },
+  linksOpts: { newTab: false, stayOpen: false, bookmarksBar: false, iconsOnly: false, topSitesFolder: true, bookmarksManager: false },
+  focusExtras: { showTasks: true, topTaskInCenter: false, countUp: false, showLinks: true, showCalendar: true, showWidgets: false },
   search: { engine: 'google' },
 };
 
@@ -52,6 +57,7 @@ const DEFAULT_DATA = {
   focusLog: {},                    // { 'YYYY-MM-DD': seconds }
   focusSessions: {},               // { 'YYYY-MM-DD': completed focus sessions }
   widgets: { clocks: [], countdowns: [], metrics: [] },
+  notes: [],                       // {id, text, updatedAt, source}
   updatedAt: 0,
 };
 

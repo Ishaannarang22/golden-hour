@@ -13,7 +13,8 @@
     "tabs",
     "notifications",
     "identity",
-    "topSites"
+    "topSites",
+    "bookmarks"
   ],
   "host_permissions": [
     "http://localhost:7788/*",

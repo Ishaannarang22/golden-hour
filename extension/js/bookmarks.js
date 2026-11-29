@@ -1,0 +1,46 @@
+// Bookmarks bar along the top of the dashboard (extension only, uses chrome.bookmarks and chrome.topSites).
+import { settings, on } from './store.js';
+import { h, iconEl, setOpen, dismissible } from './ui.js';
+
+let bar;
+const favicon = (url) => { try { return `https://www.google.com/s2/favicons?sz=32&domain=${new URL(url).hostname}`; } catch { return ''; } };
+const target = () => (settings.linksOpts.newTab ? '_blank' : '_self');
+
+function link(node) {
+  return h('a', { class: 'bm', href: node.url, target: target(), title: node.title || node.url },
+    h('img', { src: favicon(node.url), alt: '' }), settings.linksOpts.iconsOnly ? '' : h('span', {}, node.title || new URL(node.url).hostname));
+}
+
+function folder(title, children, icon = 'board') {
+  const pop = h('div', { class: 'pop bm-pop', hidden: true }, ...children.map((c) => (c.url ? h('a', { class: 'link-row', href: c.url, target: target() },
+    h('img', { src: favicon(c.url), alt: '' }), c.title || c.url) : '')));
+  const btn = h('button', { class: 'bm', onclick: () => setOpen(pop, pop.hidden) }, iconEl(icon), settings.linksOpts.iconsOnly ? '' : h('span', {}, title));
+  const wrap = h('div', { class: 'anchor' }, btn, pop);
+  dismissible(pop, () => setOpen(pop, false), [btn]);
+  return wrap;
+}
+
+async function render() {
+  const o = settings.linksOpts;
+  bar.hidden = !o.bookmarksBar || !chrome.bookmarks;
+  document.body.classList.toggle('with-bookmarks', !bar.hidden);
+  if (bar.hidden) return;
+  const [root] = await chrome.bookmarks.getTree();
+  const barNode = root.children.find((c) => c.id === '1') || root.children[0];
+  const items = [];
+  if (o.topSitesFolder && chrome.topSites) items.push(folder('Top sites', await chrome.topSites.get(), 'external'));
+  for (const n of barNode.children || []) items.push(n.url ? link(n) : folder(n.title, n.children || []));
+  if (o.bookmarksManager) items.push(h('a', { class: 'bm', href: 'chrome://bookmarks', title: 'Bookmarks manager' }, iconEl('board'), o.iconsOnly ? '' : h('span', {}, 'Bookmarks')));
+  bar.replaceChildren(...items);
+}
+
+export function initBookmarks() {
+  if (typeof chrome === 'undefined' || !chrome.runtime?.id) return;
+  bar = h('nav', { class: 'bookmarks-bar', hidden: true });
+  document.body.prepend(bar);
+  render();
+  on('settings', render);
+  chrome.bookmarks?.onChanged.addListener(render);
+  chrome.bookmarks?.onCreated.addListener(render);
+  chrome.bookmarks?.onRemoved.addListener(render);
+}
