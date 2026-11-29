@@ -130,7 +130,7 @@ const SECTIONS = {
     card('Rotation',
       select('photos.frequency', 'New photo', [['daily', 'Every day'], ['hourly', 'Every hour'], ['tab', 'Every new tab']]),
       toggle('photos.favoritesOnly', 'Favorites only'), toggle('photos.motion', 'Slow drift', 'A gentle zoom on the photo')),
-    card('Places', h('div', { class: 'chips' }, ...CATEGORIES.map(([id, label]) => {
+    card('Places', h('div', { class: 'chips' }, ...CATEGORIES.filter(([id]) => id === 'mine' || allPhotos().some((p) => p.category === id)).map(([id, label]) => {
       const on = settings.photos.categories.includes(id);
       return h('button', {
         class: `chip ${on ? 'on' : ''}`,

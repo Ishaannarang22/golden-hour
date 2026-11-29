@@ -9,7 +9,7 @@
     // Stages one store screenshot scene: seeds storage, loads the dashboard, opens the right panel.
     const scene = new URLSearchParams(location.search).get('scene') || 'main';
     const local = (o = 0) => { const d = new Date(); d.setDate(d.getDate() - o); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
-    const photos = { main: 'tunnel-view-yosemite-valley-yosemite-np-diliff-jpg', focus: 'golden-hour-at-emerald-bay-jpg', tasks: 'mcway-falls-big-sur-may-2011-001-jpg', agents: 'golden-gate-bridge-as-seen-from-marshall-s-beach-march-2018-', settings: 'bixby-creek-bridge-california-usa-may-2013-jpg' };
+    const photos = { main: 'valley-view-yosemite-august-2013-002-jpg', focus: 'golden-hour-at-emerald-bay-jpg', tasks: 'mcway-falls-big-sur-may-2011-001-jpg', agents: 'golden-gate-bridge-as-seen-from-marshall-s-beach-march-2018-', settings: 'bixby-creek-bridge-california-usa-may-2013-jpg' };
     const now = Date.now();
     localStorage.clear();
     localStorage.setItem('gh.settings', JSON.stringify({ name: 'Alex', mantras: { enabled: false }, photos: { pinned: photos[scene], motion: false } }));
