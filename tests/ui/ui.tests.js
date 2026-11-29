@@ -277,6 +277,23 @@ export const TESTS = [
     await until(() => !d.body.classList.contains('peek'), 'peek ends');
   }],
 
+  ['Offline: N keeps the photo and caption, one calm note, back online resumes', async () => {
+    const caption = $('.photo-title').textContent;
+    w.__ghOffline = true;
+    w.dispatchEvent(new w.Event('offline'));
+    for (let i = 0; i < 5; i++) { key('n'); await sleep(60); }
+    await sleep(400);
+    expect($('.photo-title').textContent === caption, 'caption unchanged while offline');
+    const notes = $$('.toast.in').filter((t) => /offline/i.test(t.textContent));
+    expect(notes.length === 1, `one offline note (saw ${notes.length})`);
+    expect($$('.toast.in').length <= 3, 'toasts never pile up');
+    expect($('#weather .big')?.textContent.includes('°'), 'weather still shows');
+    w.__ghOffline = false;
+    w.dispatchEvent(new w.Event('online'));
+    key('n');
+    await until(() => $('.photo-title').textContent !== caption, 'new photo once back online', 8000);
+  }],
+
   ['Quote: favorite and next', async () => {
     const text = $('.q-text').textContent;
     click('.q-actions [title="Favorite"]');
