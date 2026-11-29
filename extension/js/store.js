@@ -20,7 +20,8 @@ export const DEFAULT_SETTINGS = {
     pinned: null,
     motion: true,                  // slow drift on the photo
   },
-  timer: { work: 25, short: 5, long: 15, longEvery: 4, autoBreaks: true, chime: true, focusSound: 'none' },
+  timer: { work: 25, short: 5, long: 15, longEvery: 4, autoBreaks: true, chime: true, focusSound: 'none', focusSpotify: null },
+  spotify: { clientId: '' },
   sound: { volume: 0.5, last: 'rain', customUrl: '' },
   focusMode: {
     blockSites: false,

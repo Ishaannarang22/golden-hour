@@ -13,6 +13,8 @@ import { initCalendar } from './calendar.js';
 import { initSettings, openSettings } from './settings.js';
 import { initBoard, toggleBoard } from './board.js';
 import { initBridge } from './bridge.js';
+import { completeRedirect } from './spotify.js';
+import { toast } from './ui.js';
 
 function applyVisibility() {
   document.querySelectorAll('[data-widget]').forEach((el) => {
@@ -34,6 +36,8 @@ function shortcuts() {
 }
 
 async function start() {
+  // Returning from Spotify sign-in on the bridge page.
+  completeRedirect().then((ok) => ok && toast('Spotify connected')).catch((e) => toast(e.message));
   initBackground();
   const topLeft = document.querySelector('.top-left');
   const topRight = document.querySelector('.top-right');

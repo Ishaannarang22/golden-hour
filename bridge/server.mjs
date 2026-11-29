@@ -204,6 +204,8 @@ const TOOLS = [
   { name: 'stop_focus', description: 'End focus mode on the dashboard.', inputSchema: { type: 'object', properties: {} } },
   { name: 'play_sound', description: 'Play a soundscape on the dashboard.', inputSchema: { type: 'object', properties: { scene: str('Soundscape', { enum: SCENES }) }, required: ['scene'] } },
   { name: 'stop_sound', description: 'Stop the soundscape.', inputSchema: { type: 'object', properties: {} } },
+  { name: 'play_spotify', description: "Play music from the user's Spotify on the dashboard: one of their playlists by name, 'liked songs', or anything to search for (e.g. 'lofi focus').", inputSchema: { type: 'object', properties: { query: str('Playlist name, album or search terms') }, required: ['query'] } },
+  { name: 'stop_spotify', description: 'Stop or pause Spotify on the dashboard.', inputSchema: { type: 'object', properties: {} } },
   { name: 'next_photo', description: 'Switch the background to the next California photo.', inputSchema: { type: 'object', properties: {} } },
   { name: 'show_message', description: 'Show a short, calm message at the top of the dashboard (a nudge, reminder or encouragement).', inputSchema: { type: 'object', properties: { text: str('Message, under 120 characters') }, required: ['text'] } },
   { name: 'show_today_board', description: "Open (or close) the full-screen board of today's tasks.", inputSchema: { type: 'object', properties: { open: { type: 'boolean' } } } },
@@ -246,6 +248,8 @@ async function callTool(name, a = {}, source = 'ai') {
     case 'stop_focus': return command({ type: 'focus.stop' });
     case 'play_sound': return command({ type: 'sound.play', scene: a.scene });
     case 'stop_sound': return command({ type: 'sound.stop' });
+    case 'play_spotify': return command({ type: 'spotify.play', query: a.query });
+    case 'stop_spotify': return command({ type: 'spotify.stop' });
     case 'next_photo': return command({ type: 'photo.next' });
     case 'show_message': return command({ type: 'notify', text: String(a.text || '').slice(0, 160), source });
     case 'show_today_board': return command({ type: 'board', open: a.open ?? true });
@@ -355,7 +359,8 @@ function readBody(req) {
 
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png' };
 function serveStatic(req, res, pathname) {
-  const file = path.resolve(STATIC_ROOT, `.${pathname === '/' ? '/index.html' : decodeURIComponent(pathname)}`);
+  const page = pathname === '/' || pathname === '/spotify' ? '/index.html' : decodeURIComponent(pathname);   // /spotify = sign-in return
+  const file = path.resolve(STATIC_ROOT, `.${page}`);
   if (!file.startsWith(STATIC_ROOT + path.sep) && file !== STATIC_ROOT) return send(res, 403, { error: 'Forbidden' });
   fs.readFile(file, (err, buf) => {
     if (err) return send(res, 404, { error: 'Not found' });
@@ -540,7 +545,7 @@ function startStdio(server) {
 
 const server = await startHttp();
 if (server) {
-  log(`Bridge running on http://localhost:${PORT}  (dashboard, REST at /api, MCP at /mcp)`);
+  log(`Bridge running on http://127.0.0.1:${PORT}  (dashboard, REST at /api, MCP at /mcp)`);
   log(`Access token: ${config.token}`);
   log(`Data: ${STATE_FILE}`);
 } else if (!STDIO) {

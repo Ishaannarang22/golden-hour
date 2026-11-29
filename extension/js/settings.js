@@ -80,7 +80,7 @@ const SECTIONS = {
       toggle('focusMode.blurBackground', 'Blur background', 'Soften the photo while you focus')),
     card('Make focusing a habit',
       toggle('focusMode.mantras', 'Focus mantras', 'Calm affirmations at the bottom while focusing'),
-      select('timer.focusSound', 'Sound when focus starts', [['none', 'None'], ...SCENES.map((s) => [s.id, s.label])])),
+      select('timer.focusSound', 'Sound when focus starts', [['none', 'None'], ['spotify', settings.timer.focusSpotify ? `Spotify: ${settings.timer.focusSpotify.name}` : 'Spotify (pick a playlist in Sounds)'], ...SCENES.map((s) => [s.id, s.label])])),
     stashes(),
   ],
   photos: () => [
