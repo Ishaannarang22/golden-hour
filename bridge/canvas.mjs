@@ -1,0 +1,162 @@
+// Agent canvas: cards agents place on the dashboard, events the user sends back, and schedules.
+// Pure logic over the shared `state` object; server.mjs wires it to storage, SSE and MCP.
+
+import crypto from 'node:crypto';
+
+const uid = () => crypto.randomBytes(6).toString('base64url');
+export const PLACES = ['stack', 'center', 'tile', 'overlay'];
+export const KINDS = ['text', 'list', 'stat', 'progress', 'chart', 'html'];
+export const ACCENTS = ['sage', 'sun', 'sky', 'rose', 'sand', 'none'];
+const MAX_CARDS = 40;
+const MAX_HTML = 120_000;
+const MAX_EVENTS = 300;
+
+export function ensure(state) {
+  state.cards ||= [];
+  state.events ||= [];
+  state.schedules ||= [];
+}
+
+// ---------------------------------------------------------------- cards
+function clean(card, agent) {
+  const c = { ...card };
+  if (c.place && !PLACES.includes(c.place)) throw new Error(`place must be one of ${PLACES.join(', ')}`);
+  if (c.kind && !KINDS.includes(c.kind)) throw new Error(`kind must be one of ${KINDS.join(', ')}`);
+  if (c.accent && !ACCENTS.includes(c.accent)) throw new Error(`accent must be one of ${ACCENTS.join(', ')}`);
+  if (c.html && c.html.length > MAX_HTML) throw new Error(`html is over ${MAX_HTML} characters`);
+  if (c.items && (!Array.isArray(c.items) || c.items.length > 50)) throw new Error('items must be an array of up to 50');
+  if (c.actions && (!Array.isArray(c.actions) || c.actions.length > 4)) throw new Error('actions must be an array of up to 4');
+  if (c.chart && !['bar', 'line'].includes(c.chart.type)) throw new Error("chart.type must be 'bar' or 'line'");
+  if (c.ttlMinutes) { c.expiresAt = new Date(Date.now() + Number(c.ttlMinutes) * 60_000).toISOString(); delete c.ttlMinutes; }
+  for (const k of ['showAt', 'expiresAt']) {
+    if (c[k] && Number.isNaN(new Date(c[k]).getTime())) throw new Error(`${k} is not a valid date`);
+  }
+  c.items = c.items?.map((it, i) => ({ id: String(it.id ?? i), text: String(it.text ?? ''), sub: it.sub ? String(it.sub) : undefined, done: it.done == null ? undefined : !!it.done }));
+  c.actions = c.actions?.map((a, i) => ({ id: String(a.id ?? `action${i + 1}`), label: String(a.label ?? a.id ?? 'OK'), style: ['primary', 'danger'].includes(a.style) ? a.style : undefined }));
+  c.agent = String(card.agent || agent || 'Agent').slice(0, 40);
+  return c;
+}
+
+export function putCard(state, card, agent) {
+  if (!card || typeof card !== 'object') throw new Error('card is required');
+  const id = String(card.id || uid());
+  const existing = state.cards.find((x) => x.id === id);
+  const now = new Date().toISOString();
+  if (existing) {
+    Object.assign(existing, clean({ ...existing, ...card, id }, agent), { updatedAt: now });
+    return { card: existing, created: false };
+  }
+  if (state.cards.length >= MAX_CARDS) throw new Error(`The dashboard already has ${MAX_CARDS} cards. Remove some first.`);
+  const c = { place: 'stack', kind: 'text', dismissible: true, priority: 'normal', ...clean({ ...card, id }, agent), createdAt: now, updatedAt: now };
+  state.cards.push(c);
+  return { card: c, created: true };
+}
+
+export function removeCard(state, id) {
+  const before = state.cards.length;
+  state.cards = state.cards.filter((c) => c.id !== id);
+  return before !== state.cards.length;
+}
+
+export function pruneExpired(state) {
+  const now = Date.now();
+  const before = state.cards.length;
+  state.cards = state.cards.filter((c) => !c.expiresAt || new Date(c.expiresAt).getTime() > now);
+  return before !== state.cards.length;
+}
+
+// ---------------------------------------------------------------- events (user -> agent)
+export function addEvent(state, ev) {
+  const card = state.cards.find((c) => c.id === ev.cardId);
+  const e = { id: uid(), at: new Date().toISOString(), agent: card?.agent || ev.agent || '', cardTitle: card?.title || '', delivered: false, ...ev };
+  state.events.push(e);
+  if (state.events.length > MAX_EVENTS) state.events = state.events.slice(-MAX_EVENTS);
+  // Optional behaviors the card asked for.
+  if (card && ev.type === 'action' && card.removeOnAction) removeCard(state, card.id);
+  if (card && ev.type === 'check' && card.items) {
+    const it = card.items.find((x) => x.id === ev.itemId);
+    if (it) it.done = !!ev.value;
+  }
+  return e;
+}
+
+export function takeEvents(state, { agent, peek = false } = {}) {
+  const match = (e) => !e.delivered && (!agent || !e.agent || e.agent.toLowerCase() === agent.toLowerCase());
+  const out = state.events.filter(match);
+  if (!peek) out.forEach((e) => { e.delivered = true; });
+  return out.map(({ delivered, ...e }) => e);
+}
+
+// ---------------------------------------------------------------- schedules
+// Cron: "min hour day-of-month month day-of-week" in local time. Supports * , - and /.
+function field(spec, min, max) {
+  const out = new Set();
+  for (const part of spec.split(',')) {
+    const [range, stepStr] = part.split('/');
+    const step = Number(stepStr || 1);
+    let [a, b] = range === '*' ? [min, max] : range.split('-').map(Number);
+    if (b === undefined) b = stepStr ? max : a;
+    if ([a, b, step].some((n) => Number.isNaN(n)) || a < min || b > max || step < 1) throw new Error(`Bad cron field "${spec}"`);
+    for (let v = a; v <= b; v += step) out.add(v);
+  }
+  return out;
+}
+export function parseCron(expr) {
+  const f = String(expr).trim().split(/\s+/);
+  if (f.length !== 5) throw new Error('cron needs 5 fields: minute hour day-of-month month day-of-week');
+  const dow = field(f[4].replace(/\b7\b/g, '0'), 0, 6);
+  return { min: field(f[0], 0, 59), hour: field(f[1], 0, 23), dom: field(f[2], 1, 31), mon: field(f[3], 1, 12), dow, domAny: f[2] === '*', dowAny: f[4] === '*' };
+}
+export function nextCron(expr, from = new Date()) {
+  const c = parseCron(expr);
+  const d = new Date(from);
+  d.setSeconds(0, 0);
+  d.setMinutes(d.getMinutes() + 1);
+  for (let i = 0; i < 366 * 24 * 60; i++) {
+    const dayOk = c.domAny && c.dowAny ? true
+      : c.domAny ? c.dow.has(d.getDay())
+        : c.dowAny ? c.dom.has(d.getDate())
+          : c.dom.has(d.getDate()) || c.dow.has(d.getDay());
+    if (c.mon.has(d.getMonth() + 1) && dayOk && c.hour.has(d.getHours()) && c.min.has(d.getMinutes())) return d;
+    if (!c.mon.has(d.getMonth() + 1) || !dayOk) { d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + 1); continue; }
+    if (!c.hour.has(d.getHours())) { d.setMinutes(0); d.setHours(d.getHours() + 1); continue; }
+    d.setMinutes(d.getMinutes() + 1);
+  }
+  throw new Error('That cron expression never runs within a year');
+}
+
+const DO_TYPES = ['card', 'message', 'task'];
+export function addSchedule(state, { at, cron, do: action, name }, agent) {
+  if (!action || !DO_TYPES.includes(action.type)) throw new Error(`do.type must be one of ${DO_TYPES.join(', ')}`);
+  if (!at === !cron) throw new Error('Give exactly one of `at` (date-time) or `cron`');
+  let nextRun;
+  if (at) {
+    nextRun = new Date(at);
+    if (Number.isNaN(nextRun.getTime())) throw new Error('at is not a valid date-time');
+  } else nextRun = nextCron(cron);
+  const s = { id: uid(), name: name ? String(name) : '', agent: agent || 'Agent', at: at || undefined, cron: cron || undefined, do: action, nextRun: nextRun.toISOString(), runs: 0 };
+  state.schedules.push(s);
+  return s;
+}
+
+export function cancelSchedule(state, id) {
+  const before = state.schedules.length;
+  state.schedules = state.schedules.filter((s) => s.id !== id);
+  return before !== state.schedules.length;
+}
+
+// Runs due schedules. `run(schedule)` performs the action; returns true if anything changed.
+export function runDue(state, run) {
+  const now = Date.now();
+  let changed = false;
+  for (const s of [...state.schedules]) {
+    if (new Date(s.nextRun).getTime() > now) continue;
+    try { run(s); } catch (e) { s.lastError = e.message; }
+    s.runs += 1;
+    s.lastRun = new Date().toISOString();
+    if (s.cron) s.nextRun = nextCron(s.cron).toISOString();
+    else cancelSchedule(state, s.id);
+    changed = true;
+  }
+  return changed;
+}

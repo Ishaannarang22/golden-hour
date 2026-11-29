@@ -1,0 +1,71 @@
+/* Golden Hour design kit for agent-made HTML cards.
+   Cards sit on a translucent dark panel over a photo: keep backgrounds transparent, text light, motion calm. */
+@import url('https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600;800&family=Inter:wght@400;500;600&display=swap');
+
+:root {
+  --gh-display: 'Playfair Display', Georgia, serif;
+  --gh-sans: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  --gh-ink: #ffffff;
+  --gh-ink-soft: rgba(255, 255, 255, 0.78);
+  --gh-ink-faint: rgba(255, 255, 255, 0.55);
+  --gh-line: rgba(255, 255, 255, 0.12);
+  --gh-fill: rgba(255, 255, 255, 0.07);
+  --gh-fill-strong: rgba(255, 255, 255, 0.14);
+  --gh-sage: #8fb39a;
+  --gh-sun: #f3c58f;
+  --gh-sky: #a9cbe0;
+  --gh-rose: #f3a5a5;
+  --gh-sand: #d9c7a7;
+  --gh-radius: 10px;
+  --gh-ease: cubic-bezier(0.22, 0.7, 0.18, 1);
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; background: transparent; color: var(--gh-ink); font: 14px/1.45 var(--gh-sans); -webkit-font-smoothing: antialiased; }
+a { color: var(--gh-sky); }
+h1, h2, h3 { font-family: var(--gh-display); font-weight: 600; margin: 0 0 8px; line-height: 1.15; }
+h1 { font-size: 28px; } h2 { font-size: 22px; } h3 { font-size: 17px; }
+p { margin: 0 0 8px; }
+
+.gh-muted { color: var(--gh-ink-soft); }
+.gh-faint { color: var(--gh-ink-faint); font-size: 12.5px; }
+.gh-label { font-size: 11.5px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: var(--gh-ink-faint); }
+.gh-big { font-family: var(--gh-display); font-size: 34px; font-weight: 800; line-height: 1; }
+
+.gh-row { display: flex; align-items: center; gap: 10px; }
+.gh-between { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.gh-stack { display: flex; flex-direction: column; gap: 8px; }
+.gh-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 10px; }
+.gh-box { background: var(--gh-fill); border: 1px solid var(--gh-line); border-radius: var(--gh-radius); padding: 10px 12px; }
+.gh-divider { height: 1px; background: var(--gh-line); margin: 10px 0; }
+
+.gh-btn {
+  font: 500 13.5px var(--gh-sans); color: var(--gh-ink); background: var(--gh-fill-strong); border: 0; border-radius: 999px;
+  padding: 7px 14px; cursor: pointer; transition: background 180ms var(--gh-ease);
+}
+.gh-btn:hover { background: rgba(255, 255, 255, 0.22); }
+.gh-btn.primary { background: #5f8a6c; }
+.gh-btn.primary:hover { background: #6d9a7a; }
+.gh-btn.danger { background: rgba(214, 92, 92, 0.35); }
+.gh-chip { display: inline-block; font-size: 12px; padding: 3px 9px; border-radius: 999px; background: var(--gh-fill-strong); }
+.gh-input {
+  width: 100%; font: 14px var(--gh-sans); color: var(--gh-ink); background: var(--gh-fill); border: 1px solid var(--gh-line);
+  border-radius: 9px; padding: 8px 11px; outline: none;
+}
+.gh-input:focus { border-color: rgba(255, 255, 255, 0.35); }
+
+.gh-list { list-style: none; margin: 0; padding: 0; }
+.gh-list li { padding: 7px 0; border-bottom: 1px solid var(--gh-line); }
+.gh-list li:last-child { border-bottom: 0; }
+table.gh-table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+.gh-table th { text-align: left; font-weight: 600; color: var(--gh-ink-faint); font-size: 12px; padding: 6px 4px; border-bottom: 1px solid var(--gh-line); }
+.gh-table td { padding: 7px 4px; border-bottom: 1px solid var(--gh-line); }
+
+.gh-bar { height: 6px; border-radius: 3px; background: var(--gh-fill-strong); overflow: hidden; }
+.gh-bar > span { display: block; height: 100%; background: var(--gh-sage); border-radius: 3px; }
+
+.gh-sage { color: var(--gh-sage); } .gh-sun { color: var(--gh-sun); } .gh-sky { color: var(--gh-sky); } .gh-rose { color: var(--gh-rose); }
+
+@keyframes gh-rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.gh-rise { animation: gh-rise 500ms var(--gh-ease) both; }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }

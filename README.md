@@ -44,9 +44,13 @@ A calm new-tab dashboard for Chrome, built around California photography. Big Pl
 
 ## Connecting AI assistants
 
+**Start with [CONNECTING.md](CONNECTING.md)**: how any agent connects over MCP or plain HTTP, how to host the bridge, and the options for the Chrome Web Store, open source and a hosted service. Agents read [bridge/AGENT_GUIDE.md](bridge/AGENT_GUIDE.md) (also served at `/api/guide`) to learn the tools and design system.
+
+Agents can place **cards** anywhere on the dashboard (text, lists, stats, progress, charts, or their own sandboxed HTML UI using the design kit), ask questions with buttons and read the answers, and **schedule** cards, messages and tasks with cron. You manage all of it in Settings > Agents.
+
 The bridge stores tasks and the main goal in `~/.golden-hour/state.json` and pushes every change to open dashboards instantly. Assistants get these MCP tools:
 
-`get_dashboard`, `list_tasks`, `add_tasks`, `update_task`, `complete_task`, `delete_task`, `clear_completed`, `set_main_goal`, `complete_main_goal`, `get_calendar`, `start_focus`, `stop_focus`, `play_sound`, `stop_sound`, `play_spotify`, `stop_spotify`, `set_metric`, `add_countdown`, `add_note`, `list_notes`, `next_photo`, `show_message`, `show_today_board`
+`get_guide`, `put_card`, `remove_card`, `list_cards`, `get_events`, `schedule`, `list_schedules`, `cancel_schedule`, `get_dashboard`, `list_tasks`, `add_tasks`, `update_task`, `complete_task`, `delete_task`, `clear_completed`, `set_main_goal`, `complete_main_goal`, `get_calendar`, `start_focus`, `stop_focus`, `play_sound`, `stop_sound`, `play_spotify`, `stop_spotify`, `set_metric`, `add_countdown`, `add_note`, `list_notes`, `next_photo`, `show_message`, `show_today_board`
 
 Tasks added by an assistant carry a small label (ChatGPT, Claude, Friday) so you can tell where they came from.
 
@@ -149,6 +153,12 @@ extension/            Chrome extension (also served by the bridge at http://loca
   js/bridge.js        sync with the local bridge
   sw.js               service worker for the site blocker
 bridge/server.mjs     REST + live updates + MCP, no dependencies
+bridge/canvas.mjs     agent cards, events, schedules (cron)
+bridge/AGENT_GUIDE.md what agents read: tools, card formats, design system
+extension/card.html   sandboxed frame for agent HTML cards
+extension/css/kit.css design kit for agent UI
+extension/js/cards.js renders agent cards
+Dockerfile            hosted bridge
 tools/build_photos.py rebuilds js/photos.js from Wikimedia Commons
 ```
 

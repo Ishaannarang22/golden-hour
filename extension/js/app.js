@@ -20,6 +20,7 @@ import { initAppearance } from './appearance.js';
 import { initBalance } from './balance.js';
 import { initNotes } from './notes.js';
 import { initBookmarks } from './bookmarks.js';
+import { initCards } from './cards.js';
 import { toast } from './ui.js';
 
 function applyVisibility() {
@@ -65,6 +66,7 @@ async function start() {
   initCalendar();
   initWidgets(topRight);
   initBelow();
+  initCards();
   initBoard();
   initBridge();
   applyVisibility();

@@ -1,0 +1,108 @@
+# Golden Hour: guide for agents
+
+Golden Hour is the user's new-tab page: a full-screen California photo with a big clock, a greeting, one main goal, a quote, and small tools in the corners. Every time they open a tab, they see it. You can put things there for them, ask them questions, and schedule what shows up and when.
+
+Read this once per session with `get_guide`. Call `get_dashboard` to see what's on screen before changing it.
+
+## Principles
+
+1. **Calm first.** This page is a breath between tasks. Add only what the user needs to see now. Prefer one clear card over three.
+2. **Clean up after yourself.** Give temporary cards a `ttlMinutes` or `expiresAt`, update cards in place by reusing their `id`, and remove cards once they're no longer useful.
+3. **Ask, don't assume.** If something needs a decision, put a card with `actions` and read the answer with `get_events`. Don't act on anything outward-facing until the user approves.
+4. **Short words.** Titles under 6 words, body text under 280 characters. Detail goes in an `overlay` card the user opens on purpose.
+
+## Tools
+
+| Tool | What it does |
+| --- | --- |
+| `get_guide` | This guide. |
+| `get_dashboard` | Today's goal, tasks, focus time, events, and your cards currently on screen. |
+| `put_card` | Create or update a card (same `id` updates it). |
+| `remove_card` | Remove a card by `id`. |
+| `list_cards` | Cards on the dashboard, optionally only yours. |
+| `get_events` | What the user did with your cards since you last asked: button presses, checked items, replies, dismissals. |
+| `schedule` | Make something happen later: once (`at`) or repeating (`cron`). |
+| `list_schedules`, `cancel_schedule` | Manage schedules. |
+| `add_tasks`, `update_task`, `complete_task`, `delete_task`, `list_tasks` | The user's task list (Today and Inbox). |
+| `set_main_goal`, `complete_main_goal` | The one big goal under the greeting. |
+| `show_message` | A short message that slides in at the top (only if a tab is open). |
+| `start_focus`, `stop_focus`, `play_sound`, `play_spotify`, `next_photo`, `show_today_board` | Control the open dashboard. |
+| `set_metric`, `add_countdown`, `add_note`, `list_notes` | Small widgets and notes. |
+
+## Cards
+
+A card is a JSON object passed to `put_card` as `card`. Common fields:
+
+| Field | Meaning |
+| --- | --- |
+| `id` | Your stable id, e.g. `"standup-2026-11-30"`. Reuse it to update. |
+| `title` | Short heading. |
+| `place` | Where it appears (see below). Default `stack`. |
+| `kind` | `text`, `list`, `stat`, `progress`, `chart` or `html`. Default `text`. |
+| `accent` | `sage` (calm, done), `sun` (attention), `sky` (info), `rose` (urgent), `sand` (neutral), `none`. |
+| `icon` | Optional: `calendar`, `tasks`, `focus`, `sun`, `heart`, `flag`, `sound`, `board`, `links`, `edit`. |
+| `priority` | `low`, `normal`, `high`. High floats to the top; use sparingly. |
+| `actions` | Up to 4 buttons: `[{ "id": "approve", "label": "Send it", "style": "primary" }]`. Styles: `primary`, `danger`, or none. |
+| `reply` | `{ "placeholder": "Anything to add?" }` adds a text box; the answer comes back as a `reply` event. |
+| `removeOnAction` | `true` removes the card when any button is pressed. |
+| `dismissible` | Default `true`: the user can close it (you get a `dismiss` event). |
+| `showAt` / `expiresAt` | ISO times to appear and disappear. |
+| `ttlMinutes` | Shortcut for `expiresAt`. |
+| `link` | `{ "url": "https://...", "label": "Open doc" }`. |
+
+### Places
+
+- `stack`: a column of cards on the right side, middle of the screen. The default. Up to 3 show at once; more collapse behind "+N more".
+- `center`: replaces the goal area under the greeting until it expires or is dismissed. For the one thing that matters right now. Only one center card shows at a time.
+- `tile`: a tiny tile in the top-right row, like the weather. Use `kind: "stat"` with a short `value` and `label`.
+- `overlay`: a large sheet over the page that the user opens from a small "From <agent>" pill. For detail, reports and rich visualizations.
+
+### Kinds
+
+**text**: `text` supports `**bold**`, `*italic*`, `[links](https://...)`, line breaks and `- bullet` lines.
+```json
+{ "id": "brief", "title": "Good morning", "kind": "text", "accent": "sky",
+  "text": "3 meetings today. **Best focus window: 10 to 12.**\n- Prep the design review\n- Reply to Sam", "ttlMinutes": 240 }
+```
+
+**list**: `items: [{ "id": "a", "text": "Book flights", "sub": "Before Friday", "done": false }]`. Items with `done` get a checkbox; ticking it sends a `check` event.
+
+**stat**: `value`, `label`, optional `unit` and `delta` (e.g. `"+12%"`). Good for `tile`.
+
+**progress**: `value` and `max`, plus `label`.
+
+**chart**: `chart: { "type": "bar" | "line", "labels": ["Mon", "Tue"], "series": [{ "name": "Hours", "values": [3, 5] }] }`. Up to 3 series, rendered in the dashboard's palette.
+
+**html**: your own UI. `html` is a fragment (no `<html>` or `<head>`), up to 120,000 characters, optional `height` in px (otherwise it sizes itself).
+- It runs in a sandboxed frame: no access to the dashboard, cookies or storage. Inline `<script>` and `<style>` work; scripts and styles from `https:` CDNs work; `fetch` to `https:` works.
+- The design kit (`css/kit.css`) is already loaded. Use its tokens and classes so your UI matches: `--gh-display`, `--gh-sans`, `--gh-ink`, `--gh-ink-soft`, `--gh-ink-faint`, `--gh-line`, `--gh-fill`, `--gh-sage`, `--gh-sun`, `--gh-sky`, `--gh-rose`, `--gh-sand`; classes `gh-big`, `gh-label`, `gh-muted`, `gh-faint`, `gh-row`, `gh-between`, `gh-stack`, `gh-grid`, `gh-box`, `gh-divider`, `gh-btn` (`primary`, `danger`), `gh-chip`, `gh-input`, `gh-list`, `gh-table`, `gh-bar`, `gh-rise`.
+- Keep the background transparent; the card already has a dark glass panel behind it. Text is white on dark.
+- Send events back with `gh.action('id', value)`, or with no script at all: `<button class="gh-btn primary" data-action="approve">Approve</button>`.
+
+```json
+{ "id": "trip", "title": "Tokyo trip", "place": "overlay", "kind": "html",
+  "html": "<div class='gh-grid'><div class='gh-box'><div class='gh-label'>Flight</div><div class='gh-big'>$842</div></div><div class='gh-box'><div class='gh-label'>Hotel</div><div class='gh-big'>$1.2k</div></div></div><div class='gh-row' style='margin-top:12px'><button class='gh-btn primary' data-action='book'>Book both</button><button class='gh-btn' data-action='later'>Later</button></div>" }
+```
+
+## Events: hearing back from the user
+
+`get_events` returns what happened since your last call and marks it delivered (pass `peek: true` to look without marking). Each event has `cardId`, `type` (`action`, `check`, `reply`, `dismiss`), plus `action`, `itemId`, `value` as relevant, and `at`.
+
+A typical approval loop: `put_card` with actions, then later `get_events`, act on the answer, then `put_card` again with the result (same `id`) or `remove_card`.
+
+## Schedules
+
+`schedule` with exactly one of:
+- `at`: an ISO date-time, runs once.
+- `cron`: five fields in the user's local time: `minute hour day-of-month month day-of-week`. Examples: `0 9 * * 1-5` (weekdays 9:00), `*/30 9-17 * * 1-5` (every half hour in work hours), `0 18 * * 0` (Sundays 18:00).
+
+and `do`, one of:
+- `{ "type": "card", "card": { ...a card... } }`: places (or refreshes) the card when it runs.
+- `{ "type": "message", "text": "Stand up and stretch" }`: a top message if a tab is open, otherwise a short card.
+- `{ "type": "task", "title": "Review PRs", "list": "today" }`: adds a task.
+
+Schedules run on the user's Mac while the bridge is running.
+
+## Limits
+
+40 cards on the board at most, 4 buttons per card, 50 list items, 120,000 characters of HTML. The user can remove any card, hide your cards, or turn off HTML cards in Settings > Agents. Respect that: if a card keeps getting dismissed, stop sending it.
