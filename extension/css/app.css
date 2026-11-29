@@ -326,6 +326,7 @@ code { font-size: 12.5px; background: rgba(255, 255, 255, 0.1); padding: 1px 6px
 .focus-tools .icon-btn .ico { width: 22px; height: 22px; }
 
 body.focus-mode .greeting, body.focus-mode .focus { display: none; }
+body.focus-mode .top-left > [data-widget='focusButton'], body.focus-mode .top-left > [data-widget='notes'] { display: none; }
 body.focus-mode #weather, body.focus-mode #search,
 body.focus-mode .top-left > [data-widget='focusButton'] { opacity: 0; pointer-events: none; }
 body:not(.focus-mode) .focus-tools { display: none; }
@@ -345,9 +346,11 @@ body:not(.focus-mode) .focus-tools { display: none; }
 .phase-tabs button.on, .phase-tabs button:hover { opacity: 1; }
 .timer-time { font-family: var(--display); font-weight: 800; font-size: clamp(84px, 12vw, 168px); line-height: 1; font-variant-numeric: lining-nums tabular-nums; letter-spacing: -0.02em; }
 .timer-intent {
-  margin-top: 10px; font-family: var(--display); font-weight: 600; font-size: clamp(24px, 2.6vw, 38px);
-  min-width: 200px; max-width: 420px; outline: none; border-radius: 8px; padding: 0 8px; cursor: text; user-select: text;
+  margin-top: 10px; font-family: var(--display); font-weight: 600; font-size: clamp(22px, 2.3vw, 34px);
+  min-width: 200px; max-width: calc(min(62vh, 560px) * 0.76); outline: none; border-radius: 8px; padding: 0 8px; cursor: text; user-select: text;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
+.timer-intent:focus { white-space: normal; text-overflow: clip; }
 .timer-intent:empty::before { content: attr(data-placeholder); opacity: 0.9; }
 .timer-intent:focus { background: rgba(0, 0, 0, 0.12); }
 .timer-play {

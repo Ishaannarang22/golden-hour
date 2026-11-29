@@ -74,7 +74,7 @@ A card is a JSON object passed to `put_card` as `card`. Common fields:
 **chart**: `chart: { "type": "bar" | "line", "labels": ["Mon", "Tue"], "series": [{ "name": "Hours", "values": [3, 5] }] }`. Up to 3 series, rendered in the dashboard's palette.
 
 **html**: your own UI. `html` is a fragment (no `<html>` or `<head>`), up to 120,000 characters, optional `height` in px (otherwise it sizes itself).
-- It runs in a sandboxed frame: no access to the dashboard, cookies or storage. Inline `<script>` and `<style>` work; scripts and styles from `https:` CDNs work; `fetch` to `https:` works.
+- It runs in a sandboxed frame: no access to the dashboard, cookies or storage. Inline `<script>` and `<style>` work, `fetch` to `https:` works, and images, fonts and stylesheets can load from `https:`. Put scripts inline: the Chrome extension doesn't load scripts from other sites (Web Store rule on remotely hosted code), so draw charts with inline SVG or a few lines of canvas.
 - The design kit (`css/kit.css`) is already loaded. Use its tokens and classes so your UI matches: `--gh-display`, `--gh-sans`, `--gh-ink`, `--gh-ink-soft`, `--gh-ink-faint`, `--gh-line`, `--gh-fill`, `--gh-sage`, `--gh-sun`, `--gh-sky`, `--gh-rose`, `--gh-sand`; classes `gh-big`, `gh-label`, `gh-muted`, `gh-faint`, `gh-row`, `gh-between`, `gh-stack`, `gh-grid`, `gh-box`, `gh-divider`, `gh-btn` (`primary`, `danger`), `gh-chip`, `gh-input`, `gh-list`, `gh-table`, `gh-bar`, `gh-rise`.
 - Keep the background transparent; the card already has a dark glass panel behind it. Text is white on dark.
 - Send events back with `gh.action('id', value)`, or with no script at all: `<button class="gh-btn primary" data-action="approve">Approve</button>`.

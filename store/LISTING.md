@@ -1,0 +1,76 @@
+# Chrome Web Store listing
+
+Copy for the developer dashboard. Upload `dist/golden-hour-<version>.zip` from `npm run package`.
+
+## Basics
+
+- **Name:** Golden Hour: Calm New Tab
+- **Summary (132 max):** A calm California new tab: big clock, one daily goal, tasks, focus timer, soundscapes, Spotify, weather and calendar.
+- **Category:** Productivity (alternative: Workflow & Planning)
+- **Language:** English
+- **Icon:** `extension/icons/icon128.png`
+- **Small promo tile (440x280):** `store/promo-440x280.png`
+- **Screenshots (1280x800):** `store/screenshot-1-main.png` through `store/screenshot-5-settings.png` (rebuild with `node tools/screenshots.mjs`)
+
+## Description
+
+Golden Hour turns every new tab into a calm moment: a beautiful California photo, a big clock, and the one thing that matters today.
+
+Everything is free. No account, no ads, no tracking.
+
+WHAT YOU GET
+- Stunning photos of Yosemite, Big Sur, the Golden Gate, Sonoma, Tahoe and more, with the place and photographer always shown. Rest your pointer on the location to see just the photo.
+- A big clock, a greeting, and "What is your main goal for today?"
+- Tasks with Today, Inbox and Done, plus a full-screen Today board
+- Focus mode: a ring timer with breaks, focus stats, mantras, a site blocker and tab stash
+- Soundscapes made in your browser (rain, ocean, forest, campfire, white noise and more), or your own Spotify playlists
+- Weather, your calendar (Google, Outlook, iCloud), world clocks, countdowns, metrics and notes
+- Make it yours: light or dark theme, 8 font styles, your own photos, quotes and mantras
+- Balance mode hides work features outside your work hours
+
+FOR AI AGENTS
+Connect ChatGPT, Claude or your own agent through the optional open-source bridge. Agents can add tasks, set your goal, show cards with charts or their own UI, ask you questions with buttons, and schedule reminders. Off by default.
+
+PRIVATE BY DESIGN
+Your data stays in your browser. Permissions like bookmarks and tabs are only requested when you turn on the feature that uses them.
+
+Photos: Wikimedia Commons contributors, under the licenses shown on each photo.
+
+## Single purpose
+
+Golden Hour replaces the new tab page with a calm personal dashboard (clock, daily goal, tasks, focus timer and related widgets).
+
+## Permission justifications
+
+| Permission | Justification |
+| --- | --- |
+| New tab override | The extension's single purpose is a new tab dashboard. |
+| `storage` | Back up the user's settings and tasks in extension storage so they survive cleared site data. |
+| `geolocation` | Show local weather. Users can type a city instead. |
+| `alarms` | End the focus site blocker when the timer finishes, even if the new tab is closed. |
+| `notifications` | Tell the user a focus session or break has ended while they are in another tab. |
+| `identity` | Sign in to Spotify with Chrome's secure sign-in window (OAuth with PKCE) when the user chooses to. |
+| `bookmarks` (optional) | Show the user's bookmarks bar on the dashboard, only after they turn it on. |
+| `topSites` (optional) | Show most-visited sites in the Launchpad, only after they turn it on. |
+| `tabs` (optional) | Stash open tabs during focus mode and restore them later, only when the user clicks Stash. |
+| `declarativeNetRequest` (optional) | Block sites the user lists, only during focus sessions they start. |
+| Host: `localhost:7788`, `127.0.0.1:7788` | Talk to the optional bridge the user runs on their own computer. |
+| Host: `api.open-meteo.com`, `geocoding-api.open-meteo.com` | Weather and city search. |
+| Host: `calendar.google.com`, `outlook.office365.com`, `outlook.live.com`, `*.icloud.com` | Read the private calendar links the user adds. |
+| Host: `api.spotify.com`, `accounts.spotify.com` | Spotify sign-in and playback control for users who connect Spotify. |
+
+## Remote code
+
+No remotely hosted code. All extension scripts ship in the package. Cards created by the user's own AI agents run in a sandboxed page (`card.html`, declared under `sandbox` in the manifest) with no access to extension APIs or user data, and that sandbox does not load scripts from other sites.
+
+## Data usage disclosures (Privacy practices tab)
+
+- Collects: **Location** (approximate, only to fetch weather; sent to Open-Meteo, not to the developer). Nothing else is collected by the developer.
+- Not sold, not used for unrelated purposes, not used for creditworthiness.
+- Privacy policy URL: host `PRIVACY.md` publicly (for example a GitHub Pages page or a public gist) and paste the link. The store requires a public URL.
+
+## Before you submit
+
+1. `npm run package` (runs all tests, then builds the zip).
+2. Load the zip's contents unpacked once and click through: name prompt, goal, tasks, focus mode, a soundscape, settings.
+3. After the first upload, note the extension ID, then add `https://<id>.chromiumapp.org/spotify` to your Spotify app's Redirect URIs if you want Spotify to work for everyone. Spotify only allows a small allowlist of users until it grants extended quota.
