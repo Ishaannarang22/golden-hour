@@ -1,5 +1,5 @@
 // Settings panel: left navigation, cards of toggles and fields. Everything is customizable here.
-import { settings, saveSettings, data, replaceData, resetAll, emit } from './store.js';
+import { settings, saveSettings, data, replaceData, resetAll, emit, mutate } from './store.js';
 import { SCENES } from './sounds.js';
 import { h, iconEl, setOpen, toast } from './ui.js';
 import { allPhotos, photoHistory, showPhoto } from './background.js';
@@ -209,6 +209,36 @@ const SECTIONS = {
       h('a', { class: 'row link', href: 'https://github.com/Ishaannarang22/golden-hour#readme', target: '_blank', rel: 'noopener' }, h('span', {}, 'README and setup guides'), iconEl('external')),
       h('a', { class: 'row link', href: 'https://github.com/Ishaannarang22/golden-hour/issues/new', target: '_blank', rel: 'noopener' }, h('span', {}, 'Report a problem or idea'), iconEl('external'))),
   ],
+  agents: () => {
+    const cards = data.cards || [];
+    const agents = [...new Set(cards.map((c) => c.agent).concat(settings.agents.hidden))];
+    const when = (iso) => (iso ? new Date(iso).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' }) : '');
+    return [
+      ...head('Agents', 'What your agents put on the dashboard, and what they have scheduled.'),
+      card('Permissions',
+        toggle('agents.allowHtml', 'Allow custom UI cards', 'Agents can show their own HTML, sandboxed from your data'),
+        ...agents.map((a) => h('div', { class: 'row' }, h('span', { class: 'row-title' }, a),
+          h('button', {
+            class: 'btn',
+            onclick: () => { const hid = settings.agents.hidden; settings.agents.hidden = hid.includes(a) ? hid.filter((x) => x !== a) : [...hid, a]; saveSettings(); render(); },
+          }, settings.agents.hidden.includes(a) ? 'Show cards' : 'Hide cards')))),
+      card(`On the dashboard (${cards.length})`, ...(cards.length ? cards.map((c) => h('div', { class: 'row' },
+        h('div', {}, h('div', { class: 'row-title' }, c.title || c.id), h('div', { class: 'row-desc' }, `${c.agent} \u00B7 ${c.kind || 'text'} \u00B7 ${c.place || 'stack'}${c.expiresAt ? ` \u00B7 until ${when(c.expiresAt)}` : ''}`)),
+        h('button', { class: 'icon-btn', title: 'Remove', onclick: () => { mutate((d) => { d.cards = d.cards.filter((x) => x.id !== c.id); }, { type: 'card.dismiss', cardId: c.id }); render(); } }, iconEl('trash'))))
+        : [h('p', { class: 'muted' }, 'Nothing yet. Connect an agent and it can place cards here.')])),
+      card('Schedules', ...((data.schedules || []).length ? data.schedules.map((s) => h('div', { class: 'row' },
+        h('div', {}, h('div', { class: 'row-title' }, s.name || `${s.do.type}${s.do.title ? `: ${s.do.title}` : ''}`), h('div', { class: 'row-desc' }, `${s.agent} \u00B7 ${s.cron ? `repeats (${s.cron})` : 'once'} \u00B7 next ${when(s.nextRun)}`)),
+        h('button', { class: 'icon-btn', title: 'Cancel', onclick: () => { mutate((d) => { d.schedules = d.schedules.filter((x) => x.id !== s.id); }, { type: 'schedule.cancel', id: s.id }); render(); } }, iconEl('trash'))))
+        : [h('p', { class: 'muted' }, 'No schedules. Agents create them with the schedule tool.')])),
+      card('Connect an agent',
+        h('p', { class: 'muted' }, 'Any agent can connect over MCP or plain HTTP. Point it at the guide first; it explains every tool and the design system.'),
+        h('ol', { class: 'steps' },
+          h('li', {}, 'Guide: ', h('code', {}, `${settings.bridge.url.replace(/\/$/, '')}/api/guide`)),
+          h('li', {}, 'Tools: ', h('code', {}, `${settings.bridge.url.replace(/\/$/, '')}/api/tools`)),
+          h('li', {}, 'MCP: ', h('code', {}, `${settings.bridge.url.replace(/\/$/, '')}/mcp`)),
+          h('li', {}, 'Full instructions: CONNECTING.md in the project.'))),
+    ];
+  },
   connections: () => [
     ...head('Connections', 'Let ChatGPT, Claude or Friday read and update this dashboard.'),
     card('Local bridge',
@@ -234,7 +264,7 @@ const SECTIONS = {
 
 const NAV = [['general', 'General'], ['appearance', 'Appearance'], ['focus', 'Focus Mode'], ['calendar', 'Calendar'], ['mantras', 'Mantras'],
   ['photos', 'Photos'], ['quotes', 'Quotes'], ['links', 'Links & Bookmarks'], ['balance', 'Balance'], ['weather', 'Weather'],
-  ['connections', 'Connections'], ['data', 'Data'], ['help', 'Help']];
+  ['agents', 'Agents'], ['connections', 'Connections'], ['data', 'Data'], ['help', 'Help']];
 
 const HOTKEYS = [['F', 'Focus mode on or off'], ['Space', 'Pause or resume the timer'], ['T', 'Today board'], ['K', 'Tasks'], ['N', 'Next photo'], [',', 'Settings'], ['/', 'Search'], ['Esc', 'Close panels, leave focus mode']];
 const TIPS = [

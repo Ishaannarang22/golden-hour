@@ -29,5 +29,14 @@
   ],
   "background": {
     "service_worker": "sw.js"
+  },
+  "sandbox": {
+    "pages": [
+      "card.html"
+    ]
+  },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'self'",
+    "sandbox": "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox; default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https:; style-src 'self' 'unsafe-inline' https:; font-src https: data:; img-src https: data: blob:; connect-src https:; frame-src https:"
   }
 }

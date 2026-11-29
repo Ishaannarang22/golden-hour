@@ -665,3 +665,74 @@ body.focus-mode.focus-hide-links #links,
 body.focus-mode.focus-hide-calendar [data-widget='calendar'],
 body.focus-mode.focus-hide-widgets .widgets-row, body.focus-mode.focus-hide-widgets [data-widget='widgets'],
 body.focus-mode [data-widget='notes'] { opacity: 0; pointer-events: none; }
+
+/* ---------- Agent cards ---------- */
+.card-stack {
+  position: fixed; right: 26px; top: 50%; transform: translateY(-50%); z-index: 3; width: 330px; max-height: 64vh; overflow: auto;
+  display: flex; flex-direction: column; gap: 10px; text-shadow: none; scrollbar-width: none;
+}
+.acard {
+  position: relative; background: var(--panel); border: 1px solid var(--line); border-left: 3px solid var(--accent, transparent);
+  backdrop-filter: blur(20px) saturate(1.2); -webkit-backdrop-filter: blur(20px) saturate(1.2);
+  border-radius: 14px; padding: 12px 14px; font-size: 14px; line-height: 1.45; animation: rise var(--slow) var(--ease); user-select: text;
+}
+.acard.prio-high { box-shadow: 0 0 0 1px rgba(243, 197, 143, 0.35); }
+.acard header { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.acard header > .ico { width: 16px; height: 16px; opacity: 0.85; }
+.ac-title { font-weight: 600; font-size: 14.5px; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ac-agent { font-size: 11px; color: var(--ink-faint); white-space: nowrap; }
+.ac-x { width: 24px; height: 24px; margin-right: -6px; opacity: 0; }
+.acard:hover .ac-x { opacity: 0.7; }
+.ac-x .ico { width: 13px; height: 13px; }
+.ac-text p { margin: 0 0 6px; }
+.ac-text ul { margin: 4px 0 6px; padding-left: 18px; }
+.ac-text a, .ac-link { color: #b9dcc4; }
+.ac-list { list-style: none; margin: 0; padding: 0; }
+.ac-list li { display: flex; gap: 10px; align-items: flex-start; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.ac-list li:last-child { border-bottom: 0; }
+.ac-list li.done > div { text-decoration: line-through; opacity: 0.55; }
+.ac-list .check { width: 18px; height: 18px; border-radius: 5px; border-width: 1.5px; margin-top: 1px; }
+.ac-list .check .ico { width: 12px; height: 12px; }
+.ac-sub { font-size: 12.5px; color: var(--ink-faint); }
+.ac-stat { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.ac-big { font-family: var(--display); font-size: 34px; font-weight: 800; line-height: 1; }
+.ac-delta { font-size: 13px; font-weight: 600; }
+.ac-delta.up { color: #9fd7ae; } .ac-delta.down { color: #f3a5a5; }
+.ac-stat .ac-sub { flex-basis: 100%; }
+.ac-between { display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 6px; }
+.gh-bar { height: 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.14); overflow: hidden; }
+.gh-bar > span { display: block; height: 100%; background: #8fb39a; border-radius: 3px; transition: width var(--slow) var(--ease); }
+.ac-chart svg { width: 100%; height: 120px; display: block; }
+.ac-axis { display: flex; justify-content: space-between; font-size: 10.5px; color: var(--ink-faint); margin-top: 4px; }
+.ac-legend { display: flex; gap: 12px; font-size: 11.5px; color: var(--ink-soft); margin-top: 6px; }
+.ac-legend i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 5px; }
+.ac-frame { width: 100%; height: 120px; border: 0; display: block; background: transparent; }
+.ac-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
+.ac-actions .btn { padding: 6px 13px; font-size: 13px; }
+.ac-reply { margin-top: 10px; }
+.ac-link { display: inline-flex; align-items: center; gap: 4px; margin-top: 8px; font-size: 13px; text-decoration: none; }
+.ac-link .ico { width: 13px; height: 13px; }
+.ac-more { align-self: flex-end; }
+.agent-tiles { display: flex; gap: 22px; }
+.below-wrap.has-center > :not(.center-card):not(.below-switch) { display: none; }
+.center-card .acard { width: min(560px, 86vw); text-align: left; text-shadow: none; }
+.ac-pills { position: fixed; left: 50%; bottom: 64px; transform: translateX(-50%); display: flex; gap: 8px; z-index: 3; text-shadow: none; }
+.ac-pill { font-size: 13.5px; padding: 7px 14px; }
+.ac-sheet {
+  position: fixed; inset: 0; z-index: 36; display: flex; align-items: center; justify-content: center;
+  background: rgba(10, 12, 11, 0.4); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+  opacity: 0; transition: opacity var(--med) var(--ease);
+}
+.ac-sheet.open { opacity: 1; }
+.sheet-inner { position: relative; width: min(820px, 92vw); max-height: 86vh; overflow: auto; }
+.sheet-inner .acard { padding: 22px 24px; }
+.sheet-inner .ac-title { font-family: var(--display); font-size: 24px; }
+.sheet-close { position: absolute; top: 14px; right: 14px; z-index: 2; }
+body.focus-mode .card-stack, body.focus-mode .ac-pills { opacity: 0; pointer-events: none; }
+
+/* ---------- World clock city search ---------- */
+.city-results { display: flex; flex-direction: column; gap: 2px; max-height: 220px; overflow: auto; }
+.city-results button { display: flex; justify-content: space-between; gap: 8px; text-align: left; padding: 8px 10px; border-radius: 8px; font-size: 14px; }
+.city-results button:hover, .city-results button:focus-visible { background: rgba(255, 255, 255, 0.1); outline: none; }
+.city-results small { color: var(--ink-faint); white-space: nowrap; }
+.chips.popular { margin-top: 6px; }

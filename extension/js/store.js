@@ -36,6 +36,7 @@ export const DEFAULT_SETTINGS = {
   weather: { units: 'f', place: null },   // place: {name, lat, lon} or null for auto
   calendar: { sources: [] },               // [{name, url}]
   bridge: { url: 'http://localhost:7788', token: '', enabled: true },
+  agents: { allowHtml: true, hidden: [] },
   links: [
     { title: 'Gmail', url: 'https://mail.google.com' },
     { title: 'Calendar', url: 'https://calendar.google.com' },
@@ -58,6 +59,8 @@ const DEFAULT_DATA = {
   focusSessions: {},               // { 'YYYY-MM-DD': completed focus sessions }
   widgets: { clocks: [], countdowns: [], metrics: [] },
   notes: [],                       // {id, text, updatedAt, source}
+  cards: [],                       // placed by agents through the bridge
+  schedules: [],                   // read-only mirror of the bridge's schedules
   updatedAt: 0,
 };
 

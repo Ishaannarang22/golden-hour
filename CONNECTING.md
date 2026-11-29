@@ -1,0 +1,122 @@
+# Connecting your agents to Golden Hour
+
+Golden Hour is a canvas your agents can write to. They place cards (text, lists, stats, charts, or their own HTML UI), ask you questions with buttons, add tasks, set your main goal, and schedule things. You see it all on every new tab.
+
+Everything goes through the **bridge** (`bridge/server.mjs`), a small Node server with no dependencies. It stores state, pushes changes to every open tab instantly, and exposes the same tools three ways: MCP, plain HTTP, and live updates.
+
+```
+ your agents ──MCP or HTTP──▶  bridge  ──live updates──▶  Golden Hour (new tab)
+                               ▲   │
+                               └───┘  button presses, replies, checks (get_events)
+```
+
+## 1. Start the bridge
+
+```bash
+node bridge/server.mjs
+```
+
+It prints an access token and stores data in `~/.golden-hour/`. In Golden Hour, open Settings > Connections and paste the token (not needed on the same Mac, but harmless).
+
+Any agent should start by reading the guide: `GET http://127.0.0.1:7788/api/guide` (or the `get_guide` tool). It explains every tool, card format, and the design system, so the agent can build UI that matches the dashboard.
+
+## 2. Pick how your agent connects
+
+### A. Plain HTTP (works with anything)
+
+No MCP needed. Any agent, script, cron job, Shortcuts, n8n, Zapier, Make or webhook can call:
+
+| Call | What it does |
+| --- | --- |
+| `GET /api/guide` | The agent guide (markdown). |
+| `GET /api/tools` | Every tool with its JSON input schema. |
+| `POST /api/tools/<name>` | Call a tool. Body is the tool's input as JSON. Name your agent with the `X-Agent` header. |
+
+```bash
+# Put a card on the dashboard
+curl -X POST http://127.0.0.1:7788/api/tools/put_card \
+  -H 'Content-Type: application/json' -H 'X-Agent: Friday' \
+  -d '{"card":{"id":"brief","title":"Good morning","text":"3 meetings today. Best focus window: 10 to 12.","ttlMinutes":240}}'
+
+# Ask a question, then read the answer later
+curl -X POST http://127.0.0.1:7788/api/tools/put_card -H 'Content-Type: application/json' -H 'X-Agent: Friday' \
+  -d '{"card":{"id":"q1","title":"Move standup to 10?","actions":[{"id":"yes","label":"Yes","style":"primary"},{"id":"no","label":"No"}],"removeOnAction":true}}'
+curl -X POST http://127.0.0.1:7788/api/tools/get_events -H 'Content-Type: application/json' -H 'X-Agent: Friday' -d '{}'
+
+# Every weekday at 9:00, add a task
+curl -X POST http://127.0.0.1:7788/api/tools/schedule -H 'Content-Type: application/json' -H 'X-Agent: Friday' \
+  -d '{"name":"Inbox zero","cron":"0 9 * * 1-5","do":{"type":"task","title":"Clear inbox","list":"today"}}'
+```
+
+From another machine, add `-H 'Authorization: Bearer <token>'`.
+
+For a function-calling agent (OpenAI, Anthropic, Gemini, LangChain and others), fetch `/api/tools` once, register each entry as a function using its `inputSchema`, and route calls to `POST /api/tools/<name>`. That's the whole integration.
+
+### B. MCP (Claude Code, Claude Desktop, Friday, any MCP client)
+
+On the same Mac, over stdio (it forwards to a running bridge):
+
+```bash
+claude mcp add golden-hour -- node /path/to/golden-hour/bridge/server.mjs --stdio
+```
+
+Or in an MCP config file:
+
+```json
+{ "mcpServers": { "golden-hour": { "command": "node", "args": ["/path/to/golden-hour/bridge/server.mjs", "--stdio"] } } }
+```
+
+Over HTTP, the endpoint is `http://127.0.0.1:7788/mcp` (Streamable HTTP). Remote clients use `https://<your-host>/mcp/<token>`, or `/mcp` with an `Authorization: Bearer <token>` header. The server also offers the guide and design kit as MCP resources.
+
+### C. Cloud agents (ChatGPT, Claude.ai connectors, Duet, Dots, anything hosted)
+
+Cloud agents can't reach `127.0.0.1`. Give the bridge a public HTTPS address:
+
+- **Quick test**: `node bridge/server.mjs --tunnel` prints a temporary public MCP URL (via cloudflared). It changes on every restart and only works while your Mac is awake.
+- **Permanent, still on your Mac**: a named Cloudflare Tunnel on a domain you own.
+- **Always on, Mac can sleep**: host the bridge (next section).
+
+Then add it as a custom connector: in Claude, Settings > Connectors > Add custom connector, with URL `https://<host>/mcp/<token>`. In ChatGPT, custom MCP connectors currently need developer mode, which OpenAI limits to Business and Enterprise workspaces.
+
+## 3. Host the bridge
+
+The bridge runs anywhere Node 18+ runs. Hosted, it listens on all interfaces and requires the token for every request.
+
+```bash
+docker build -t golden-hour .
+docker run -p 7788:7788 -v golden-hour-data:/data golden-hour
+```
+
+On Fly.io, Railway, Render or a small VPS: deploy this Dockerfile with a persistent volume mounted at `/data`, put HTTPS in front, and read the token from the logs (or `/data/config.json`). Then, in Golden Hour, set Settings > Connections > Bridge URL to `https://<host>` and paste the token. Your new tab, your agents and your phone all talk to the same place.
+
+Notes:
+- Scheduled items run wherever the bridge runs. Hosted, they fire even when your Mac is off.
+- Calendar links you add are fetched by the bridge, so `get_calendar` works for agents too.
+- Hosted mode serves one person per bridge. The multi-user service below is future work.
+
+## 4. Distribution options
+
+All of these work from the same code, and you can do more than one.
+
+**Personal (today).** Load unpacked from `chrome://extensions`, run the bridge on your Mac or a host.
+
+**Chrome Web Store (one-click install).** Zip the `extension/` folder and publish through the Chrome Web Store developer dashboard (one-time developer fee, review takes a few days). You'll need a privacy policy, since it requests location, bookmarks, tabs and top sites. Before publishing:
+- Turn `bridge.url` into an onboarding step instead of a localhost default.
+- The Spotify Redirect URI depends on the extension ID. Once published, the ID is fixed, so one Spotify app can serve every user. Spotify keeps apps in development mode limited to a small allowlist of users; opening it to everyone needs Spotify's extended quota approval.
+
+**Open source.** The repo is self-contained: the extension, the bridge, the photo builder and the docs. Add a license (MIT is the simplest; AGPL if you want hosted forks to share their changes) and flip the repo to public. Photos are hotlinked from Wikimedia Commons under their own CC licenses with credits shown, so nothing extra to clear.
+
+**Hosted service (later).** To let anyone install from the store and connect agents without running anything:
+1. Run one multi-user bridge: accounts (Sign in with Google or Apple), a database instead of `state.json`, and per-user tokens and agent keys.
+2. The extension signs in and receives live updates from the service, instead of a localhost bridge.
+3. Users get a personal connector URL (`https://api.<you>/mcp/<key>`) and API key to give their agents, plus a "Connect Claude / ChatGPT" page with copy buttons.
+4. Agent keys are scoped (cards only, tasks, schedules) and revocable from Settings > Agents.
+
+The current bridge is the single-user version of exactly this, so the tool surface, guide and card formats carry over unchanged.
+
+## Security model
+
+- Locally, the bridge listens on 127.0.0.1 only. Requests from other websites are refused by origin, so a page you visit can't edit your dashboard.
+- Remote and hosted requests need the token. Treat a URL with the token in it like a password.
+- Agent HTML runs in a sandboxed frame. It can't read your tasks, storage, cookies or the extension, and it talks to the dashboard only through `gh.action(...)`.
+- In Settings > Agents you can hide any agent's cards, turn off HTML cards, remove cards and cancel schedules.

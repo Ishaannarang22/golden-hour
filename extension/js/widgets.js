@@ -45,28 +45,53 @@ function render() {
   );
 }
 
+const POPULAR = [
+  ['New York', 'America/New_York'], ['San Francisco', 'America/Los_Angeles'], ['London', 'Europe/London'], ['Paris', 'Europe/Paris'],
+  ['Dubai', 'Asia/Dubai'], ['Mumbai', 'Asia/Kolkata'], ['Singapore', 'Asia/Singapore'], ['Tokyo', 'Asia/Tokyo'], ['Sydney', 'Australia/Sydney'],
+];
+const timeIn = (tz) => new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', timeZone: tz });
+const addClock = (label, tz) => { save('clocks', [...list('clocks'), { id: uid(), label, tz }]); setOpen(addPop, false); };
+
+// World clock: search any city (Open-Meteo geocoding returns its time zone), or pick a popular one.
+function clockForm() {
+  const input = h('input', { class: 'field', placeholder: 'Search a city', 'aria-label': 'City' });
+  const results = h('div', { class: 'city-results' });
+  let timer;
+  input.addEventListener('input', () => {
+    clearTimeout(timer);
+    const q = input.value.trim();
+    if (q.length < 2) { results.replaceChildren(); return; }
+    timer = setTimeout(async () => {
+      try {
+        const r = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=8`);
+        const hits = ((await r.json()).results || []).filter((x) => x.timezone);
+        results.replaceChildren(...(hits.length ? hits.map((x) => h('button', { type: 'button', onclick: () => addClock(x.name, x.timezone) },
+          h('span', {}, [x.name, x.admin1, x.country].filter(Boolean).join(', ')), h('small', {}, timeIn(x.timezone))))
+          : [h('p', { class: 'muted' }, 'No matching city')]));
+      } catch {
+        results.replaceChildren(h('p', { class: 'muted' }, 'Could not search right now'));
+      }
+    }, 250);
+  });
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); results.querySelector('button')?.click(); } });
+  setTimeout(() => input.focus(), 50);
+  return h('div', { class: 'stack' }, input, results,
+    h('div', { class: 'chips popular' }, ...POPULAR.map(([label, tz]) => h('button', { class: 'chip', type: 'button', onclick: () => addClock(label, tz) }, label))));
+}
+
 function form(kind) {
+  if (kind === 'clocks') return clockForm();
   const f = {
-    clocks: [['label', 'City (e.g. Tokyo)'], ['tz', 'Time zone (e.g. Asia/Tokyo)']],
     countdowns: [['title', 'What (e.g. Launch)'], ['date', '', 'datetime-local']],
     metrics: [['label', 'Name (e.g. MRR)'], ['value', 'Value'], ['unit', 'Unit (optional)']],
   }[kind];
   const inputs = f.map(([k, ph, type = 'text']) => h('input', { class: 'field', placeholder: ph, type, 'data-k': k }));
-  if (kind === 'clocks') {
-    inputs[0].addEventListener('change', () => {
-      const guess = Intl.supportedValuesOf?.('timeZone').find((z) => z.toLowerCase().endsWith(`/${inputs[0].value.trim().toLowerCase().replace(/\s+/g, '_')}`));
-      if (guess && !inputs[1].value) inputs[1].value = guess;
-    });
-  }
   return h('form', {
     class: 'stack',
     onsubmit: (e) => {
       e.preventDefault();
       const item = { id: uid() };
       inputs.forEach((i) => { item[i.dataset.k] = i.value.trim(); });
-      if (kind === 'clocks') {
-        try { new Intl.DateTimeFormat([], { timeZone: item.tz }); } catch { return toast('Unknown time zone'); }
-      }
       if (Object.entries(item).some(([k, v]) => k !== 'unit' && !v)) return toast('Fill in every field');
       if (kind === 'metrics') item.updatedAt = Date.now();
       save(kind, [...list(kind), item]);

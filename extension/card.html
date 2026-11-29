@@ -1,0 +1,53 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <!-- Sandboxed frame for agent-made HTML cards. Self-contained on purpose: sandboxed (opaque-origin)
+       documents may be blocked from loading files from a local server, so the runtime is inline and
+       the design kit CSS is sent by the dashboard with each card. -->
+  <script>
+// Runs inside the sandboxed card frame (no access to the dashboard, storage or extension APIs).
+// Receives agent HTML, renders it, reports its height, and relays gh.action() calls to the dashboard.
+(() => {
+  let cardId = null;
+  const post = (msg) => parent.postMessage({ ...msg, cardId }, '*');
+
+  window.gh = {
+    // Send an event back to the agent, e.g. gh.action('approve') or gh.action('pick', { day: 'Fri' }).
+    action: (id, value) => post({ type: 'gh-action', action: String(id), value }),
+    resize: () => post({ type: 'gh-size', height: Math.ceil(document.documentElement.scrollHeight) }),
+  };
+
+  function run(html) {
+    document.body.innerHTML = html;
+    // innerHTML does not execute scripts, so re-create them in order.
+    for (const old of document.body.querySelectorAll('script')) {
+      const s = document.createElement('script');
+      for (const a of old.attributes) s.setAttribute(a.name, a.value);
+      s.textContent = old.textContent;
+      old.replaceWith(s);
+    }
+    // Buttons can declare actions without any script: <button data-action="approve">.
+    document.body.addEventListener('click', (e) => {
+      const el = e.target.closest('[data-action]');
+      if (el) gh.action(el.dataset.action, el.dataset.value);
+    });
+    new ResizeObserver(gh.resize).observe(document.documentElement);
+    gh.resize();
+  }
+
+  addEventListener('message', (e) => {
+    if (e.source !== parent || e.data?.type !== 'gh-render') return;
+    cardId = e.data.cardId;
+    // The design kit arrives with the card, so the frame needs no network access to the dashboard.
+    const style = document.createElement('style');
+    style.textContent = String(e.data.css || '');
+    document.head.append(style);
+    run(String(e.data.html || ''));
+  });
+  post({ type: 'gh-ready' });
+})();
+  </script>
+</head>
+<body></body>
+</html>
