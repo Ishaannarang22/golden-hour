@@ -1,6 +1,6 @@
 // Focus mode: ring timer (focus / break), "I will focus on…", focus stats, site blocker, tab stash.
 import { settings, saveSettings, data, mutate, on, emit, today } from './store.js';
-import { h, iconEl, toast } from './ui.js';
+import { h, iconEl, toast, ensurePermission } from './ui.js';
 import { setQuoteMode } from './quote.js';
 import { currentGoal } from './goal.js';
 import { initStats } from './stats.js';
@@ -154,7 +154,8 @@ function block(on) {
 }
 
 async function stashTabs() {
-  if (!hasChrome || !chrome.tabs) return toast('Tab stash works when Golden Hour runs as the Chrome extension.');
+  if (!hasChrome) return toast('Tab stash works when Golden Hour runs as the Chrome extension.');
+  if (!(await ensurePermission('tabs'))) return toast('Chrome permission is needed to stash tabs.');
   const self = await chrome.tabs.getCurrent();
   const tabs = (await chrome.tabs.query({ currentWindow: true })).filter((t) => t.id !== self?.id && !t.pinned && /^https?:/.test(t.url || ''));
   if (!tabs.length) return toast('No tabs to stash');
@@ -163,7 +164,7 @@ async function stashTabs() {
   settings.focusMode.stashes = settings.focusMode.stashes.slice(0, 10);
   saveSettings();
   await chrome.tabs.remove(tabs.map((t) => t.id));
-  toast(`Stashed ${tabs.length} tab${tabs.length > 1 ? 's' : ''}. Restore them from Links.`);
+  toast(`Stashed ${tabs.length} tab${tabs.length > 1 ? 's' : ''}. Restore them from Settings > Focus Mode.`);
 }
 
 // ---------- rendering ----------
@@ -244,8 +245,8 @@ export function initFocus({ topLeft, topRight }) {
   // Top-left "Focus" tile
   topLeft.append(h('button', { class: 'tile', 'data-widget': 'focusButton', title: 'Focus mode (F)', onclick: () => (state.active ? exit() : enter()) }, iconEl('focus'), 'Focus'));
   // Top-right "Focused today" stat
-  statEl = h('div', { class: 'tile stat', 'data-widget': 'focusStat', title: 'Minutes focused today' }, h('span', { class: 'big' }, '0m'), 'Focused today');
-  topRight.prepend(statEl);
+  statEl = h('button', { class: 'tile stat', title: 'Minutes focused today' }, h('span', { class: 'big' }, '0m'), 'Focused today');
+  topRight.prepend(h('div', { class: 'anchor', 'data-widget': 'focusStat' }, statEl));
   initStats(statEl);
 
   // Focus-mode top bar: "Focusing ■" pill and quick tools
@@ -254,18 +255,20 @@ export function initFocus({ topLeft, topRight }) {
     h('button', { class: 'stop', title: 'End focus (Esc)', onclick: exit }, h('span', { class: 'sq' })),
   );
   const tools = h('div', { class: 'focus-tools' },
-    h('button', { class: 'icon-btn', title: 'Stash open tabs for later', onclick: stashTabs }, iconEl('stash')),
+    h('button', { class: 'tile', title: 'Stash open tabs for later', onclick: stashTabs }, iconEl('stash'), 'Stash'),
     h('button', {
-      class: `icon-btn ${settings.focusMode.blockSites ? 'pinned' : ''}`, title: 'Block distracting sites while focusing',
-      onclick: (e) => {
+      class: `tile ${settings.focusMode.blockSites ? 'pinned' : ''}`, title: 'Block distracting sites while focusing',
+      onclick: async (e) => {
+        const btn = e.currentTarget;
         if (!hasChrome) return toast('Site blocking works when Golden Hour runs as the Chrome extension.');
+        if (!settings.focusMode.blockSites && !(await ensurePermission('declarativeNetRequest'))) return toast('Chrome permission is needed to block sites.');
         settings.focusMode.blockSites = !settings.focusMode.blockSites;
         saveSettings();
-        e.currentTarget.classList.toggle('pinned', settings.focusMode.blockSites);
+        btn.classList.toggle('pinned', settings.focusMode.blockSites);
         block(settings.focusMode.blockSites && state.running && state.phase === 'focus');
         toast(settings.focusMode.blockSites ? 'Distracting sites are blocked while you focus' : 'Site blocker off');
       },
-    }, iconEl('block')),
+    }, iconEl('block'), 'Block'),
   );
   topLeft.querySelector('[data-widget="focusButton"]').after(tools);
   document.getElementById('app').append(pillEl);
@@ -278,7 +281,8 @@ export function initFocus({ topLeft, topRight }) {
       if (fresh.running && fresh.endsAt === state.endsAt) complete(); else state = fresh;
     }
     render();
-    requestAnimationFrame(() => setTimeout(tick, 250));
+    // Plain timers keep ticking in background tabs (animation frames pause), so sessions end on time.
+    setTimeout(tick, 250);
   };
   tick();
   apply();
@@ -294,7 +298,7 @@ export function initFocus({ topLeft, topRight }) {
   document.addEventListener('keydown', (e) => {
     if (e.target.closest('input, textarea, [contenteditable="true"]') || e.metaKey || e.ctrlKey || e.altKey) return;
     if (e.key.toLowerCase() === 'f') (state.active ? exit() : enter());
-    if (e.key === 'Escape' && state.active && !document.querySelector('.pop.open, .settings.open')) exit();
+    if (e.key === 'Escape' && state.active && !document.querySelector('.pop.open, .settings.open, .board.open, .ac-sheet.open')) exit();
     if (e.key === ' ' && state.active) { e.preventDefault(); state.running ? pause() : start(); }
   });
   if ('Notification' in window && Notification.permission === 'default') {

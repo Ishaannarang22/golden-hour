@@ -1,0 +1,37 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Golden Hour UI tests</title>
+  <style>
+    body { font: 14px/1.5 -apple-system, sans-serif; margin: 24px; background: #111; color: #eee; }
+    li.pass::marker { content: '\2713  '; color: #7fd18b; }
+    li.fail::marker { content: '\2717  '; color: #f28b82; }
+    li small { color: #f28b82; display: block; }
+  </style>
+</head>
+<body>
+  <h1 id="summary">Running...</h1>
+  <ol id="list"></ol>
+  <pre id="results" data-b64=""></pre>
+  <script type="module">
+    import { TESTS } from './ui.tests.js';
+    const results = [];
+    for (const [name, fn] of TESTS) {
+      const t0 = performance.now();
+      let error = null;
+      try { await fn(); } catch (e) { error = e.message || String(e); }
+      results.push({ name, ok: !error, error, ms: Math.round(performance.now() - t0) });
+      const li = document.createElement('li');
+      li.className = error ? 'fail' : 'pass';
+      li.textContent = name;
+      if (error) { const s = document.createElement('small'); s.textContent = error; li.append(s); }
+      document.getElementById('list').append(li);
+    }
+    const passed = results.filter((r) => r.ok).length;
+    document.getElementById('summary').textContent = `${passed}/${results.length} passed`;
+    document.getElementById('results').dataset.b64 = btoa(unescape(encodeURIComponent(JSON.stringify(results))));
+    document.title = 'DONE';
+  </script>
+</body>
+</html>

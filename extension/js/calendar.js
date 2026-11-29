@@ -1,7 +1,7 @@
 // Calendar (top right): next event chip + "Upcoming events" popover, from private iCal links.
-import { settings, saveSettings, on, emit } from './store.js';
+import { settings, saveSettings, on, emit, bridgeConfig } from './store.js';
 import { parseICS } from './ics.js';
-import { h, iconEl, setOpen, dismissible, toast } from './ui.js';
+import { h, iconEl, setOpen, dismissible, toast, toggleOpen } from './ui.js';
 
 const CACHE = 'gh.events';
 const TTL = 10 * 60_000;
@@ -10,8 +10,9 @@ let pop;
 let events = [];
 
 async function fromBridge() {
-  if (!settings.bridge.enabled) throw new Error('off');
-  const r = await fetch(`${settings.bridge.url}/api/calendar/events?days=7`, {
+  const b = bridgeConfig();
+  if (!b.enabled) throw new Error('off');
+  const r = await fetch(`${b.url}/api/calendar/events?days=7`, {
     headers: settings.bridge.token ? { Authorization: `Bearer ${settings.bridge.token}` } : {},
     signal: AbortSignal.timeout(4000),
   });
@@ -34,7 +35,7 @@ export async function refreshEvents(force = false) {
     events = cached.events;
   } else if (settings.calendar.sources.length) {
     try {
-      events = await fromBridge().catch(direct);
+      events = await direct().catch(fromBridge);
       localStorage.setItem(CACHE, JSON.stringify({ at: Date.now(), events }));
     } catch {
       toast('Could not load your calendar. Check the iCal link in Settings > Calendar.');
@@ -87,7 +88,6 @@ function connectView() {
         settings.calendar.sources.push({ name: name.value.trim() || 'Calendar', url: url.value.trim() });
         saveSettings();
         emit('calendar-sources', settings.calendar.sources);
-        refreshEvents(true);
       },
     }, name, url, h('button', { class: 'btn primary', type: 'submit' }, 'Connect')),
   );
@@ -113,7 +113,7 @@ function listView() {
 
 function render() {
   const nx = nextEvent();
-  const chip = h('button', { class: 'tile', title: 'Upcoming events', onclick: () => setOpen(pop, pop.hidden) },
+  const chip = h('button', { class: 'tile', title: 'Upcoming events', onclick: () => toggleOpen(pop) },
     h('span', { class: 'big' }, iconEl('calendar'), nx ? relative(nx.start).replace('in ', '') : ''),
     nx ? nx.title.slice(0, 22) : 'Calendar');
   pop.replaceChildren(

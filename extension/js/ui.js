@@ -7,7 +7,7 @@ export function h(tag, attrs = {}, ...children) {
     if (k === 'class') el.className = v;
     else if (k === 'html') el.innerHTML = v;
     else if (k.startsWith('on')) el.addEventListener(k.slice(2).toLowerCase(), v);
-    else if (k === 'style' && typeof v === 'object') Object.assign(el.style, v);
+    else if (k === 'style' && typeof v === 'object') for (const [p, val] of Object.entries(v)) { if (p.startsWith('--')) el.style.setProperty(p, val); else el.style[p] = val; }
     else el.setAttribute(k, v === true ? '' : v);
   }
   for (const c of children.flat()) {
@@ -68,7 +68,8 @@ const toastRoot = () => document.getElementById('toasts');
 export function toast(text, { timeout = 3600, kind = '' } = {}) {
   const t = h('div', { class: `toast ${kind}` }, text);
   toastRoot().append(t);
-  requestAnimationFrame(() => t.classList.add('in'));
+  void t.offsetWidth;
+  t.classList.add('in');
   setTimeout(() => {
     t.classList.remove('in');
     t.addEventListener('transitionend', () => t.remove(), { once: true });
@@ -82,21 +83,36 @@ export function dismissible(panel, onClose, ignore = []) {
     if (panel.contains(e.target) || ignore.some((el) => el && el.contains(e.target))) return;
     onClose();
   };
+  const onKey = (e) => { if (e.key === 'Escape' && !panel.hidden) onClose(); };
   document.addEventListener('pointerdown', handler);
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !panel.hidden) onClose(); });
+  document.addEventListener('keydown', onKey);
+  return () => { document.removeEventListener('pointerdown', handler); document.removeEventListener('keydown', onKey); };
 }
 
 // Show/hide with a CSS transition (.open class), keeping `hidden` for a11y once faded out.
 export function setOpen(el, open) {
   if (open) {
     el.hidden = false;
-    requestAnimationFrame(() => requestAnimationFrame(() => el.classList.add('open')));
+    void el.offsetWidth; // apply the closed styles first so the open transition runs
+    el.classList.add('open');
   } else {
     el.classList.remove('open');
     const done = () => { if (!el.classList.contains('open')) el.hidden = true; };
     el.addEventListener('transitionend', done, { once: true });
     setTimeout(done, 450);
   }
+}
+
+// Toggle by the open state, not `hidden`: a panel that is still fading out should reopen on click.
+export const isPanelOpen = (el) => el.classList.contains('open');
+export function toggleOpen(el) { setOpen(el, !isPanelOpen(el)); }
+
+// Ask for an optional extension permission when a feature is turned on (must run in a click handler).
+// Outside the extension there is nothing to ask for.
+export async function ensurePermission(permission) {
+  if (typeof chrome === 'undefined' || !chrome.permissions) return true;
+  if (await chrome.permissions.contains({ permissions: [permission] })) return true;
+  return chrome.permissions.request({ permissions: [permission] }).catch(() => false);
 }
 
 export function escapeHtml(s) {

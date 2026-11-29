@@ -1,7 +1,7 @@
 // "Add" widgets in the top right: World Clocks, Countdowns and Metrics.
 // They live in synced data so assistants can update them (e.g. a metric) through the bridge.
 import { data, mutate, on, uid } from './store.js';
-import { h, iconEl, setOpen, dismissible, toast } from './ui.js';
+import { h, iconEl, setOpen, dismissible, toast, toggleOpen } from './ui.js';
 
 let row;
 let addPop;
@@ -86,7 +86,7 @@ function form(kind) {
     metrics: [['label', 'Name (e.g. MRR)'], ['value', 'Value'], ['unit', 'Unit (optional)']],
   }[kind];
   const inputs = f.map(([k, ph, type = 'text']) => h('input', { class: 'field', placeholder: ph, type, 'data-k': k }));
-  return h('form', {
+  const formEl = h('form', {
     class: 'stack',
     onsubmit: (e) => {
       e.preventDefault();
@@ -98,6 +98,8 @@ function form(kind) {
       setOpen(addPop, false);
     },
   }, ...inputs, h('button', { class: 'btn primary', type: 'submit' }, 'Add'));
+  setTimeout(() => inputs[0].focus(), 50);
+  return formEl;
 }
 
 function chooser() {
@@ -114,7 +116,7 @@ function chooser() {
 export function initWidgets(topRight) {
   row = h('div', { class: 'widgets-row' });
   addPop = h('div', { class: 'pop add-pop', hidden: true });
-  const addBtn = h('button', { class: 'tile add-btn', title: 'Add a widget', onclick: () => { chooser(); setOpen(addPop, addPop.hidden); } }, iconEl('plus'), 'Add');
+  const addBtn = h('button', { class: 'tile add-btn', title: 'Add a widget', onclick: () => { chooser(); toggleOpen(addPop); } }, iconEl('plus'), 'Add');
   const wrap = h('div', { class: 'anchor', 'data-widget': 'widgets' }, addBtn, addPop);
   topRight.prepend(row, wrap);
   dismissible(addPop, () => setOpen(addPop, false), [addBtn]);

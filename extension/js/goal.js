@@ -1,6 +1,6 @@
 // "What is your main goal for today?" — one goal per day, checkable, editable.
 import { data, mutate, on, today } from './store.js';
-import { h, iconEl, setOpen, dismissible } from './ui.js';
+import { h, iconEl, setOpen, dismissible, toggleOpen } from './ui.js';
 
 const CHEERS = ['Great work.', 'Nicely done.', 'That’s the one that mattered.', 'Way to go.', 'Done. Enjoy the rest of the day.'];
 let root;
@@ -38,7 +38,7 @@ function renderGoal(g) {
     h('button', { onclick: () => { setOpen(menu, false); editGoal(text, g); } }, iconEl('edit'), 'Edit'),
     h('button', { onclick: () => { setOpen(menu, false); clearGoal(); } }, iconEl('trash'), 'Clear'),
   );
-  const more = h('button', { class: 'icon-btn more', title: 'More', onclick: () => setOpen(menu, menu.hidden) }, iconEl('more'));
+  const more = h('button', { class: 'icon-btn more', title: 'More', onclick: () => toggleOpen(menu) }, iconEl('more'));
   const row = h('div', { class: `goal-row ${g.done ? 'done' : ''}` }, check, text, more, menu);
   const cheer = h('div', { class: 'goal-cheer' }, '');
   check.addEventListener('click', () => {
@@ -52,7 +52,8 @@ function renderGoal(g) {
   });
   text.addEventListener('dblclick', () => editGoal(text, g));
   root.replaceChildren(h('div', { class: 'goal-label' }, 'Today'), row, cheer);
-  dismissible(menu, () => setOpen(menu, false), [more]);
+  undismiss?.();
+  undismiss = dismissible(menu, () => setOpen(menu, false), [more]);
   root._cheer = cheer;
 }
 
@@ -63,17 +64,21 @@ function editGoal(textEl, g) {
   input.select();
   const commit = () => {
     const v = input.value.trim();
-    if (v && v !== g.text) mutate((d) => { d.goal.text = v; }, { type: 'goal.set', text: v });
-    else render();
+    if (done) return;
+    done = true;
+    if (v && v !== g.text) mutate((d) => { d.goal = { ...d.goal, text: v, done: false }; }, { type: 'goal.set', text: v });
+    else { lastKey = ''; render(); }
   };
+  let done = false;
   input.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') commit();
-    if (e.key === 'Escape') render();
+    if (e.key === 'Escape') { input.value = g.text; commit(); }
   });
   input.addEventListener('blur', commit);
 }
 
 let lastKey = '';
+let undismiss;
 function render() {
   const g = goal();
   const key = g ? `${g.text}|${g.done}` : '';

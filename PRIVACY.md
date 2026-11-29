@@ -1,0 +1,36 @@
+# Golden Hour privacy policy
+
+Last updated: November 29, 2026
+
+Golden Hour is a new-tab page for Chrome. It has no accounts, no analytics, no ads and no tracking. The developer does not run a server that receives your data.
+
+## What stays on your device
+
+Everything you type or set (your name, main goal, tasks, notes, quotes, mantras, links, settings, focus history, uploaded photos) is stored in your browser: in the extension's local storage and IndexedDB, with a copy in Chrome's extension storage as a backup. It never leaves your computer unless you turn on one of the connections below.
+
+## Services the page talks to
+
+To show its content, Golden Hour requests data from these services. None of them receive your tasks, notes or name.
+
+| Service | Why | What is sent |
+| --- | --- | --- |
+| Wikimedia Commons (upload.wikimedia.org) | Background photos | A normal image request |
+| Open-Meteo (open-meteo.com) | Weather and city search | Your approximate coordinates, or the city name you typed |
+| Google Fonts and Google's favicon service | Fonts and link icons | A normal font or icon request, including the domain of a link you saved |
+| Your calendar provider (Google, Outlook, iCloud) | Upcoming events, only if you add a private calendar link | A request to that link |
+| Spotify | Music, only if you sign in to Spotify | Spotify sign-in and playback requests, handled under Spotify's privacy policy |
+
+Location is used only to look up local weather. You can type a city instead and the page will not ask for your location.
+
+## Optional connections you control
+
+- **Golden Hour bridge.** Off by default. If you run the bridge (`bridge/server.mjs`) and turn on Settings > Connections, your tasks, goal, notes, focus history and agent cards sync with that bridge. It runs on your own computer, or on a server you choose to host. AI agents you connect to it can read and change those items. The developer never receives this data.
+- **AI agents.** Agents only reach Golden Hour through a bridge you run and the access token it gives you. Agent-made cards run in a sandboxed frame that cannot read your data.
+
+## Permissions
+
+The extension asks for some permissions only when you turn on the feature that needs them: bookmarks (bookmarks bar), top sites (Launchpad), tabs (tab stash) and site blocking (focus site blocker). See the store listing for why each permission is needed.
+
+## Contact and changes
+
+Questions: open an issue on the project's repository. If this policy changes, the date above changes with it.

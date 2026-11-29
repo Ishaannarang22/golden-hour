@@ -160,15 +160,38 @@ extension/css/kit.css design kit for agent UI
 extension/js/cards.js renders agent cards
 Dockerfile            hosted bridge
 tools/build_photos.py rebuilds js/photos.js from Wikimedia Commons
+tools/build_icons.swift icons and the store promo tile
+tools/screenshots.mjs store screenshots (headless Chrome)
+tests/                unit tests (node:test) and the UI suite (headless Chrome)
+scripts/package.mjs   tests, then zips extension/ for the Web Store
+docs/MAP.md           map of every screen, control, module, event and route
+store/LISTING.md      Web Store listing copy and permission justifications
+PRIVACY.md            privacy policy
 ```
+
+## Tests
+
+No dependencies to install. You need Node 18+ and Google Chrome.
+
+```bash
+npm test
+```
+
+Unit tests cover agent cards, events, cron schedules, the iCal parser, and the bridge over HTTP and MCP (including its security checks). The UI suite opens the dashboard in headless Chrome and clicks through every control: onboarding, clock menu, greeting, goal, the area under the greeting, Links, Tasks and the Today board, focus mode, Sounds, Notes, widgets, Focus Stats, weather, calendar, photo controls and peek, quotes, every settings section, keyboard shortcuts, agent cards and Balance mode. To watch it run, start `node tests/ui/serve.mjs` and open the printed URL.
+
+## Publish to the Chrome Web Store
+
+1. `npm run package` runs every test, then writes `dist/golden-hour-<version>.zip`.
+2. Upload the zip in the Chrome Web Store developer dashboard and paste the copy, screenshots and permission justifications from `store/LISTING.md`.
+3. Host `PRIVACY.md` at a public URL for the listing.
 
 ## Run it
 
 1. In Chrome, open `chrome://extensions`, turn on Developer mode, click "Load unpacked" and choose the `extension` folder. Open a new tab.
-2. Start the bridge so assistants can connect (Node 18 or newer):
+2. Optional, for AI agents: start the bridge (Node 18 or newer), then turn it on in Settings > Connections. It is off by default.
 
 ```bash
 node bridge/server.mjs
 ```
 
-3. Optional: open http://localhost:7788 in any browser for a full-screen dashboard, for example on a second monitor.
+3. Optional: with the bridge running, open http://127.0.0.1:7788 in any browser for a full-screen dashboard, for example on a second monitor.

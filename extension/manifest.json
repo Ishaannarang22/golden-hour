@@ -1,20 +1,34 @@
 {
   "manifest_version": 3,
-  "name": "Golden Hour",
-  "version": "0.1.0",
-  "description": "A calm California new tab: clock, daily focus, tasks, focus timer, soundscapes, weather and calendar.",
+  "name": "Golden Hour: Calm New Tab",
+  "short_name": "Golden Hour",
+  "version": "1.0.0",
+  "description": "A calm California new tab: big clock, one daily goal, tasks, focus timer, soundscapes, Spotify, weather, calendar and AI agents.",
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "minimum_chrome_version": "116",
   "chrome_url_overrides": {
     "newtab": "index.html"
   },
+  "background": {
+    "service_worker": "sw.js"
+  },
   "permissions": [
     "geolocation",
-    "declarativeNetRequest",
     "alarms",
-    "tabs",
     "notifications",
     "identity",
+    "storage"
+  ],
+  "optional_permissions": [
+    "bookmarks",
     "topSites",
-    "bookmarks"
+    "tabs",
+    "declarativeNetRequest"
   ],
   "host_permissions": [
     "http://localhost:7788/*",
@@ -25,11 +39,9 @@
     "https://outlook.office365.com/*",
     "https://outlook.live.com/*",
     "https://api.spotify.com/*",
-    "https://accounts.spotify.com/*"
+    "https://accounts.spotify.com/*",
+    "https://*.icloud.com/*"
   ],
-  "background": {
-    "service_worker": "sw.js"
-  },
   "sandbox": {
     "pages": [
       "card.html"
@@ -37,6 +49,6 @@
   },
   "content_security_policy": {
     "extension_pages": "script-src 'self'; object-src 'self'",
-    "sandbox": "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox; default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https:; style-src 'self' 'unsafe-inline' https:; font-src https: data:; img-src https: data: blob:; connect-src https:; frame-src https:"
+    "sandbox": "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox; default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https:; font-src https: data:; img-src https: data: blob:; connect-src https:"
   }
 }

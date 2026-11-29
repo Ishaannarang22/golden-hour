@@ -1,6 +1,6 @@
 // Full-screen "Today" board: big, calm list of today's tasks over the photo. Toggle with T.
 import { data, on } from './store.js';
-import { h, iconEl, setOpen } from './ui.js';
+import { h, iconEl, setOpen, isPanelOpen } from './ui.js';
 import { updateTask, addTask } from './tasks.js';
 import { currentGoal } from './goal.js';
 import { upcomingEvents } from './calendar.js';
@@ -42,7 +42,7 @@ function item(t) {
   return h('li', { class: t.done ? 'done' : '' }, check, h('span', {}, t.title));
 }
 
-export function toggleBoard(open = root.hidden) {
+export function toggleBoard(open = !isPanelOpen(root)) {
   setOpen(root, open);
   document.body.classList.toggle('board-open', open);
   if (open) render();

@@ -1,6 +1,6 @@
 // Notes (top left): quick notes that autosave and sync through the bridge, so assistants can read and add them.
 import { data, mutate, on, uid } from './store.js';
-import { h, iconEl, setOpen, dismissible } from './ui.js';
+import { h, iconEl, setOpen, dismissible, toggleOpen } from './ui.js';
 
 let pop;
 let listEl;
@@ -50,7 +50,7 @@ export function initNotes(topLeft) {
     saveTimer = setTimeout(() => id && updateNote(id, text), 400);
   });
   pop = h('div', { class: 'pop notes-pop', hidden: true }, h('h3', {}, iconEl('edit'), 'Notes'), h('div', { class: 'notes-body' }, listEl, editor));
-  const btn = h('button', { class: 'tile', title: 'Notes', onclick: () => { renderList(); setOpen(pop, pop.hidden); } }, iconEl('edit'), 'Notes');
+  const btn = h('button', { class: 'tile', title: 'Notes', onclick: () => { renderList(); toggleOpen(pop); } }, iconEl('edit'), 'Notes');
   topLeft.append(h('div', { class: 'anchor', 'data-widget': 'notes' }, btn, pop));
   dismissible(pop, () => setOpen(pop, false), [btn]);
   on('data', () => { if (!pop.hidden) renderList(); });

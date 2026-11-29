@@ -1,8 +1,10 @@
 // Bookmarks bar along the top of the dashboard (extension only, uses chrome.bookmarks and chrome.topSites).
 import { settings, on } from './store.js';
-import { h, iconEl, setOpen, dismissible } from './ui.js';
+import { h, iconEl, setOpen, dismissible, toggleOpen } from './ui.js';
 
 let bar;
+let cleanups = [];
+let listening = false;
 const favicon = (url) => { try { return `https://www.google.com/s2/favicons?sz=32&domain=${new URL(url).hostname}`; } catch { return ''; } };
 const target = () => (settings.linksOpts.newTab ? '_blank' : '_self');
 
@@ -14,9 +16,9 @@ function link(node) {
 function folder(title, children, icon = 'board') {
   const pop = h('div', { class: 'pop bm-pop', hidden: true }, ...children.map((c) => (c.url ? h('a', { class: 'link-row', href: c.url, target: target() },
     h('img', { src: favicon(c.url), alt: '' }), c.title || c.url) : '')));
-  const btn = h('button', { class: 'bm', onclick: () => setOpen(pop, pop.hidden) }, iconEl(icon), settings.linksOpts.iconsOnly ? '' : h('span', {}, title));
+  const btn = h('button', { class: 'bm', onclick: () => toggleOpen(pop) }, iconEl(icon), settings.linksOpts.iconsOnly ? '' : h('span', {}, title));
   const wrap = h('div', { class: 'anchor' }, btn, pop);
-  dismissible(pop, () => setOpen(pop, false), [btn]);
+  cleanups.push(dismissible(pop, () => setOpen(pop, false), [btn]));
   return wrap;
 }
 
@@ -25,6 +27,15 @@ async function render() {
   bar.hidden = !o.bookmarksBar || !chrome.bookmarks;
   document.body.classList.toggle('with-bookmarks', !bar.hidden);
   if (bar.hidden) return;
+  cleanups.forEach((c) => c());
+  cleanups = [];
+  // The bookmarks permission may have just been granted: start listening for changes now.
+  if (!listening) {
+    listening = true;
+    chrome.bookmarks.onChanged.addListener(render);
+    chrome.bookmarks.onCreated.addListener(render);
+    chrome.bookmarks.onRemoved.addListener(render);
+  }
   const [root] = await chrome.bookmarks.getTree();
   const barNode = root.children.find((c) => c.id === '1') || root.children[0];
   const items = [];
@@ -40,7 +51,4 @@ export function initBookmarks() {
   document.body.prepend(bar);
   render();
   on('settings', render);
-  chrome.bookmarks?.onChanged.addListener(render);
-  chrome.bookmarks?.onCreated.addListener(render);
-  chrome.bookmarks?.onRemoved.addListener(render);
 }

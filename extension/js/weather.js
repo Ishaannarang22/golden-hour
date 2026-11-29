@@ -1,6 +1,6 @@
 // Weather (top right) from Open-Meteo: no API key. Hover/click for a 5-day forecast.
 import { settings, saveSettings } from './store.js';
-import { h, iconEl, setOpen, dismissible, toast } from './ui.js';
+import { h, iconEl, setOpen, dismissible, toast, toggleOpen } from './ui.js';
 
 const CACHE = 'gh.weather';
 const TTL = 20 * 60_000;
@@ -56,7 +56,7 @@ async function fetchWeather(force = false) {
 function render(w) {
   const c = w.current;
   const k = kind(c.weather_code, c.is_day);
-  const btn = h('button', { class: 'tile', onclick: () => setOpen(pop, pop.hidden) },
+  const btn = h('button', { class: 'tile', onclick: () => toggleOpen(pop) },
     h('span', { class: 'big' }, iconEl(k), `${Math.round(c.temperature_2m)}°`),
     w.place || 'Weather');
   const d = w.daily;
@@ -81,7 +81,6 @@ function render(w) {
       placeSearch()),
   );
   root.replaceChildren(btn, pop);
-  dismissible(pop, () => setOpen(pop, false), [btn]);
 }
 
 function placeSearch() {
@@ -101,7 +100,7 @@ async function load(force) {
   try {
     render(await fetchWeather(force));
   } catch {
-    root.replaceChildren(h('button', { class: 'tile', title: 'Set a location in Settings', onclick: () => setOpen(pop, pop.hidden) }, iconEl('cloud'), 'Weather'), pop);
+    root.replaceChildren(h('button', { class: 'tile', title: 'Choose a location', onclick: () => toggleOpen(pop) }, iconEl('cloud'), 'Weather'), pop);
     pop.replaceChildren(h('div', { class: 'wx-place' }, 'Where are you?'), h('p', { class: 'muted' }, 'Allow location, or type a city.'), placeSearch());
   }
 }
@@ -110,6 +109,7 @@ export function initWeather() {
   root = document.getElementById('weather');
   root.classList.add('anchor');
   pop = h('div', { class: 'pop weather-pop', hidden: true });
+  dismissible(pop, () => setOpen(pop, false), [root]);
   load(false);
   setInterval(() => load(false), TTL);
 }

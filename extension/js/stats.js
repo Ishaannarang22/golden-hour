@@ -1,6 +1,6 @@
 // Focus Stats popover: opens from "Focused today". Last 7 days chart with a daily goal line, today's counts, history.
 import { settings, saveSettings, data, on, today } from './store.js';
-import { h, iconEl, setOpen, dismissible } from './ui.js';
+import { h, iconEl, setOpen, dismissible, toggleOpen } from './ui.js';
 
 let pop;
 let range = 7;
@@ -63,13 +63,10 @@ function render() {
 
 export function initStats(statEl) {
   pop = h('div', { class: 'pop stats-pop', hidden: true });
-  statEl.classList.add('anchor');
-  statEl.style.cursor = 'pointer';
-  statEl.append(pop);
-  statEl.addEventListener('click', (e) => {
-    if (pop.contains(e.target)) return;
+  statEl.after(pop);
+  statEl.addEventListener('click', () => {
     if (pop.hidden) render();
-    setOpen(pop, pop.hidden);
+    toggleOpen(pop);
   });
   dismissible(pop, () => setOpen(pop, false), [statEl]);
   on('data', () => { if (!pop.hidden) render(); });

@@ -1,6 +1,6 @@
 // Clock, greeting and the first-run name prompt.
 import { settings, saveSettings, on } from './store.js';
-import { h, iconEl, setOpen, dismissible } from './ui.js';
+import { h, iconEl, setOpen, dismissible, toggleOpen } from './ui.js';
 import { greetingMantra } from './mantras.js';
 
 let clockEl;
@@ -97,16 +97,17 @@ function editName(nameEl) {
 }
 
 function clockMenu(wrap) {
-  const menu = h('div', { class: 'pop menu', hidden: true, style: { top: '50%', left: 'calc(100% + 56px)', transform: 'translateY(-50%)' } });
+  const menu = h('div', { class: 'pop menu clock-menu', hidden: true });
   const fill = () => menu.replaceChildren(
     h('div', { class: 'menu-seg' }, ...[['digital', 'Clock'], ['percent', 'Percent'], ['analog', 'Analog']].map(([v, l]) =>
       h('button', { class: settings.clockStyle === v ? 'on' : '', onclick: () => { saveSettings({ clockStyle: v }); fill(); render(); } }, l))),
-    h('button', { onclick: () => { saveSettings({ clock24: !settings.clock24 }); fill(); render(); } }, settings.clock24 ? '12-hour clock' : '24-hour clock'),
+    settings.clockStyle === 'digital' && h('button', { onclick: () => { saveSettings({ clock24: !settings.clock24 }); fill(); render(); } }, settings.clock24 ? '12-hour clock' : '24-hour clock'),
     h('button', { onclick: () => { saveSettings({ showSeconds: !settings.showSeconds }); fill(); render(); } }, settings.showSeconds ? 'Hide seconds' : 'Show seconds'),
-    !settings.clock24 && h('button', { onclick: () => { saveSettings({ showAmPm: !settings.showAmPm }); fill(); render(); } }, settings.showAmPm ? 'Hide AM/PM' : 'Show AM/PM'),
+    settings.clockStyle === 'digital' && !settings.clock24 && h('button', { onclick: () => { saveSettings({ showAmPm: !settings.showAmPm }); fill(); render(); } }, settings.showAmPm ? 'Hide AM/PM' : 'Show AM/PM'),
   );
   fill();
-  const btn = h('button', { class: 'icon-btn side-btn right', title: 'Clock options', onclick: () => setOpen(menu, menu.hidden) }, iconEl('more'));
+  on('settings', fill);
+  const btn = h('button', { class: 'icon-btn side-btn right', title: 'Clock options', onclick: () => toggleOpen(menu) }, iconEl('more'));
   wrap.append(btn, menu);
   dismissible(menu, () => setOpen(menu, false), [btn]);
 }

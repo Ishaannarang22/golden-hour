@@ -9,7 +9,7 @@ export const DEFAULT_SETTINGS = {
   showAmPm: false,
   clockStyle: 'digital',         // 'digital' | 'percent' | 'analog'
   focusGoal: 60,                 // daily focus goal in minutes
-  below: { mode: 'goal', launchpad: false },
+  below: { mode: 'goal', launchpad: false, launchpadSource: 'top' },
   show: {
     links: true, focusButton: true, search: false, weather: true, focusStat: true,
     greeting: true, goal: true, quote: true, todo: true, calendar: true, sounds: true, notes: true, widgets: true,
@@ -35,7 +35,7 @@ export const DEFAULT_SETTINGS = {
   },
   weather: { units: 'f', place: null },   // place: {name, lat, lon} or null for auto
   calendar: { sources: [] },               // [{name, url}]
-  bridge: { url: 'http://localhost:7788', token: '', enabled: true },
+  bridge: { url: 'http://localhost:7788', token: '', enabled: false },
   agents: { allowHtml: true, hidden: [] },
   links: [
     { title: 'Gmail', url: 'https://mail.google.com' },
@@ -82,8 +82,20 @@ function read(key, fallback) {
     return fallback;
   }
 }
+const backup = typeof chrome !== 'undefined' && chrome.storage?.local;
 function write(key, value) {
   localStorage.setItem(PREFIX + key, JSON.stringify(value));
+  backup?.set({ [PREFIX + key]: value }).catch(() => {});
+}
+
+// If this browser's page storage was cleared but the extension's backup survived, bring it back.
+// Returns true when data was restored (the caller reloads).
+export async function restoreFromBackup() {
+  if (!backup || localStorage.getItem(`${PREFIX}settings`)) return false;
+  const saved = await backup.get([`${PREFIX}settings`, `${PREFIX}data`]).catch(() => ({}));
+  if (!saved[`${PREFIX}settings`]) return false;
+  for (const [k, v] of Object.entries(saved)) localStorage.setItem(k, JSON.stringify(v));
+  return true;
 }
 
 function merge(base, extra) {
@@ -120,6 +132,15 @@ export function mutate(fn, op) {
   if (op) emit('op', op);
 }
 
+// The page served by the bridge (http/https) connects to its own origin by default.
+const DEFAULT_BRIDGE = 'http://localhost:7788';
+const servedByBridge = /^https?:$/.test(location.protocol);
+export function bridgeConfig() {
+  const b = settings.bridge;
+  const url = (servedByBridge && b.url === DEFAULT_BRIDGE ? location.origin : b.url).replace(/\/$/, '');
+  return { url, token: b.token, enabled: b.enabled || (servedByBridge && !b.optedOut) };
+}
+
 export const today = () => {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -129,4 +150,5 @@ export const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().to
 
 export function resetAll() {
   Object.keys(localStorage).filter((k) => k.startsWith(PREFIX)).forEach((k) => localStorage.removeItem(k));
+  backup?.clear().catch(() => {});
 }

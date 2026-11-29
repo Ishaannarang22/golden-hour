@@ -14,6 +14,7 @@ let layers;
 let front = 0;
 let current = null;
 let history = [];
+let failures = 0;
 
 function hash(str) {
   let x = 2166136261;
@@ -77,14 +78,25 @@ async function show(photo, { remember = true } = {}) {
     if (current !== photo) return;
     target.style.backgroundImage = `url("${photo.preview}")`;
     swap(target);
-    await load(photo.src);
+    const full = sized(photo);
+    await load(full);
     if (current !== photo) return;
-    target.style.backgroundImage = `url("${photo.src}")`;
+    target.style.backgroundImage = `url("${full}")`;
   } catch {
-    toast('Could not load that photo. Skipping.');
-    next();
+    // Try a few other photos, then stop quietly (for example when offline) instead of looping.
+    failures += 1;
+    if (failures <= 3) next();
+    else if (failures === 4) { document.body.classList.remove('loading'); toast('Photos are unavailable right now. They\u2019ll come back when you\u2019re online.'); }
+    return;
   }
+  failures = 0;
   emit('photo', photo);
+}
+
+// 1920px is plenty for most screens; 3840px only for large or high-density displays.
+function sized(photo) {
+  const need = Math.max(screen.width, screen.height) * (devicePixelRatio || 1);
+  return need <= 2200 && photo.src.includes('/3840px-') ? photo.src.replace('/3840px-', '/1920px-') : photo.src;
 }
 
 function swap(target) {
@@ -159,7 +171,8 @@ export function showPhoto(id) {
 }
 
 export async function initBackground() {
-  await loadUserPhotos();
+  // Your uploaded photos live in IndexedDB. Never let a slow or stuck database hold up the first paint.
+  await Promise.race([loadUserPhotos(), new Promise((r) => setTimeout(r, 400))]);
   layers = [...document.querySelectorAll('.bg-layer')];
   document.body.classList.toggle('motion', settings.photos.motion);
   on('settings', () => document.body.classList.toggle('motion', settings.photos.motion));

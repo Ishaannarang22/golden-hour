@@ -1,7 +1,7 @@
 // Sounds pill (top left) and the Sounds panel: Soundscapes and Spotify tabs.
 import { settings, saveSettings, on, emit } from './store.js';
-import { h, iconEl, setOpen, dismissible, toast } from './ui.js';
-import { SCENES, play, stop, setVolume, playing, sceneLabel } from './sounds.js';
+import { h, iconEl, setOpen, toggleOpen, dismissible, toast } from './ui.js';
+import { SCENES, play, stop, setVolume, playing, sceneLabel, togglePause, isPaused } from './sounds.js';
 import * as sp from './spotify.js';
 
 let panel;
@@ -10,6 +10,7 @@ let spotifyNow = null;          // { mode: 'remote' | 'embed', item, track, isPl
 let pollTimer;
 let embedFrame;
 let renderAll = () => {};
+let lastNow = 'null';
 let searchResults = [];
 let lastQuery = '';
 
@@ -192,16 +193,17 @@ export function initSoundsUI(container) {
       onclick: () => { stopSpotify(); playing() === s.id ? stop() : play(s.id); },
     }, h('span', { class: 'scene-name' }, s.label), playing() === s.id ? h('span', { class: 'scene-eq' }, h('i'), h('i'), h('i')) : '')));
 
-  const opener = h('button', { class: 'tile', title: 'Sounds', onclick: () => setOpen(panel, panel.hidden) }, iconEl('sound'), 'Sounds');
-  const pill = h('div', { class: 'sound-pill' }, iconEl('sound'), label, toggle, skip, vol);
-  pill.addEventListener('click', (e) => { if (e.target === pill || e.target === label) setOpen(panel, panel.hidden); });
+  const opener = h('button', { class: 'tile', title: 'Sounds', onclick: () => toggleOpen(panel) }, iconEl('sound'), 'Sounds');
+  const stopBtn = h('button', { class: 'icon-btn', title: 'Stop', onclick: () => (spotifyNow ? stopSpotify() : stop()) }, iconEl('close'));
+  const pill = h('div', { class: 'sound-pill' }, iconEl('sound'), label, toggle, skip, vol, stopBtn);
+  pill.addEventListener('click', (e) => { if (e.target === pill || e.target === label) toggleOpen(panel); });
   toggle.addEventListener('click', async () => {
     if (spotifyNow?.mode === 'remote') {
       await (spotifyNow.isPlaying ? sp.pause() : sp.resume()).catch((e) => toast(e.message));
       spotifyNow.isPlaying = !spotifyNow.isPlaying;
       renderAll();
     } else if (spotifyNow) stopSpotify();
-    else if (playing()) stop();
+    else if (playing()) togglePause();
     else play(settings.sound.last || 'rain');
   });
 
@@ -212,7 +214,7 @@ export function initSoundsUI(container) {
     pill.hidden = !active;
     pill.classList.toggle('spotify', !!spotifyNow);
     label.textContent = spotifyNow ? (spotifyNow.track || spotifyNow.item.name) : id ? sceneLabel(id) : '';
-    toggle.replaceChildren(iconEl((spotifyNow ? spotifyNow.isPlaying : !!id) ? 'pause' : 'play'));
+    toggle.replaceChildren(iconEl((spotifyNow ? spotifyNow.isPlaying : !!id && !isPaused()) ? 'pause' : 'play'));
     skip.hidden = spotifyNow?.mode !== 'remote';
     tabs.replaceChildren(...[['scenes', 'Soundscapes'], ['spotify', 'Spotify']].map(([k, l]) =>
       h('button', { class: `chip ${tab === k ? 'on' : ''}`, onclick: () => { tab = k; localStorage.setItem('gh.soundTab', k); renderAll(); } }, l)));
@@ -220,7 +222,8 @@ export function initSoundsUI(container) {
     spotifyBox.hidden = tab !== 'spotify';
     renderGrid();
     if (tab === 'spotify' && (full || !spotifyBox.childElementCount)) spotifyView(spotifyBox);
-    emit('spotify-now', spotifyNow && { name: spotifyNow.item.name, track: spotifyNow.track, playing: spotifyNow.isPlaying });
+    const now = spotifyNow && { name: spotifyNow.item.name, track: spotifyNow.track, playing: spotifyNow.isPlaying };
+    if (JSON.stringify(now) !== lastNow) { lastNow = JSON.stringify(now); emit('spotify-now', now); }
   };
 
   const wrap = h('div', { class: 'anchor', 'data-widget': 'sounds' }, opener, pill, panel);

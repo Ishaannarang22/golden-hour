@@ -3,6 +3,7 @@ FROM node:22-alpine
 WORKDIR /app
 COPY bridge ./bridge
 COPY extension ./extension
-ENV GOLDEN_HOUR_HOST=0.0.0.0 GOLDEN_HOUR_HOME=/data
+# Set TZ to your time zone: the bridge uses it for "today" and for cron schedules.
+ENV GOLDEN_HOUR_HOST=0.0.0.0 GOLDEN_HOUR_HOME=/data TZ=UTC
 EXPOSE 7788
 CMD ["node", "bridge/server.mjs"]

@@ -1,6 +1,6 @@
 // Sync with the local bridge (bridge/server.mjs): tasks and goal stay in step with what
 // ChatGPT, Claude or Friday change, and the bridge can send commands to this dashboard.
-import { settings, data, replaceData, on } from './store.js';
+import { settings, data, replaceData, on, bridgeConfig } from './store.js';
 import { toast } from './ui.js';
 import { setBridgeStatus } from './settings.js';
 import * as focus from './focus.js';
@@ -14,7 +14,7 @@ let probeTimer = null;
 let connected = false;
 let dirty = false;
 
-const base = () => settings.bridge.url.replace(/\/$/, '');
+const base = () => bridgeConfig().url;
 const headers = () => ({ 'Content-Type': 'application/json', ...(settings.bridge.token ? { Authorization: `Bearer ${settings.bridge.token}` } : {}) });
 
 async function api(method, path, body) {
@@ -25,7 +25,7 @@ async function api(method, path, body) {
 
 function setStatus(ok) {
   connected = ok;
-  setBridgeStatus(ok ? 'Connected' : settings.bridge.enabled ? 'Not running. Start it with node bridge/server.mjs' : 'Off');
+  setBridgeStatus(ok ? 'Connected' : bridgeConfig().enabled ? 'Not running. Start it with node bridge/server.mjs' : 'Off');
 }
 
 async function onServerState(server) {
@@ -94,7 +94,7 @@ function open() {
 // Check quietly whether the bridge is up before opening a stream (avoids noisy reconnect loops).
 function probe() {
   clearTimeout(probeTimer);
-  if (!settings.bridge.enabled) return setStatus(false);
+  if (!bridgeConfig().enabled) return setStatus(false);
   fetch(`${base()}/api/health`, { headers: headers(), signal: AbortSignal.timeout(2000) })
     .then((r) => (r.ok ? open() : Promise.reject()))
     .catch(() => { setStatus(false); probeTimer = setTimeout(probe, 15_000); });
@@ -106,6 +106,8 @@ export function initBridge() {
     api('POST', '/api/ops', { op }).catch(() => { dirty = true; });
   });
   on('calendar-sources', pushCalendars);
+  // An imported backup should win on the bridge too.
+  on('local-import', () => { if (connected) api('PUT', '/api/state', data).then((s) => s && replaceData(s)).catch(() => { dirty = true; }); else dirty = true; });
   on('timer', presence);
   on('sound', presence);
   on('photo', presence);
