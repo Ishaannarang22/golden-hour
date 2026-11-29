@@ -1,7 +1,7 @@
 // Sounds pill (top left) and the Sounds panel: Soundscapes and Spotify tabs.
 import { settings, saveSettings, on, emit } from './store.js';
 import { h, iconEl, setOpen, toggleOpen, dismissible, toast } from './ui.js';
-import { SCENES, play, stop, setVolume, playing, sceneLabel } from './sounds.js';
+import { SCENES, play, stop, setVolume, playing, sceneLabel, togglePause, isPaused } from './sounds.js';
 import * as sp from './spotify.js';
 
 let panel;
@@ -194,7 +194,8 @@ export function initSoundsUI(container) {
     }, h('span', { class: 'scene-name' }, s.label), playing() === s.id ? h('span', { class: 'scene-eq' }, h('i'), h('i'), h('i')) : '')));
 
   const opener = h('button', { class: 'tile', title: 'Sounds', onclick: () => toggleOpen(panel) }, iconEl('sound'), 'Sounds');
-  const pill = h('div', { class: 'sound-pill' }, iconEl('sound'), label, toggle, skip, vol);
+  const stopBtn = h('button', { class: 'icon-btn', title: 'Stop', onclick: () => (spotifyNow ? stopSpotify() : stop()) }, iconEl('close'));
+  const pill = h('div', { class: 'sound-pill' }, iconEl('sound'), label, toggle, skip, vol, stopBtn);
   pill.addEventListener('click', (e) => { if (e.target === pill || e.target === label) toggleOpen(panel); });
   toggle.addEventListener('click', async () => {
     if (spotifyNow?.mode === 'remote') {
@@ -202,7 +203,7 @@ export function initSoundsUI(container) {
       spotifyNow.isPlaying = !spotifyNow.isPlaying;
       renderAll();
     } else if (spotifyNow) stopSpotify();
-    else if (playing()) stop();
+    else if (playing()) togglePause();
     else play(settings.sound.last || 'rain');
   });
 
@@ -213,7 +214,7 @@ export function initSoundsUI(container) {
     pill.hidden = !active;
     pill.classList.toggle('spotify', !!spotifyNow);
     label.textContent = spotifyNow ? (spotifyNow.track || spotifyNow.item.name) : id ? sceneLabel(id) : '';
-    toggle.replaceChildren(iconEl((spotifyNow ? spotifyNow.isPlaying : !!id) ? 'pause' : 'play'));
+    toggle.replaceChildren(iconEl((spotifyNow ? spotifyNow.isPlaying : !!id && !isPaused()) ? 'pause' : 'play'));
     skip.hidden = spotifyNow?.mode !== 'remote';
     tabs.replaceChildren(...[['scenes', 'Soundscapes'], ['spotify', 'Spotify']].map(([k, l]) =>
       h('button', { class: `chip ${tab === k ? 'on' : ''}`, onclick: () => { tab = k; localStorage.setItem('gh.soundTab', k); renderAll(); } }, l)));

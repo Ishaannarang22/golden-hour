@@ -1,5 +1,5 @@
 // Calendar (top right): next event chip + "Upcoming events" popover, from private iCal links.
-import { settings, saveSettings, on, emit } from './store.js';
+import { settings, saveSettings, on, emit, bridgeConfig } from './store.js';
 import { parseICS } from './ics.js';
 import { h, iconEl, setOpen, dismissible, toast, toggleOpen } from './ui.js';
 
@@ -10,8 +10,9 @@ let pop;
 let events = [];
 
 async function fromBridge() {
-  if (!settings.bridge.enabled) throw new Error('off');
-  const r = await fetch(`${settings.bridge.url}/api/calendar/events?days=7`, {
+  const b = bridgeConfig();
+  if (!b.enabled) throw new Error('off');
+  const r = await fetch(`${b.url}/api/calendar/events?days=7`, {
     headers: settings.bridge.token ? { Authorization: `Bearer ${settings.bridge.token}` } : {},
     signal: AbortSignal.timeout(4000),
   });

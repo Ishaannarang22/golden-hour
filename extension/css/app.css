@@ -741,3 +741,88 @@ body.focus-mode .card-stack, body.focus-mode .ac-pills { opacity: 0; pointer-eve
 .city-results button:hover, .city-results button:focus-visible { background: rgba(255, 255, 255, 0.1); outline: none; }
 .city-results small { color: var(--ink-faint); white-space: nowrap; }
 .chips.popular { margin-top: 6px; }
+
+/* ======================================================================
+   QA pass: layering, layout at smaller widths, consistency, light theme
+   ====================================================================== */
+
+/* Photo actions sit above the quote while you use them */
+.bottom-left { position: relative; z-index: 2; }
+.bottom:has(.photo-info:hover) .bottom-center { opacity: 0; pointer-events: none; }
+
+/* Hidden widgets give their space back (no gaps in the corner rows) */
+.off { display: none !important; }
+
+/* Tiles are buttons everywhere; a pinned tile uses the accent */
+button.tile { font: inherit; font-size: 13.5px; font-weight: 500; }
+.tile.pinned { color: #b9dcc4; }
+.focus-tools { gap: 22px; align-items: flex-start; }
+
+/* "Add" appears on hover without holding space in the top-right row */
+.anchor[data-widget='widgets'] { width: 0; margin-right: -22px; }
+.add-btn { position: absolute; right: 22px; top: 0; }
+
+/* Text labels "only on hover": shrink the label text, keep icons, numbers and badges */
+body.labels-hover .tile { transition: font-size var(--med) var(--ease); }
+body.labels-hover .tile:not(:hover) { font-size: 0; gap: 0; }
+body.labels-hover .tile:not(:hover) .badge { font-size: 11px; }
+
+/* Goal switcher: a small centered row above the goal, so it never covers the checkbox */
+.below-switch { left: 50%; top: -42px; transform: translateX(-50%); }
+
+/* Clock menu opens under the clock, so it doesn't jump when the clock changes width */
+.clock-menu { top: calc(100% + 10px); left: 50%; transform: translate(-50%, 6px); }
+.clock-menu.open { transform: translate(-50%, 0); }
+body.focus-mode .clock-wrap .side-btn { display: none; }
+
+/* Toasts sit above the quote, away from the corner tiles and the Focusing pill */
+.toasts { top: auto; bottom: 96px; flex-direction: column-reverse; }
+.toast { transform: translateY(8px); }
+
+/* Agent cards: tidy scrolling, a visible "more" chip, a soft exit */
+.card-stack { scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, 0.25) transparent; }
+.ac-more { background: var(--panel); color: var(--ink); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
+.acard { transition: opacity var(--med) var(--ease), transform var(--med) var(--ease); }
+.acard.leaving { opacity: 0; transform: translateX(12px); }
+.sheet-inner .acard header { padding-right: 34px; }
+/* When the Tasks panel is open, agent cards move to the left so neither hides the other */
+body:has(.tasks-pop.open) .card-stack { right: auto; left: 26px; }
+
+/* Thin, dark scrollbars in panels */
+.settings-body, .city-results, .task-list, .links-list, .cal-list, .note-list, .sounds-pop, .sheet-inner {
+  scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, 0.25) transparent;
+}
+.pop, .settings { color-scheme: dark; }
+
+/* Small wrapping fixes */
+.btn, .chip, .add-grid button { white-space: nowrap; }
+.add-grid button { font-size: 12.5px; }
+.city-results button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.head-row { row-gap: 0; }
+
+/* Smaller screens */
+@media (max-width: 1280px) {
+  .card-stack { width: 300px; }
+  .top-left, .top-right { gap: 16px; }
+  .anchor[data-widget='widgets'] { margin-right: -16px; }
+}
+@media (max-width: 1100px) {
+  .widgets-row, .agent-tiles { display: none; }
+  .tile .big { font-size: 22px; }
+  .card-stack { top: auto; bottom: 64px; transform: none; max-height: 42vh; width: 280px; }
+}
+
+/* Light theme: everything inside panels reads dark-on-light */
+body.theme-light .pop, body.theme-light .settings { color-scheme: light; }
+body.theme-light .toast { color: #1d1f1e; }
+body.theme-light .switch { background: rgba(0, 0, 0, 0.18); }
+body.theme-light .switch:checked { background: var(--accent-strong); }
+body.theme-light .menu button:hover, body.theme-light .link-row:hover, body.theme-light .city-results button:hover,
+body.theme-light .task:hover, body.theme-light .note-item:hover, body.theme-light .icon-btn:hover,
+body.theme-light .settings nav button:hover { background: rgba(0, 0, 0, 0.06); }
+body.theme-light .note-item.on { background: rgba(0, 0, 0, 0.08); }
+body.theme-light .scene { color: #fff; }
+body.theme-light .scene.on { outline-color: #1d1f1e; }
+body.theme-light .ac-text a, body.theme-light .ac-link, body.theme-light .sp-setup a { color: #2f6b45; }
+body.theme-light .acard { color: #1d1f1e; }
+body.theme-light .settings-body, body.theme-light .sheet-inner, body.theme-light .task-list { scrollbar-color: rgba(0, 0, 0, 0.25) transparent; }

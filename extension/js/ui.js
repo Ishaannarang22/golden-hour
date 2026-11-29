@@ -7,7 +7,7 @@ export function h(tag, attrs = {}, ...children) {
     if (k === 'class') el.className = v;
     else if (k === 'html') el.innerHTML = v;
     else if (k.startsWith('on')) el.addEventListener(k.slice(2).toLowerCase(), v);
-    else if (k === 'style' && typeof v === 'object') Object.assign(el.style, v);
+    else if (k === 'style' && typeof v === 'object') for (const [p, val] of Object.entries(v)) { if (p.startsWith('--')) el.style.setProperty(p, val); else el.style[p] = val; }
     else el.setAttribute(k, v === true ? '' : v);
   }
   for (const c of children.flat()) {
@@ -83,8 +83,10 @@ export function dismissible(panel, onClose, ignore = []) {
     if (panel.contains(e.target) || ignore.some((el) => el && el.contains(e.target))) return;
     onClose();
   };
+  const onKey = (e) => { if (e.key === 'Escape' && !panel.hidden) onClose(); };
   document.addEventListener('pointerdown', handler);
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !panel.hidden) onClose(); });
+  document.addEventListener('keydown', onKey);
+  return () => { document.removeEventListener('pointerdown', handler); document.removeEventListener('keydown', onKey); };
 }
 
 // Show/hide with a CSS transition (.open class), keeping `hidden` for a11y once faded out.

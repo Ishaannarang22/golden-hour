@@ -132,6 +132,15 @@ export function mutate(fn, op) {
   if (op) emit('op', op);
 }
 
+// The page served by the bridge (http/https) connects to its own origin by default.
+const DEFAULT_BRIDGE = 'http://localhost:7788';
+const servedByBridge = /^https?:$/.test(location.protocol);
+export function bridgeConfig() {
+  const b = settings.bridge;
+  const url = (servedByBridge && b.url === DEFAULT_BRIDGE ? location.origin : b.url).replace(/\/$/, '');
+  return { url, token: b.token, enabled: b.enabled || (servedByBridge && !b.optedOut) };
+}
+
 export const today = () => {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;

@@ -183,6 +183,9 @@ export const TESTS = [
     click($('.scene'));
     await until(() => isOpen($('.sound-pill')), 'now-playing pill');
     click('.sound-pill .sp-toggle');
+    const { isPaused } = await modules('sounds');
+    await until(() => isPaused() && isOpen($('.sound-pill')), 'paused, pill stays');
+    click('.sound-pill [title="Stop"]');
     await until(() => !isOpen($('.sound-pill')), 'stopped', 3000);
     closeAll();
   }],

@@ -15,7 +15,7 @@
   window.gh = {
     // Send an event back to the agent, e.g. gh.action('approve') or gh.action('pick', { day: 'Fri' }).
     action: (id, value) => post({ type: 'gh-action', action: String(id), value }),
-    resize: () => post({ type: 'gh-size', height: Math.ceil(document.documentElement.scrollHeight) }),
+    resize: () => post({ type: 'gh-size', height: Math.ceil(document.body.getBoundingClientRect().height) }),
   };
 
   function run(html) {
@@ -32,7 +32,7 @@
       const el = e.target.closest('[data-action]');
       if (el) gh.action(el.dataset.action, el.dataset.value);
     });
-    new ResizeObserver(gh.resize).observe(document.documentElement);
+    new ResizeObserver(gh.resize).observe(document.body);
     gh.resize();
   }
 

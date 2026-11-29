@@ -52,7 +52,8 @@ function renderGoal(g) {
   });
   text.addEventListener('dblclick', () => editGoal(text, g));
   root.replaceChildren(h('div', { class: 'goal-label' }, 'Today'), row, cheer);
-  dismissible(menu, () => setOpen(menu, false), [more]);
+  undismiss?.();
+  undismiss = dismissible(menu, () => setOpen(menu, false), [more]);
   root._cheer = cheer;
 }
 
@@ -63,17 +64,21 @@ function editGoal(textEl, g) {
   input.select();
   const commit = () => {
     const v = input.value.trim();
-    if (v && v !== g.text) mutate((d) => { d.goal.text = v; }, { type: 'goal.set', text: v });
-    else render();
+    if (done) return;
+    done = true;
+    if (v && v !== g.text) mutate((d) => { d.goal = { ...d.goal, text: v, done: false }; }, { type: 'goal.set', text: v });
+    else { lastKey = ''; render(); }
   };
+  let done = false;
   input.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') commit();
-    if (e.key === 'Escape') render();
+    if (e.key === 'Escape') { input.value = g.text; commit(); }
   });
   input.addEventListener('blur', commit);
 }
 
 let lastKey = '';
+let undismiss;
 function render() {
   const g = goal();
   const key = g ? `${g.text}|${g.done}` : '';

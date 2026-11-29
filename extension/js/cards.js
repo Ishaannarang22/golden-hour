@@ -13,6 +13,7 @@ let centerEl;
 let pillsEl;
 let sheetEl;
 let expanded = false;
+const moreBtn = h('button', { class: 'chip ac-more', onclick: () => { expanded = !expanded; render(); } });
 let kitCss = '';
 let frameDoc = '';
 fetch('css/kit.css').then((r) => r.text()).then((t) => { kitCss = t; }).catch(() => {});
@@ -54,8 +55,18 @@ function send(card, ev) {
     if (c && ev.eventType === 'action' && c.removeOnAction) d.cards = d.cards.filter((x) => x.id !== card.id);
   }, { type: 'card.event', cardId: card.id, ...ev });
 }
-function dismiss(card) {
-  mutate((d) => { d.cards = (d.cards || []).filter((x) => x.id !== card.id); }, { type: 'card.dismiss', cardId: card.id });
+function dismiss(card, el) {
+  el?.classList.add('leaving');
+  setTimeout(() => mutate((d) => { d.cards = (d.cards || []).filter((x) => x.id !== card.id); }, { type: 'card.dismiss', cardId: card.id }), el ? 260 : 0);
+}
+
+function setChildren(parent, nodes) {
+  const next = nodes.filter(Boolean);
+  const same = next.length === parent.children.length && next.every((n, i) => parent.children[i] === n);
+  if (same) return;
+  const top = parent.scrollTop;
+  parent.replaceChildren(...next);
+  parent.scrollTop = top;
 }
 
 // ---------- kinds ----------
@@ -133,7 +144,7 @@ function cardEl(card, { compact = false } = {}) {
       card.icon ? iconEl(card.icon) : '',
       h('span', { class: 'ac-title' }, card.title || ''),
       h('span', { class: 'ac-agent' }, card.agent),
-      card.dismissible !== false ? h('button', { class: 'icon-btn ac-x', title: 'Dismiss', onclick: () => dismiss(card) }, iconEl('close')) : ''),
+      card.dismissible !== false ? h('button', { class: 'icon-btn ac-x', title: 'Dismiss', onclick: (e) => dismiss(card, e.currentTarget.closest('.acard')) }, iconEl('close')) : ''),
     content(card),
     card.link?.url ? h('a', { class: 'ac-link', href: card.link.url, target: '_blank', rel: 'noopener' }, card.link.label || 'Open', iconEl('external')) : '',
     card.actions?.length ? h('div', { class: 'ac-actions' }, ...card.actions.map((a) => h('button', {
@@ -165,14 +176,14 @@ function render() {
   const rank = { high: 0, normal: 1, low: 2 };
   const stack = by('stack').sort((a, b) => rank[a.priority || 'normal'] - rank[b.priority || 'normal'] || new Date(b.updatedAt) - new Date(a.updatedAt));
   const shown = expanded ? stack : stack.slice(0, 3);
-  stackEl.replaceChildren(...shown.map((c) => keyed(c, cardEl)),
-    stack.length > 3 ? h('button', { class: 'chip ac-more', onclick: () => { expanded = !expanded; render(); } }, expanded ? 'Show less' : `+${stack.length - 3} more`) : '');
+  moreBtn.textContent = expanded ? 'Show less' : `+${stack.length - 3} more`;
+  setChildren(stackEl, [...shown.map((c) => keyed(c, cardEl)), stack.length > 3 && moreBtn]);
   stackEl.hidden = !stack.length;
 
   tilesEl.replaceChildren(...by('tile').map((c) => keyed(c, tileEl)));
 
   const center = by('center').sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt))[0];
-  centerEl.replaceChildren(center ? keyed(center, (c) => cardEl(c)) : '');
+  setChildren(centerEl, [center && keyed(center, (c) => cardEl(c))]);
   document.querySelector('.below-wrap')?.classList.toggle('has-center', !!center);
   centerEl.hidden = !center;
 
@@ -180,7 +191,7 @@ function render() {
   pillsEl.replaceChildren(...overlays.map((c) => h('button', { class: 'pill-btn ac-pill', onclick: () => openSheet(c) }, iconEl(c.icon || 'board'), `${c.agent}: ${c.title || 'Open'}`)));
   if (!sheetEl.hidden) {
     const open = overlays.find((c) => c.id === sheetEl.dataset.id);
-    if (open) sheetEl.querySelector('.sheet-body').replaceChildren(keyed(open, (c) => cardEl(c)));
+    if (open) setChildren(sheetEl.querySelector('.sheet-body'), [keyed(open, (c) => cardEl(c))]);
     else setOpen(sheetEl, false);
   }
 
@@ -216,7 +227,7 @@ export function initCards() {
     frames.set(e.source, f);
     const msg = e.data || {};
     if (msg.type === 'gh-ready') e.source.postMessage({ type: 'gh-render', cardId: f.card.id, html: f.card.html, css: kitCss }, '*');
-    if (msg.type === 'gh-size' && !f.card.height) f.iframe.style.height = `${Math.min(msg.height + 6, f.card.place === 'overlay' ? 2000 : 420)}px`;
+    if (msg.type === 'gh-size' && !f.card.height) f.iframe.style.height = `${Math.min(msg.height + 2, f.card.place === 'overlay' ? 2000 : 420)}px`;
     if (msg.type === 'gh-action') { send(f.card, { eventType: 'action', action: msg.action, value: msg.value }); toast(`Sent to ${f.card.agent}`); }
   });
 

@@ -63,8 +63,8 @@ async function start() {
   initQuote();
   initLinks();
   initFocus({ topLeft, topRight });
-  initSoundsUI(topLeft);
   initNotes(topLeft);
+  initSoundsUI(topLeft);
   initSearch();
   initTasks(document.getElementById('dock'), { onExpand: () => toggleBoard(true) });
   initWeather();

@@ -245,8 +245,8 @@ export function initFocus({ topLeft, topRight }) {
   // Top-left "Focus" tile
   topLeft.append(h('button', { class: 'tile', 'data-widget': 'focusButton', title: 'Focus mode (F)', onclick: () => (state.active ? exit() : enter()) }, iconEl('focus'), 'Focus'));
   // Top-right "Focused today" stat
-  statEl = h('div', { class: 'tile stat', 'data-widget': 'focusStat', title: 'Minutes focused today' }, h('span', { class: 'big' }, '0m'), 'Focused today');
-  topRight.prepend(statEl);
+  statEl = h('button', { class: 'tile stat', title: 'Minutes focused today' }, h('span', { class: 'big' }, '0m'), 'Focused today');
+  topRight.prepend(h('div', { class: 'anchor', 'data-widget': 'focusStat' }, statEl));
   initStats(statEl);
 
   // Focus-mode top bar: "Focusing ■" pill and quick tools
@@ -255,9 +255,9 @@ export function initFocus({ topLeft, topRight }) {
     h('button', { class: 'stop', title: 'End focus (Esc)', onclick: exit }, h('span', { class: 'sq' })),
   );
   const tools = h('div', { class: 'focus-tools' },
-    h('button', { class: 'icon-btn', title: 'Stash open tabs for later', onclick: stashTabs }, iconEl('stash')),
+    h('button', { class: 'tile', title: 'Stash open tabs for later', onclick: stashTabs }, iconEl('stash'), 'Stash'),
     h('button', {
-      class: `icon-btn ${settings.focusMode.blockSites ? 'pinned' : ''}`, title: 'Block distracting sites while focusing',
+      class: `tile ${settings.focusMode.blockSites ? 'pinned' : ''}`, title: 'Block distracting sites while focusing',
       onclick: async (e) => {
         const btn = e.currentTarget;
         if (!hasChrome) return toast('Site blocking works when Golden Hour runs as the Chrome extension.');
@@ -268,7 +268,7 @@ export function initFocus({ topLeft, topRight }) {
         block(settings.focusMode.blockSites && state.running && state.phase === 'focus');
         toast(settings.focusMode.blockSites ? 'Distracting sites are blocked while you focus' : 'Site blocker off');
       },
-    }, iconEl('block')),
+    }, iconEl('block'), 'Block'),
   );
   topLeft.querySelector('[data-widget="focusButton"]').after(tools);
   document.getElementById('app').append(pillEl);

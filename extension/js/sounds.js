@@ -19,6 +19,7 @@ export const SCENES = [
 let ctx;
 let master;
 let active = null;     // { id, stop }
+let paused = false;
 const buffers = {};
 
 function audio() {
@@ -251,6 +252,7 @@ export async function play(id, url) {
     stops = BUILD[id]?.(bus) || [];
   }
   active = { id, bus, stops, el };
+  paused = false;
   settings.sound.last = id;
   saveSettings();
   fadeTo(settings.sound.volume, 1.6);
@@ -260,6 +262,8 @@ export async function play(id, url) {
 export function stop(secs = 1.2) {
   if (!active) return Promise.resolve();
   const was = active;
+  paused = false;
+  if (ctx?.state === 'suspended') ctx.resume();
   active = null;
   fadeTo(0, secs);
   emit('sound', { playing: null });
@@ -279,4 +283,12 @@ export function setVolume(v) {
 }
 
 export const playing = () => active?.id || null;
+export const isPaused = () => paused;
+// Pause keeps the soundscape loaded (and the pill in place); stop() ends it.
+export function togglePause() {
+  if (!ctx || !active) return;
+  paused = !paused;
+  if (paused) { ctx.suspend(); active.el?.pause(); } else { ctx.resume(); active.el?.play().catch(() => {}); }
+  emit('sound', { playing: active.id });
+}
 export const sceneLabel = (id) => (id === 'custom' ? 'Custom' : SCENES.find((s) => s.id === id)?.label || id);

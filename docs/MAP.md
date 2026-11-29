@@ -4,7 +4,7 @@ An internal map of where everything lives and how it connects. It describes the 
 
 ## 1. Overview
 
-Golden Hour is a Chrome new-tab page (`extension/index.html`) built from plain ES modules with no build step. `extension/js/app.js` boots every module in order. Modules share state through `extension/js/store.js`: `settings` (local only) and `data` (synced), both saved in `localStorage` under the `gh.` prefix, plus a tiny event bus (`on` / `emit`). A zero-dependency Node bridge (`bridge/server.mjs`) keeps the synced `data` in `~/.golden-hour/state.json`, pushes changes to every open dashboard over Server-Sent Events, and exposes the same operations to AI agents over MCP (stdio or HTTP) and plain REST. `bridge/canvas.mjs` holds the agent-only logic: cards, user events and cron schedules. The bridge also serves the `extension/` folder at `http://localhost:7788`, so the same dashboard runs in a normal browser tab. The extension's service worker (`extension/sw.js`) only does the focus site blocker. Agent HTML cards run in a sandboxed frame (`extension/card.html`).
+Golden Hour is a Chrome new-tab page (`extension/index.html`) built from plain ES modules with no build step. `extension/js/app.js` boots every module in order. Modules share state through `extension/js/store.js`: `settings` (local only) and `data` (synced), both saved in `localStorage` under the `gh.` prefix (mirrored to `chrome.storage.local` as a backup in the extension), plus a tiny event bus (`on` / `emit`). A zero-dependency Node bridge (`bridge/server.mjs`) keeps the synced `data` in `~/.golden-hour/state.json`, pushes changes to every open dashboard over Server-Sent Events, and exposes the same operations to AI agents over MCP (stdio or HTTP) and plain REST. `bridge/canvas.mjs` holds the agent-only logic: cards, user events and cron schedules. The bridge also serves the `extension/` folder at `http://localhost:7788`, so the same dashboard runs in a normal browser tab. The extension's service worker (`extension/sw.js`) only does the focus site blocker. Agent HTML cards run in a sandboxed frame (`extension/card.html`).
 
 ```mermaid
 flowchart LR
@@ -12,6 +12,7 @@ flowchart LR
     APP["app.js boot"] --> MODS["UI modules<br/>clock, goal, tasks, focus, sounds,<br/>weather, calendar, cards, settings ..."]
     MODS <--> STORE["store.js<br/>settings, data, on/emit bus"]
     STORE <--> LS[("localStorage gh.*")]
+    STORE -. "backup / restoreFromBackup" .-> CSL[("chrome.storage.local")]
     MODS --> IDB[("IndexedDB golden-hour/photos")]
     STORE -- "op events" --> BR["bridge.js"]
     BR -- "replaceData" --> STORE
@@ -52,8 +53,8 @@ flowchart LR
 
 What each state hides (from `extension/css/app.css`):
 
-- `focus-mode`: hides greeting and goal (`.focus`), weather, search, Focus tile, Notes, card stack and overlay pills. Shows `#timer` instead of `#clock`, and the `.focus-tools` (stash, blocker). `focus-hide-tasks`, `focus-hide-links`, `focus-hide-calendar`, `focus-hide-widgets` follow `settings.focusExtras`. `blur-bg` follows `focusMode.blurBackground`.
-- `downtime`: hides Tasks, Focus tile, Focused today, next event, widgets row and Add, the whole `.below-wrap`, Notes. Links, Sounds, weather, clock, greeting, quote and agent cards stay.
+- `focus-mode`: hides the greeting, the whole `.below-wrap` and `.center-card`, weather, search, Focus tile, Notes, card stack and overlay pills. Shows `#timer` instead of `#clock`, and the `.focus-tools` (stash, blocker). `focus-hide-tasks`, `focus-hide-links`, `focus-hide-calendar`, `focus-hide-widgets` follow `settings.focusExtras`. `blur-bg` follows `focusMode.blurBackground`.
+- `downtime`: hides Tasks, Focus tile, Focused today, next event, widgets row and Add, the whole `.below-wrap`, Notes. Links, Sounds, weather, clock, greeting, quote and agent cards (including `.center-card`) stay.
 - `peek`: fades everything except the bottom-left photo info.
 - `board-open`: fades `#app`.
 
@@ -67,8 +68,8 @@ Order on screen: Links, Focus, focus tools, Sounds, Notes, Search.
 | --- | --- | --- | --- |
 | Links tile (`#links`, `data-widget="links"`) | Opens the Links popover | `extension/js/links.js` | `initLinks` (setOpen on `.links-pop`) |
 | Focus tile (`data-widget="focusButton"`) | Enter or exit focus mode | `extension/js/focus.js` | `enter` / `exit` |
-| Stash button (focus mode only) | Closes other http(s) tabs in this window and saves them | `extension/js/focus.js` | `stashTabs` |
-| Block button (focus mode only) | Toggles `focusMode.blockSites`, applies block now if running | `extension/js/focus.js` | inline handler, then `block` |
+| Stash button (focus mode only) | Asks for the optional `tabs` permission, then closes other http(s) tabs in this window and saves them | `extension/js/focus.js` | `stashTabs`, `ensurePermission` |
+| Block button (focus mode only) | Turning on asks for optional `declarativeNetRequest`; toggles `focusMode.blockSites`, applies block now if running | `extension/js/focus.js` | inline handler, then `block` |
 | Sounds tile (`data-widget="sounds"`) | Opens the Sounds panel. Replaced by the now-playing pill while anything plays | `extension/js/soundsui.js` | `initSoundsUI` |
 | Now-playing pill: label | Opens the Sounds panel | `extension/js/soundsui.js` | pill click handler |
 | Now-playing pill: play/pause | Remote Spotify pause/resume, embed stop, or soundscape stop/play last | `extension/js/soundsui.js` | `toggle` click handler |
@@ -97,8 +98,8 @@ Order on screen: agent tiles, widget tiles, Add, Focused today, next event, weat
 | Clock (`#clock`) | Digital, percent of day, or analog (`settings.clockStyle`) | `extension/js/clock.js` | `render`, `analog` |
 | Clock options button (`...` beside clock) | Opens the clock menu | `extension/js/clock.js` | `clockMenu` |
 | Timer (`#timer`, focus mode only) | Ring timer, see Focus mode below | `extension/js/focus.js` | `build`, `render` |
-| Launchpad (`.launchpad`, under clock) | Top 8 sites (`chrome.topSites`, falls back to Links). Off by default | `extension/js/below.js` | `buildLaunchpad` |
-| Greeting (`#greeting`, `data-widget="greeting"`) | "Good morning, Name." or a mantra. Pencil or double-click edits name | `extension/js/clock.js` | `renderGreeting`, `editName`, `greetingMantra` in `mantras.js` |
+| Launchpad (`.launchpad`, under clock) | 8 sites: most visited (`chrome.topSites`) when `below.launchpadSource` is `top`, otherwise your Links (also the fallback). Off by default | `extension/js/below.js` | `buildLaunchpad` |
+| Greeting (`#greeting`, `data-widget="greeting"`) | "Good morning, Name." or a mantra (never before a name is set). Pencil or double-click edits name | `extension/js/clock.js` | `renderGreeting`, `editName`, `greetingMantra` in `mantras.js` |
 
 Focus mode center controls (`extension/js/focus.js`, `build`):
 
@@ -113,7 +114,7 @@ Focus mode center controls (`extension/js/focus.js`, `build`):
 
 ### Below the center (`.below-wrap`, `data-widget="goal"`)
 
-Built by `initBelow` in `extension/js/below.js`, which wraps `#focus` and moves its `data-widget` to the wrapper. Hiding "Main goal" hides the whole wrapper, center agent cards included.
+Built by `initBelow` in `extension/js/below.js`, which wraps `#focus` and moves its `data-widget` to the wrapper. Hiding "Main goal" hides the wrapper; center agent cards live in a separate sibling (`.center-card`) and are unaffected.
 
 | Control | What it does | Module | Handler |
 | --- | --- | --- | --- |
@@ -123,9 +124,9 @@ Built by `initBelow` in `extension/js/below.js`, which wraps `#focus` and moves 
 | Goal text double-click | Inline edit | `extension/js/goal.js` | `editGoal` |
 | Goal `...` | Opens the goal menu | `extension/js/goal.js` | `renderGoal` |
 | Search mode: big input | Enter searches with `settings.search.engine` | `extension/js/below.js` | `buildSearch` |
-| Search mode: quick links | First 8 of `settings.links` | `extension/js/below.js` | `buildSearch` |
+| Search mode: quick links | First 8 of `settings.links` (respects `linksOpts.newTab`) | `extension/js/below.js` | `buildSearch` |
 | Events mode | Next 3 timed events with Join link, or "Connect a calendar" (opens Settings > Calendar) | `extension/js/below.js` | `buildEvents` |
-| Center agent card (`.center-card`) | Newest `place: "center"` card. Hides goal/search/events while present (`.has-center`) | `extension/js/cards.js` | `render`, `cardEl` |
+| Center agent card (`.center-card`, sibling placed right after `.below-wrap`) | Newest `place: "center"` card. Hidden when there is none; while present, `.below-wrap` gets `.has-center` (display none) | `extension/js/cards.js` | `render`, `cardEl` |
 
 ### Bottom left (`#bottom-left`)
 
@@ -176,28 +177,28 @@ Built by `mountPhotoInfo` and `renderInfo` in `extension/js/background.js`.
 
 ### Settings panel (`#settings`)
 
-`extension/js/settings.js`. Left nav from `NAV`, body from `SECTIONS[section]()`. Building blocks: `toggle`, `select`, `seg`, `number`, `text`, `tabs`, `card`. They write through `set(path, value)` which calls `saveSettings()`. Closes on Esc, close button, or pointerdown outside (except the gear).
+`extension/js/settings.js`. Left nav from `NAV`, body from `SECTIONS[section]()`. Building blocks: `toggle`, `select`, `seg`, `number`, `text`, `tabs`, `card`. They write through `set(path, value)` which calls `saveSettings()`. `toggle` checks the `NEEDS` map (setting path to optional Chrome permission) and calls `ensurePermission` when a switch is turned on; if the user declines, the switch flips back with a toast. Closes on Esc, close button, or pointerdown outside (except the gear).
 
 | Section | Contents | Notes |
 | --- | --- | --- |
-| General | Show toggles for every `show.*` key; Center (clock style, name, 24h, seconds, AM/PM); Below the center (mode, Launchpad); Search engine | |
+| General | Show toggles for every `show.*` key; Center (clock style, name, 24h, seconds, AM/PM); Below the center (mode, Launchpad, "Launchpad shows" most visited or my links); Search engine | Turning on Launchpad asks for `topSites` |
 | Appearance | Theme (dark, light, system, photo match), font grid (`FONTS` in `appearance.js`), labels always/hover; Comfort: low performance, contrast boost | Applied by `apply` in `extension/js/appearance.js` |
-| Focus Mode | "Start focusing" button; showTasks, topTaskInCenter, Pomodoro/Count up; show during focus (links, calendar, widgets); timer lengths, long break interval, auto breaks, chime; site blocker toggle and list (`blockedSites`), blur; focus mantras, sound when focus starts; Stashed tabs with Restore (`stashes`) | Restore uses `chrome.tabs.create` |
+| Focus Mode | "Start focusing" button; showTasks, topTaskInCenter, Pomodoro/Count up; show during focus (links, calendar, widgets); timer lengths, long break interval, auto breaks, chime; site blocker toggle and list (`blockedSites`), blur; focus mantras, sound when focus starts; Stashed tabs with Restore (`stashes`) | Blocker toggle asks for `declarativeNetRequest`. Restore uses `chrome.tabs.create` |
 | Calendar | List of `calendar.sources` with remove; add form (`addCalendar`) | Emits `calendar-sources` |
 | Mantras | enabled, frequency (rarely 12%, often 40%, always); feeds (built-in, mine); My / Favorites / History (`mantrasCard`) | |
 | Photos | Rotation frequency, favorites only, slow drift; Places chips (`CATEGORIES`, includes `mine`); Gallery tabs All / History / Favorites / My photos, Add photo upload (`gallery`) | Upload adds `mine` to categories |
 | Quotes | My quotes (add/remove), Favorites, History (`quotesCard`, `customQuotes`) | |
-| Links & Bookmarks | newTab, stayOpen; bookmarks bar, icons only, top sites folder, manager shortcut; list of links with remove | |
+| Links & Bookmarks | newTab, stayOpen; bookmarks bar, icons only, top sites folder, manager shortcut; list of links with remove | Bookmarks bar asks for `bookmarks`, top sites folder for `topSites` |
 | Balance | enabled; hours preset or custom (`hourInput`); days weekdays/every/custom chips | |
 | Weather | Units; location with "Use my location" reset | |
 | Agents | Allow HTML cards; per-agent Hide/Show cards; cards on dashboard with remove (op `card.dismiss`); schedules with cancel (op `schedule.cancel`); connect URLs | Reads `data.cards`, `data.schedules` |
 | Connections | Bridge enabled, URL, token, status (`setBridgeStatus` from `bridge.js`); how-to steps | |
-| Data | Export JSON (`exportAll`), import (`importAll`), Reset (`resetAll` then reload) | |
+| Data | Export JSON (`exportAll`); import (`importAll`: saves settings, `replaceData` with a fresh `updatedAt`, emits `local-import`); "Reset this browser" (`resetAll`, which also clears the `chrome.storage.local` backup, plus `indexedDB.deleteDatabase('golden-hour')`, then reload) | A connected bridge keeps its own copy after Reset |
 | Help | Rotating tip (`TIPS`), keyboard shortcuts (`HOTKEYS`), links to README and issues | |
 
 ## 3. Popovers and panels
 
-All popovers are `.pop` elements opened with `setOpen(el, open)` and closed by `dismissible(panel, onClose, ignore)` from `extension/js/ui.js` (outside pointerdown or Esc).
+All popovers are `.pop` elements from `extension/js/ui.js` helpers. Buttons call `toggleOpen(el)`, which decides by the `.open` class (`isPanelOpen`), not `hidden`, so a panel still fading out reopens on click. `setOpen(el, open)` unhides, forces a reflow, then adds `.open`; closing removes `.open` and sets `hidden` after the transition (or 450 ms). `dismissible(panel, onClose, ignore)` closes on outside pointerdown or Esc; each module registers it once.
 
 | Popover | Module / function | Contents and actions |
 | --- | --- | --- |
@@ -222,13 +223,13 @@ Global shortcuts are ignored while typing in an input, textarea or contenteditab
 | --- | --- | --- |
 | F | Toggle focus mode | `initFocus` keydown in `extension/js/focus.js` |
 | Space | Pause or resume timer (focus mode only) | `extension/js/focus.js` |
-| Esc | Exit focus mode, unless a `.pop.open` or `.settings.open` exists | `extension/js/focus.js` |
+| Esc | Exit focus mode, unless a popover, Settings, the Today board or the overlay sheet is open (`.pop.open, .settings.open, .board.open, .ac-sheet.open`) | `extension/js/focus.js` |
 | T | Toggle Today board | `initBoard` in `extension/js/board.js` |
 | Esc | Close Today board | `extension/js/board.js` |
 | K | Toggle Tasks popover | `shortcuts` in `extension/js/app.js` (`openTasks`) |
 | N | Next photo | `extension/js/app.js` (`next` from `background.js`) |
 | , | Toggle Settings | `extension/js/app.js` (`openSettings`) |
-| / | Focus the search box | `extension/js/app.js` |
+| / | Focus the top-left search box if `show.search`; otherwise switch below-center to search mode and focus `.big-search` | `extension/js/app.js` |
 | Esc | Close Settings | `initSettings` in `extension/js/settings.js` |
 | Esc | Close any open popover | `dismissible` in `extension/js/ui.js` |
 | Esc | Close agent overlay sheet | `initCards` in `extension/js/cards.js` |
@@ -242,24 +243,24 @@ Bus events: "listens" means `on(...)`, "emits" means `emit(...)`. `mutate` in `s
 | File | Responsibility | Exports | Imports | Listens | Emits |
 | --- | --- | --- | --- | --- | --- |
 | `app.js` | Entry point; boot order, `applyVisibility`, global shortcuts | none | almost every module | `settings` | none |
-| `store.js` | Settings, data, persistence, bus, helpers | `DEFAULT_SETTINGS`, `settings`, `data`, `on`, `emit`, `saveSettings`, `replaceData`, `mutate`, `today`, `uid`, `resetAll` | none | none | `settings`, `data`, `op` |
-| `ui.js` | DOM helper `h`, SVG icons, toasts, popover helpers | `h`, `icon`, `iconEl`, `toast`, `dismissible`, `setOpen`, `escapeHtml` | none | none | none |
-| `background.js` | Photo pool, rotation, crossfade, credits, favorites, pin, peek | `allPhotos`, `photoHistory`, `next`, `prev`, `mountPhotoInfo`, `showPhoto`, `initBackground`, `currentPhoto` | `photos.js`, `userphotos.js`, `store.js`, `ui.js` | `settings` | `photo` |
+| `store.js` | Settings, data, persistence (localStorage plus `chrome.storage.local` backup), bus, helpers | `DEFAULT_SETTINGS`, `settings`, `data`, `on`, `emit`, `restoreFromBackup`, `saveSettings`, `replaceData`, `mutate`, `today`, `uid`, `resetAll` | none | none | `settings`, `data`, `op` |
+| `ui.js` | DOM helper `h`, SVG icons, toasts, popover helpers, optional permissions | `h`, `icon`, `iconEl`, `toast`, `dismissible`, `setOpen`, `isPanelOpen`, `toggleOpen`, `ensurePermission`, `escapeHtml` | none | none | none |
+| `background.js` | Photo pool, rotation, crossfade, credits, favorites, pin, peek. `sized` swaps 3840 px URLs for 1920 px unless the screen needs more than 2200 px; `show` stops after 3 failed retries (`failures`) and shows one offline toast; `initBackground` waits at most 400 ms for IndexedDB photos | `allPhotos`, `photoHistory`, `next`, `prev`, `mountPhotoInfo`, `showPhoto`, `initBackground`, `currentPhoto` | `photos.js`, `userphotos.js`, `store.js`, `ui.js` | `settings` | `photo` |
 | `photos.js` | Generated list of 56 Wikimedia photos (do not edit; `tools/build_photos.py`) | `PHOTOS` | none | none | none |
 | `userphotos.js` | User uploads in IndexedDB, downscaled to 3840 px JPEG | `loadUserPhotos`, `userPhotos`, `addUserPhotos`, `removeUserPhoto`, `renameUserPhoto` | none | none | none |
 | `clock.js` | Clock styles, greeting, name edit, clock menu, onboarding | `initClock`, `askName` | `store.js`, `ui.js`, `mantras.js` | `settings` | none |
 | `goal.js` | Daily main goal | `setGoal`, `toggleGoal`, `initGoal`, `currentGoal` | `store.js`, `ui.js` | `data` | `data`, `op` (via `mutate`) |
 | `quote.js` | Quote of the day, focus mantra mode | `quoteHistory`, `setQuoteMode`, `initQuote` | `quotes.js`, `store.js`, `ui.js`, `mantras.js` | `settings` | none |
 | `quotes.js` | Built-in quotes | `QUOTES` | none | none | none |
-| `mantras.js` | Mantra pool, greeting mantra (once per load), focus mantra (daily) | `BUILTIN`, `pool`, `history`, `greetingMantra`, `focusMantra`, `toggleFavorite` | `store.js` | none | none |
+| `mantras.js` | Mantra pool, greeting mantra (once per load, none until a name is set), focus mantra (daily) | `BUILTIN`, `pool`, `history`, `greetingMantra`, `focusMantra`, `toggleFavorite` | `store.js` | none | none |
 | `links.js` | Links popover, search box | `initLinks`, `initSearch` | `store.js`, `ui.js` | none | none |
-| `focus.js` | Focus mode, timer state machine, focus log, site blocker messages, tab stash, focus tools | `focusedToday`, `start`, `pause`, `reset`, `setPhase`, `enter`, `exit`, `isActive`, `initFocus`, `timerState` | `store.js`, `ui.js`, `quote.js`, `goal.js`, `stats.js`, `sounds.js`, `soundsui.js` | `settings`, `data`; window `storage` for `gh.timer` | `timer`, `data`, `op` |
+| `focus.js` | Focus mode, timer state machine (`tick` every 250 ms via `setTimeout`, so it keeps running in background tabs), focus log, site blocker messages, tab stash, focus tools | `focusedToday`, `start`, `pause`, `reset`, `setPhase`, `enter`, `exit`, `isActive`, `initFocus`, `timerState` | `store.js`, `ui.js`, `quote.js`, `goal.js`, `stats.js`, `sounds.js`, `soundsui.js` | `settings`, `data`; window `storage` for `gh.timer` | `timer`, `data`, `op` |
 | `stats.js` | Focus Stats popover | `initStats` | `store.js`, `ui.js` | `data` | `settings` (goal select) |
 | `sounds.js` | Web Audio soundscapes and custom stream | `SCENES`, `play`, `stop`, `setVolume`, `playing`, `sceneLabel` | `store.js` | none | `sound` |
-| `soundsui.js` | Sounds panel, now-playing pill, Spotify tab and playback | `playSpotifyItem`, `stopSpotify`, `playSpotifyQuery`, `initSoundsUI`, `spotifyPlaying` | `store.js`, `ui.js`, `sounds.js`, `spotify.js` | `sound`, `spotify` | `spotify-now` |
+| `soundsui.js` | Sounds panel, now-playing pill, Spotify tab and playback (`spotify-now` only emitted when the now-playing value changes) | `playSpotifyItem`, `stopSpotify`, `playSpotifyQuery`, `initSoundsUI`, `spotifyPlaying` | `store.js`, `ui.js`, `sounds.js`, `spotify.js` | `sound`, `spotify` | `spotify-now` |
 | `spotify.js` | PKCE sign-in, token refresh, Web API calls | `redirectUri`, `isLoggedIn`, `me`, `login`, `completeRedirect`, `logout`, `api`, `loadProfile`, `isPremium`, `playlists`, `recent`, `search`, `state`, `devices`, `playContext`, `pause`, `resume`, `nextTrack`, `prevTrack`, `volume`, `likedUri`, `embedUrl` | `store.js` | none | `spotify` |
 | `weather.js` | Open-Meteo weather tile and popover, geolocation | `initWeather` | `store.js`, `ui.js` | none | `settings` (units, place) |
-| `calendar.js` | Events from bridge or direct ICS, next-event tile, popover | `refreshEvents`, `upcomingEvents`, `initCalendar` | `store.js`, `ics.js`, `ui.js` | `calendar-sources` | `events`, `calendar-sources` |
+| `calendar.js` | Events from direct ICS fetch (bridge as fallback), next-event tile, popover | `refreshEvents`, `upcomingEvents`, `initCalendar` | `store.js`, `ics.js`, `ui.js` | `calendar-sources` | `events`, `calendar-sources` |
 | `ics.js` | iCal parser (time zones, RRULE, EXDATE, overrides, meeting links). Shared with the bridge | `parseICS` | none | none | none |
 | `board.js` | Full-screen Today board | `toggleBoard`, `initBoard` | `store.js`, `ui.js`, `tasks.js`, `goal.js`, `calendar.js` | `data`, `events` | none |
 | `tasks.js` | Tasks popover, task CRUD, drag reorder | `addTask`, `updateTask`, `deleteTask`, `openTasks`, `initTasks` | `store.js`, `ui.js` | `data` | `data`, `op` |
@@ -270,10 +271,10 @@ Bus events: "listens" means `on(...)`, "emits" means `emit(...)`. `mutate` in `s
 | `balance.js` | Downtime detection | `HOURS`, `isDowntime`, `initBalance` | `store.js` | `settings` | none |
 | `bookmarks.js` | Chrome bookmarks bar (extension only) | `initBookmarks` | `store.js`, `ui.js` | `settings`; `chrome.bookmarks` change events | none |
 | `cards.js` | Agent cards in stack, center, tile, overlay; HTML frames | `initCards` | `store.js`, `ui.js` | `data`, `settings` | `data`, `op` |
-| `settings.js` | Settings panel and all sections | `setBridgeStatus`, `openSettings`, `initSettings` | `store.js`, `sounds.js`, `ui.js`, `background.js`, `userphotos.js`, `quote.js`, `quotes.js`, `mantras.js`, `appearance.js`, `focus.js` | none | `settings`, `calendar-sources`, `data`, `op` |
-| `bridge.js` | Sync with the bridge, SSE commands, presence | `initBridge` | `store.js`, `ui.js`, `settings.js`, `focus.js`, `sounds.js`, `background.js`, `board.js`, `soundsui.js` | `op`, `calendar-sources`, `timer`, `sound`, `photo`, `spotify-now`, `settings` | `data` (via `replaceData`) |
+| `settings.js` | Settings panel and all sections | `setBridgeStatus`, `openSettings`, `initSettings` | `store.js`, `sounds.js`, `ui.js`, `background.js`, `userphotos.js`, `quote.js`, `quotes.js`, `mantras.js`, `appearance.js`, `focus.js` | none | `settings`, `calendar-sources`, `local-import`, `data`, `op` |
+| `bridge.js` | Sync with the bridge, SSE commands, presence | `initBridge` | `store.js`, `ui.js`, `settings.js`, `focus.js`, `sounds.js`, `background.js`, `board.js`, `soundsui.js` | `op`, `calendar-sources`, `local-import`, `timer`, `sound`, `photo`, `spotify-now`, `settings` | `data` (via `replaceData`) |
 
-Boot order in `start()` (`extension/js/app.js`): `completeRedirect` (Spotify, bridge page), `initBackground` (awaited), `initAppearance`, `initBalance`, `initBookmarks`, `initSettings`, `mountPhotoInfo`, `initClock`, `initGoal`, `initQuote`, `initLinks`, `initFocus`, `initSoundsUI`, `initNotes`, `initSearch`, `initTasks`, `initWeather`, `initCalendar`, `initWidgets`, `initBelow`, `initCards`, `initBoard`, `initBridge`, `applyVisibility`, `shortcuts`, then `askName` if needed. `initCards` must run after `initBelow` because it appends the center card into `.below-wrap`.
+Boot order in `start()` (`extension/js/app.js`): `restoreFromBackup` (reloads the page if it restored), `completeRedirect` (Spotify, bridge page), `initBackground` (awaited), `initAppearance`, `initBalance`, `initBookmarks`, `initSettings`, `mountPhotoInfo`, `initClock`, `initGoal`, `initQuote`, `initLinks`, `initFocus`, `initSoundsUI`, `initNotes`, `initSearch`, `initTasks`, `initWeather`, `initCalendar`, `initWidgets`, `initBelow`, `initCards`, `initBoard`, `initBridge`, `applyVisibility`, `shortcuts`, then `askName` if needed. `initCards` must run after `initBelow` because it inserts `.center-card` right after `.below-wrap`.
 
 ## 6. State and storage
 
@@ -287,7 +288,7 @@ Boot order in `start()` (`extension/js/app.js`): `completeRedirect` (Spotify, br
 | `clock24`, `showSeconds`, `showAmPm` | `false` |
 | `clockStyle` | `'digital'` or `'percent'` or `'analog'` |
 | `focusGoal` | `60` minutes per day |
-| `below` | `{ mode: 'goal', launchpad: false }` |
+| `below` | `{ mode: 'goal', launchpad: false, launchpadSource: 'top' }` (`'top'` most visited or `'links'`) |
 | `show` | `links, focusButton, weather, focusStat, greeting, goal, quote, todo, calendar, sounds, notes, widgets` true; `search` false |
 | `photos` | `{ frequency: 'daily', categories: [10 built-in], favoritesOnly, favorites: [], hidden: [], pinned: null, motion: true }` |
 | `timer` | `{ work: 25, short: 5, long: 15, longEvery: 4, autoBreaks: true, chime: true, focusSound: 'none', focusSpotify: null }` |
@@ -342,7 +343,11 @@ Boot order in `start()` (`extension/js/app.js`): `completeRedirect` (Spotify, br
 | `gh.autoPlace` | `weather.js` | geolocated place (6 h) |
 | `gh.events` | `calendar.js` | cached events (10 min TTL) |
 
-`sessionStorage` `gh.spotifyVerifier` holds the PKCE verifier and state during the bridge-page redirect sign-in. `resetAll()` removes every `gh.*` key in localStorage (not sessionStorage, not IndexedDB).
+`sessionStorage` `gh.spotifyVerifier` holds the PKCE verifier and state during the bridge-page redirect sign-in. `resetAll()` removes every `gh.*` key in localStorage and clears the `chrome.storage.local` backup; the Settings Reset button also deletes the IndexedDB database.
+
+### `chrome.storage.local` backup (extension only)
+
+`write` in `extension/js/store.js` mirrors every store write (`gh.settings`, `gh.data`) to `chrome.storage.local` (needs the `storage` permission). `restoreFromBackup()` runs first in `start()`: if localStorage has no `gh.settings` but the backup does, it copies both keys back and the page reloads. Other `gh.*` keys (timer, caches, history, Spotify tokens) are not backed up.
 
 ### IndexedDB
 
@@ -368,6 +373,7 @@ Database `golden-hour`, store `photos` (keyPath `id`), records `{ id: 'mine-...'
 | `spotify-now` | `{ name, track, playing }` or null | `soundsui.js` `renderAll` | `bridge.js` (presence) |
 | `events` | calendar events array | `calendar.js` `refreshEvents` | `board.js`, `below.js` |
 | `calendar-sources` | sources (optional) | `calendar.js` `connectView`, `settings.js` (Calendar section add/remove) | `calendar.js` (`refreshEvents(true)`), `bridge.js` (`pushCalendars`) |
+| `local-import` | none | `settings.js` `importAll` | `bridge.js` (PUT `/api/state` with the imported data, or mark dirty if offline) |
 
 Client op types sent on `op` (all handled by `applyClientOp` in `bridge/server.mjs`):
 
@@ -392,6 +398,9 @@ All client logic is in `extension/js/bridge.js`.
 5. Server. `route` in `bridge/server.mjs` handles POST `/api/ops`: `applyClientOp(op)` for each op (accepts `op` or `ops`), then `commit()`: stamps `state.updatedAt`, writes `state.json`, broadcasts SSE `state` with `publicState()`.
 6. Client receives `state`: `onServerState(server)`. If `dirty` or `data.updatedAt > server.updatedAt`, it PUTs its whole `data` to `/api/state`; the server keeps the body only if `body.updatedAt > state.updatedAt` (and copies only tasks, goal, focusLog, focusSessions, widgets, notes), then returns its state, which the client applies with `replaceData`. Otherwise the client simply calls `replaceData(server)`.
 7. SSE `error`: close, status off, back to `probe()`.
+8. Backup import. `importAll` in `settings.js` stamps the imported data with `updatedAt: Date.now()` and emits `local-import`; `bridge.js` PUTs it to `/api/state` (so it wins as newest) and applies the reply, or sets `dirty` if offline.
+
+The bridge is off by default (`settings.bridge.enabled: false`); nothing is probed until it is turned on in Settings > Connections.
 
 `dirty` lives in memory only. After a reload, the `updatedAt` comparison is what pushes offline edits.
 
@@ -417,13 +426,13 @@ Agents trigger `command(cmd)` in `bridge/server.mjs`, which broadcasts SSE `comm
 
 ### Calendar through the bridge
 
-`refreshEvents` in `extension/js/calendar.js` first tries GET `/api/calendar/events?days=7` (`fromBridge`), then falls back to fetching each ICS directly (`direct`) with `parseICS`. The bridge fetches ICS with the same parser (`calendarEvents`, 5 min cache) so `get_calendar` works for agents.
+`refreshEvents` in `extension/js/calendar.js` first fetches each ICS directly (`direct`, with `parseICS`; the manifest allows Google, Outlook and iCloud hosts), then falls back to GET `/api/calendar/events?days=7` (`fromBridge`, only when the bridge is enabled). The bridge fetches ICS with the same parser (`calendarEvents`, 5 min cache) so `get_calendar` works for agents.
 
 ## 9. Bridge reference
 
 ### Startup and flags
 
-`node bridge/server.mjs` starts HTTP on `HOST:PORT`. `--tunnel` also spawns `cloudflared` and prints the public MCP and OpenAPI URLs (`startTunnel`). `--stdio` runs MCP over stdin/stdout (`startStdio`); if another bridge owns the port, stdio forwards each JSON-RPC line to `http://127.0.0.1:PORT/mcp` with the token. Env: `PORT` or `GOLDEN_HOUR_PORT` (7788), `GOLDEN_HOUR_HOST` (127.0.0.1; Docker uses 0.0.0.0), `GOLDEN_HOUR_HOME` (`~/.golden-hour`; Docker uses `/data`). `Dockerfile` at repo root builds the hosted bridge.
+`node bridge/server.mjs` starts HTTP on `HOST:PORT`. `--tunnel` also spawns `cloudflared` and prints the public MCP and OpenAPI URLs (`startTunnel`). `--stdio` runs MCP over stdin/stdout (`startStdio`); if another bridge owns the port, stdio forwards each JSON-RPC line to `http://127.0.0.1:PORT/mcp` with the token. Env: `PORT` or `GOLDEN_HOUR_PORT` (7788), `GOLDEN_HOUR_HOST` (127.0.0.1; Docker uses 0.0.0.0), `GOLDEN_HOUR_HOME` (`~/.golden-hour`; Docker uses `/data`), `TZ` (the bridge's "today" and cron time zone; the `Dockerfile` sets `TZ=UTC` with a comment to change it). `Dockerfile` at repo root builds the hosted bridge. `npm run bridge` is a shortcut for `node bridge/server.mjs`.
 
 ### Auth rules (`authorized`)
 
@@ -524,12 +533,12 @@ A 20 s `setInterval` at the bottom of `bridge/server.mjs`: `canvas.pruneExpired(
    - `clean` validates `place` (stack, center, tile, overlay), `kind` (text, list, stat, progress, chart, html), `accent`, html length (120,000), items (50), actions (4), chart type, dates; turns `ttlMinutes` into `expiresAt`; normalizes items and actions; sets `agent`.
    - Same `id` merges into the existing card. New cards get defaults `place: 'stack'`, `kind: 'text'`, `dismissible: true`, `priority: 'normal'`, plus `createdAt`/`updatedAt`. Max 40 cards.
 2. `commit()` writes and broadcasts SSE `state`; `bridge.js` calls `replaceData`, which emits `data`.
-3. `render` in `extension/js/cards.js` filters with `visible` (showAt, expiresAt, hidden agents, `allowHtml`) and routes by `place`: stack (`.card-stack`), tile (`.agent-tiles`), center (`.center-card` in `.below-wrap`), overlay (pill plus `.ac-sheet`). `keyed` reuses DOM when the card JSON is unchanged so HTML frames keep their state. Also re-renders every 30 s for time windows.
+3. `render` in `extension/js/cards.js` filters with `visible` (showAt, expiresAt, hidden agents, `allowHtml`) and routes by `place`: stack (`.card-stack`), tile (`.agent-tiles`), center (`.center-card`, the sibling after `.below-wrap`; hidden when empty, and it toggles `.has-center` on `.below-wrap`), overlay (pill plus `.ac-sheet`). `keyed` reuses DOM when the card JSON is unchanged so HTML frames keep their state. Also re-renders every 30 s for time windows.
 4. Kinds render in `content`: `md` for text (bold, italic, links, bullets), list with checks, stat, progress (`gh-bar`), `chartSvg` (bar or line, 3 series), `htmlFrame` for html.
 
 ### HTML cards and `card.html`
 
-- In the extension (`chrome-extension:`), the iframe loads `card.html`, which the manifest registers as a sandbox page with its own CSP (inline scripts, https scripts/styles/fetch allowed).
+- In the extension (`chrome-extension:`), the iframe loads `card.html`, which the manifest registers as a sandbox page with its own CSP: inline scripts only (`script-src 'self' 'unsafe-inline'`, no remote scripts, per the Web Store rule on remotely hosted code), styles inline or from https, fonts and images from https/data, `fetch` to https, no `frame-src`.
 - On the bridge page (`http://localhost:7788`), sandboxed frames cannot load local documents, so `cards.js` fetches `card.html` once and sets it as `srcdoc`.
 - The iframe has `sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"` (no same-origin), so it cannot read dashboard storage.
 - `kit.css` is fetched by `cards.js` and sent with each render, since the frame cannot fetch it.
@@ -553,20 +562,31 @@ postMessage protocol (frame code is inline in `extension/card.html`; parent hand
 
 ### Manifest (`extension/manifest.json`)
 
-- `chrome_url_overrides.newtab` = `index.html`. Background service worker `sw.js`. Sandbox page `card.html`. Extension pages CSP `script-src 'self'` (so no inline scripts in `index.html`).
+- Name "Golden Hour: Calm New Tab", version 1.0.0, `minimum_chrome_version` 116, icons 16/32/48/128 in `extension/icons/` (rendered by `tools/build_icons.swift`).
+- `chrome_url_overrides.newtab` = `index.html`. Background service worker `sw.js`. Sandbox page `card.html`. Extension pages CSP `script-src 'self'` (so no inline scripts in `index.html`). Sandbox CSP: see section 10.
+
+Required permissions:
 
 | Permission | Used by |
 | --- | --- |
 | `geolocation` | `locate` in `extension/js/weather.js` (`navigator.geolocation`) |
-| `declarativeNetRequest` | `extension/sw.js` dynamic block rules |
 | `alarms` | `extension/sw.js` unblock alarm at timer end |
-| `tabs` | `stashTabs` in `focus.js` (`chrome.tabs.getCurrent`, `query`, `remove`); `stashes` restore in `settings.js` (`chrome.tabs.create`) |
 | `notifications` | No `chrome.notifications` calls. `notify` in `focus.js` uses the web `Notification` API (shown only when the tab is hidden) |
 | `identity` | `extension/js/spotify.js` (`chrome.identity.getRedirectURL`, `launchWebAuthFlow`) |
-| `topSites` | `buildLaunchpad` in `below.js`; Top sites folder in `bookmarks.js` |
-| `bookmarks` | `extension/js/bookmarks.js` (`getTree`, `onChanged`, `onCreated`, `onRemoved`) |
+| `storage` | `chrome.storage.local` backup in `extension/js/store.js` |
 
-Host permissions: the bridge on localhost and 127.0.0.1:7788, Open-Meteo forecast and geocoding, `calendar.google.com`, `outlook.office365.com`, `outlook.live.com` (direct ICS fetch), Spotify API and accounts. Images (Wikimedia, Google favicons, Spotify covers) and Google Fonts load as normal page resources.
+Optional permissions, requested with `ensurePermission` (`extension/js/ui.js`, uses `chrome.permissions.contains` / `request`, must run in a click handler) when a feature is first turned on:
+
+| Permission | Requested by | Used by |
+| --- | --- | --- |
+| `bookmarks` | Settings toggle `linksOpts.bookmarksBar` (`NEEDS` in `settings.js`) | `extension/js/bookmarks.js` (`getTree`, `onChanged`, `onCreated`, `onRemoved`) |
+| `topSites` | Settings toggles `below.launchpad`, `linksOpts.topSitesFolder` | `buildLaunchpad` in `below.js`; Top sites folder in `bookmarks.js` |
+| `tabs` | Stash button (`stashTabs` in `focus.js`) | `chrome.tabs.getCurrent`, `query`, `remove`. Restore in `settings.js` uses `chrome.tabs.create`, which needs no permission |
+| `declarativeNetRequest` | Settings toggle `focusMode.blockSites`, focus-mode Block button | `extension/sw.js` dynamic block rules |
+
+Code that uses these checks for the API object (`chrome.topSites`, `chrome.bookmarks`) and falls back quietly when the permission is missing.
+
+Host permissions: the bridge on localhost and 127.0.0.1:7788, Open-Meteo forecast and geocoding, `calendar.google.com`, `outlook.office365.com`, `outlook.live.com`, `*.icloud.com` (direct ICS fetch), Spotify API and accounts. Images (Wikimedia, Google favicons, Spotify covers) and Google Fonts load as normal page resources. Permission justifications for the store are in `store/LISTING.md`; `PRIVACY.md` is the privacy policy.
 
 ### Service worker (`extension/sw.js`)
 
@@ -576,30 +596,63 @@ Messages from `block` in `focus.js`:
 - `{ type: 'unblock' }`: clears the alarm and the rules.
 - `chrome.alarms.onAlarm` `unblock` clears the rules.
 
-`block(true)` is sent on `start` in the focus phase; `block(false)` on `exit` and on switching to a break. Nothing is sent unless `focusMode.blockSites` is on and the page runs as the extension.
+`block(true)` is sent on `start` in the focus phase; `block(false)` on `exit` and on switching to a break. Nothing is sent unless `focusMode.blockSites` is on (which requires the optional `declarativeNetRequest` grant) and the page runs as the extension.
 
 ### Running outside the extension
 
-On the bridge page there is no `chrome.*`: bookmarks bar is skipped, Launchpad falls back to Links, stash and blocker show a toast, Spotify uses a full-page redirect to `http://127.0.0.1:7788/spotify` (`login`, `completeRedirect`), HTML cards use `srcdoc`.
+On the bridge page there is no `chrome.*`: no storage backup, bookmarks bar is skipped, Launchpad falls back to Links, stash and blocker show a toast, `ensurePermission` returns true, Spotify uses a full-page redirect to `http://127.0.0.1:7788/spotify` (`login`, `completeRedirect`), HTML cards use `srcdoc`.
 
 ## 12. Recipe: add a new widget or feature
 
 1. **Decide where state lives.** User preference: add a key to `DEFAULT_SETTINGS` in `extension/js/store.js` and change it with `saveSettings`. Something agents should read or write: add a key to `DEFAULT_DATA` and change it only through `mutate(fn, op)`.
-2. **Create the module.** `extension/js/<name>.js` with an `init<Name>(container)` that builds DOM with `h` and `iconEl` from `extension/js/ui.js`. Popovers: a `.pop` element inside an `.anchor` wrapper, opened with `setOpen`, closed with `dismissible(pop, close, [button])`. Copy `extension/js/notes.js` as the template.
+2. **Create the module.** `extension/js/<name>.js` with an `init<Name>(container)` that builds DOM with `h` and `iconEl` from `extension/js/ui.js`. Popovers: a `.pop` element inside an `.anchor` wrapper, opened with `toggleOpen` from the button, closed with `dismissible(pop, close, [button])` registered once. Copy `extension/js/notes.js` as the template.
 3. **Place it.** Pass the region from `start()` in `extension/js/app.js` (`topLeft`, `topRight`, `#dock`, `#bottom-left`) and call your init before `applyVisibility()`. Respect the boot order notes in section 5. Add styles in `extension/css/app.css` near similar widgets.
 4. **Visibility toggle.** Put `data-widget="<key>"` on the wrapper, add `<key>: true` to `settings.show`, and add `toggle('show.<key>', 'Label')` to the General section in `SECTIONS` in `extension/js/settings.js`. If it should vanish in focus mode or downtime, add selectors to the `body.focus-mode` and `body.downtime` rules in `app.css` (and a `focusExtras` toggle if users should choose).
 5. **Settings section (optional).** Add an entry to `SECTIONS` and `NAV` in `settings.js`, built from `card`, `toggle`, `select`, `seg`, `number`, `text`.
 6. **React to changes.** `on('data', render)` for synced data, `on('settings', render)` for preferences. Emit a new bus event only if other modules need it, and add it to section 7.
 7. **Sync (if in `data`).** Pick op names like `<thing>.add`, `<thing>.update`. Handle them in `applyClientOp` in `bridge/server.mjs`, add the key to the initial `state` object, to `publicState()`, and to the `PUT /api/state` merge if offline edits should survive.
-8. **Agent control (optional).** Add a tool to `TOOLS` (name, description, `inputSchema`, `annotations`) and a `case` in `callTool` that changes `state` then calls `commit()`. For on-screen actions with no stored state, send `command({ type: '<thing>.do', ... })` and add the `case` to `runCommand` in `extension/js/bridge.js`. Add REST routes in `route` only if non-MCP clients need a specific shape (`POST /api/tools/<name>` already covers every tool), and update `openapi()` if Custom GPTs should see it.
+8. **Agent control (optional).** Add a tool to `TOOLS` (name, description, `inputSchema`, `annotations`) and a `case` in `callTool` that changes `state` then calls `commit()`. For on-screen actions with no stored state, send `command({ type: '<thing>.do', ... })` and add the `case` to `runCommand` in `extension/js/bridge.js`. Add REST routes in `route` only if non-MCP clients need a specific shape (`POST /api/tools/<name>` already covers every tool), and update `openapi()` (including the `/api/commands` enum) if Custom GPTs should see it.
 9. **Shortcut (optional).** Add the key to `shortcuts` in `app.js` (or the module's own keydown listener, skipping inputs and modifiers) and to `HOTKEYS` in `settings.js`.
-10. **Chrome APIs.** Add any new permission or host to `extension/manifest.json` and guard calls with `typeof chrome !== 'undefined' && chrome.runtime?.id` so the bridge page still works.
-11. **Docs.** Update `README.md` (screen table, shortcuts, tool list, project layout), `bridge/AGENT_GUIDE.md` (tool table, formats) if agents use it, `CONNECTING.md` if the connection surface changes, and this file.
+10. **Chrome APIs.** Prefer `optional_permissions` in `extension/manifest.json`. Request with `ensurePermission(name)` from a click, or add the setting path to `NEEDS` in `settings.js` if a toggle turns it on. Guard calls with `typeof chrome !== 'undefined' && chrome.runtime?.id` (or check the API object) so the bridge page still works. Add the justification to `store/LISTING.md` and update `PRIVACY.md` if new data leaves the device.
+11. **Tests.** Add a unit test in `tests/unit/` for bridge or parser logic, and a UI step in `tests/ui/ui.tests.js` that clicks the new control. Add a fixture to `tests/ui/stubs.js` if it calls a new external API.
+12. **Docs.** Update `README.md` (screen table, shortcuts, tool list, project layout), `bridge/AGENT_GUIDE.md` (tool table, formats) if agents use it, `CONNECTING.md` if the connection surface changes, and this file.
 
-## Recently changed
+## Testing and release
 
-These files changed while this map was being written (2026-11-29). The map reflects the newer versions.
+No dependencies to install. Needs Node 18+ and Google Chrome. Scripts in `package.json`:
 
-- `extension/js/store.js`: `DEFAULT_SETTINGS.bridge.enabled` is now `false`, so a fresh install does not probe the bridge until you enable it. `README.md` and `CONNECTING.md` still read as if it connects by default.
-- `extension/js/background.js`: `show` now counts load failures (`failures`). It tries up to 3 other photos, then on the 4th failure removes `body.loading` and shows one "Photos are unavailable" toast instead of looping. `photo` is emitted only after a successful load.
-- `extension/js/focus.js`: the timer `tick` in `initFocus` now uses plain `setTimeout(tick, 250)` instead of `requestAnimationFrame`, so sessions complete on time in background tabs.
+| Command | What it runs |
+| --- | --- |
+| `npm test` | Unit tests, then the UI suite |
+| `npm run test:unit` | `node --test 'tests/unit/*.test.mjs'` |
+| `npm run test:ui` | `node tests/ui/run.mjs` |
+| `npm run bridge` | `node bridge/server.mjs` |
+| `npm run package` | `node scripts/package.mjs` |
+
+Unit tests (`node:test`):
+
+- `tests/unit/canvas.test.mjs`: cron parsing and next run, card create/update/validate/remove, TTL pruning, events (actions, checks, `removeOnAction`, delivered once per agent), schedules.
+- `tests/unit/ics.test.mjs`: time zones, weekly recurrence with EXDATE and moved instances, all-day, duration, cancelled, folded lines, escapes, meeting links, monthly rules with COUNT.
+- `tests/unit/bridge.test.mjs`: spawns `bridge/server.mjs` on a random port with a temp `GOLDEN_HOUR_HOME`; covers health, guide, tool list, tasks and goal over `/api/tools`, cards and client events, schedules, MCP initialize/list/call/resources, and security (foreign origins, proxied requests, path traversal).
+
+UI suite (`tests/ui/`):
+
+- `serve.mjs` serves the repo on 127.0.0.1 and, for `/extension/index.html?test`, injects `stubs.js` before the app. Run it alone (`node tests/ui/serve.mjs`, port 7793 by default) and open the printed URL to watch the tests.
+- `stubs.js` fakes Open-Meteo forecast and geocoding responses, geolocation and `Notification` (denied), and records uncaught errors in `window.__ghErrors` so the suite fails on them.
+- `runner.html` loads `TESTS` from `ui.tests.js`, which clicks and keys through every control: onboarding, clock menu, greeting, goal, below-center switcher, Links, Tasks and the Today board, focus mode, Sounds, Notes, widgets, Focus Stats, weather, calendar, photo controls and peek, quotes, every settings section, shortcuts, agent cards and Balance.
+- `run.mjs` launches headless Chrome (`CHROME` env var overrides the path) with `--dump-dom`, reads base64 results from the page, prints pass/fail and exits 1 on any failure.
+
+Release:
+
+1. `npm run package` checks that every manifest icon exists and the description is 132 characters or less, runs `npm test` (skip with `--skip-tests`), then zips `extension/` to `dist/golden-hour-<version>.zip`.
+2. `store/LISTING.md` has the Web Store copy and permission justifications. Store images live in `store/` (`promo-440x280.png`, `screenshot-1-main.png` to `screenshot-5-settings.png`).
+3. `node tools/screenshots.mjs` rebuilds the 1280x800 screenshots with headless Chrome via `tools/screenshots/shot.html` and the test server. `tools/build_icons.swift` renders the icons and promo tile (macOS, `swiftc`). `tools/build_photos.py` rebuilds `extension/js/photos.js`.
+4. Host `PRIVACY.md` at a public URL for the listing.
+
+## Known issues
+
+- **Hosted bridge time zone.** The bridge uses its own clock and time zone for "today" (`today()` in `bridge/server.mjs`, used by `setGoal`, `goalDone`, `summary`) and for cron (`nextCron` in `bridge/canvas.mjs`). If the bridge's zone differs from the browser's, an agent-set goal can carry a date the dashboard does not treat as today, and cron fires at the wrong local hour. Mitigation: set `TZ` (the `Dockerfile` defaults to `TZ=UTC`).
+- **Clock skew.** Sync is "newest `updatedAt` wins" (`onServerState` in `bridge.js`, `PUT /api/state` in `server.mjs`), comparing the browser's clock with the bridge's. With a hosted bridge and a skewed clock, a dashboard can keep pushing its whole copy, or have its offline edits rejected.
+- **Offline push is wholesale.** `PUT /api/state` replaces tasks, goal, focus logs, widgets and notes with the client copy when it is newer, so agent changes made while the dashboard was offline are dropped. Cards and schedules are not part of the push.
+- **Bookmarks listeners.** `initBookmarks` attaches `chrome.bookmarks` change listeners only if the permission was already granted at page load, so after first enabling the bar, edits to bookmarks show up only after a reload.
+- **HTML cards differ by host.** In the extension the sandbox CSP blocks remote scripts; on the bridge page the `srcdoc` frame is not under that CSP, so a card that loads a CDN script works there but not in the extension. `bridge/AGENT_GUIDE.md` tells agents to inline scripts.

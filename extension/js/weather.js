@@ -100,7 +100,7 @@ async function load(force) {
   try {
     render(await fetchWeather(force));
   } catch {
-    root.replaceChildren(h('button', { class: 'tile', title: 'Set a location in Settings', onclick: () => toggleOpen(pop) }, iconEl('cloud'), 'Weather'), pop);
+    root.replaceChildren(h('button', { class: 'tile', title: 'Choose a location', onclick: () => toggleOpen(pop) }, iconEl('cloud'), 'Weather'), pop);
     pop.replaceChildren(h('div', { class: 'wx-place' }, 'Where are you?'), h('p', { class: 'muted' }, 'Allow location, or type a city.'), placeSearch());
   }
 }

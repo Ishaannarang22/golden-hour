@@ -86,7 +86,7 @@ function form(kind) {
     metrics: [['label', 'Name (e.g. MRR)'], ['value', 'Value'], ['unit', 'Unit (optional)']],
   }[kind];
   const inputs = f.map(([k, ph, type = 'text']) => h('input', { class: 'field', placeholder: ph, type, 'data-k': k }));
-  return h('form', {
+  const formEl = h('form', {
     class: 'stack',
     onsubmit: (e) => {
       e.preventDefault();
@@ -98,6 +98,8 @@ function form(kind) {
       setOpen(addPop, false);
     },
   }, ...inputs, h('button', { class: 'btn primary', type: 'submit' }, 'Add'));
+  setTimeout(() => inputs[0].focus(), 50);
+  return formEl;
 }
 
 function chooser() {

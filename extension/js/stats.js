@@ -63,11 +63,8 @@ function render() {
 
 export function initStats(statEl) {
   pop = h('div', { class: 'pop stats-pop', hidden: true });
-  statEl.classList.add('anchor');
-  statEl.style.cursor = 'pointer';
-  statEl.append(pop);
-  statEl.addEventListener('click', (e) => {
-    if (pop.contains(e.target)) return;
+  statEl.after(pop);
+  statEl.addEventListener('click', () => {
     if (pop.hidden) render();
     toggleOpen(pop);
   });

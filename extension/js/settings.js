@@ -1,5 +1,5 @@
 // Settings panel: left navigation, cards of toggles and fields. Everything is customizable here.
-import { settings, saveSettings, data, replaceData, resetAll, emit, mutate } from './store.js';
+import { settings, saveSettings, data, replaceData, resetAll, emit, mutate, bridgeConfig } from './store.js';
 import { SCENES } from './sounds.js';
 import { h, iconEl, setOpen, toast, toggleOpen, ensurePermission } from './ui.js';
 import { allPhotos, photoHistory, showPhoto } from './background.js';
@@ -34,14 +34,15 @@ function set(path, value) {
 const NEEDS = { 'linksOpts.bookmarksBar': 'bookmarks', 'linksOpts.topSitesFolder': 'topSites', 'below.launchpad': 'topSites', 'focusMode.blockSites': 'declarativeNetRequest' };
 
 function toggle(path, title, desc) {
-  const input = h('input', { type: 'checkbox', class: 'switch' });
-  input.checked = !!get(path);
+  const input = h('input', { type: 'checkbox', class: 'switch', 'aria-label': title });
+  input.checked = path === 'bridge.enabled' ? bridgeConfig().enabled : !!get(path);
   input.addEventListener('change', async () => {
     if (input.checked && NEEDS[path] && !(await ensurePermission(NEEDS[path]))) {
       input.checked = false;
       toast('Chrome permission is needed for that.');
       return;
     }
+    if (path === 'bridge.enabled') settings.bridge.optedOut = !input.checked;
     set(path, input.checked);
   });
   return h('label', { class: 'row' }, h('div', {}, h('div', { class: 'row-title' }, title), desc && h('div', { class: 'row-desc' }, desc)), input);
