@@ -1,7 +1,7 @@
 // Settings panel: left navigation, cards of toggles and fields. Everything is customizable here.
 import { settings, saveSettings, data, replaceData, resetAll, emit, mutate } from './store.js';
 import { SCENES } from './sounds.js';
-import { h, iconEl, setOpen, toast, toggleOpen } from './ui.js';
+import { h, iconEl, setOpen, toast, toggleOpen, ensurePermission } from './ui.js';
 import { allPhotos, photoHistory, showPhoto } from './background.js';
 import { addUserPhotos, removeUserPhoto, userPhotos } from './userphotos.js';
 import { quoteHistory } from './quote.js';
@@ -30,10 +30,20 @@ function set(path, value) {
   saveSettings();
 }
 
+// Features that need an optional Chrome permission, asked for the first time they're switched on.
+const NEEDS = { 'linksOpts.bookmarksBar': 'bookmarks', 'linksOpts.topSitesFolder': 'topSites', 'below.launchpad': 'topSites', 'focusMode.blockSites': 'declarativeNetRequest' };
+
 function toggle(path, title, desc) {
   const input = h('input', { type: 'checkbox', class: 'switch' });
   input.checked = !!get(path);
-  input.addEventListener('change', () => set(path, input.checked));
+  input.addEventListener('change', async () => {
+    if (input.checked && NEEDS[path] && !(await ensurePermission(NEEDS[path]))) {
+      input.checked = false;
+      toast('Chrome permission is needed for that.');
+      return;
+    }
+    set(path, input.checked);
+  });
   return h('label', { class: 'row' }, h('div', {}, h('div', { class: 'row-title' }, title), desc && h('div', { class: 'row-desc' }, desc)), input);
 }
 function select(path, title, options, desc) {
@@ -87,7 +97,8 @@ const SECTIONS = {
       toggle('clock24', '24-hour clock'), toggle('showSeconds', 'Show seconds'), toggle('showAmPm', 'Show AM/PM')),
     card('Below the center',
       seg('below.mode', 'Show', [['goal', 'Your #1 goal'], ['search', 'Search & Links'], ['events', 'Next events']]),
-      toggle('below.launchpad', 'Launchpad', 'Your top sites under the clock')),
+      toggle('below.launchpad', 'Launchpad', 'A row of sites under the clock'),
+      seg('below.launchpadSource', 'Launchpad shows', [['top', 'Most visited'], ['links', 'My links']])),
     card('Search',
       select('search.engine', 'Search engine', [['google', 'Google'], ['duckduckgo', 'DuckDuckGo'], ['bing', 'Bing'], ['chatgpt', 'ChatGPT']])),
   ],
@@ -258,7 +269,7 @@ const SECTIONS = {
     card('Backup',
       h('div', { class: 'row' }, h('div', { class: 'row-title' }, 'Export settings and tasks'), h('button', { class: 'btn', onclick: exportAll }, 'Export')),
       h('label', { class: 'row' }, h('div', { class: 'row-title' }, 'Import from a backup'), h('input', { type: 'file', accept: 'application/json', class: 'file', onchange: importAll })),
-      h('div', { class: 'row' }, h('div', { class: 'row-title' }, 'Reset everything'), h('button', { class: 'btn danger', onclick: () => { if (confirm('Reset all settings and tasks on this browser?')) { resetAll(); location.reload(); } } }, 'Reset'))),
+      h('div', { class: 'row' }, h('div', {}, h('div', { class: 'row-title' }, 'Reset this browser'), h('div', { class: 'row-desc' }, 'Clears settings, tasks and your uploaded photos here. A connected bridge keeps its own copy.')), h('button', { class: 'btn danger', onclick: () => { if (confirm('Reset all settings, tasks and uploaded photos on this browser?')) { resetAll(); indexedDB.deleteDatabase('golden-hour'); setTimeout(() => location.reload(), 150); } } }, 'Reset'))),
   ],
 };
 
@@ -430,7 +441,7 @@ async function importAll(e) {
   try {
     const json = JSON.parse(await e.target.files[0].text());
     if (json.settings) saveSettings(json.settings);
-    if (json.data) replaceData(json.data);
+    if (json.data) { replaceData({ ...json.data, updatedAt: Date.now() }); emit('local-import'); }
     toast('Backup imported');
     render();
   } catch {

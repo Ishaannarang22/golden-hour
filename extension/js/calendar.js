@@ -34,7 +34,7 @@ export async function refreshEvents(force = false) {
     events = cached.events;
   } else if (settings.calendar.sources.length) {
     try {
-      events = await fromBridge().catch(direct);
+      events = await direct().catch(fromBridge);
       localStorage.setItem(CACHE, JSON.stringify({ at: Date.now(), events }));
     } catch {
       toast('Could not load your calendar. Check the iCal link in Settings > Calendar.');
@@ -87,7 +87,6 @@ function connectView() {
         settings.calendar.sources.push({ name: name.value.trim() || 'Calendar', url: url.value.trim() });
         saveSettings();
         emit('calendar-sources', settings.calendar.sources);
-        refreshEvents(true);
       },
     }, name, url, h('button', { class: 'btn primary', type: 'submit' }, 'Connect')),
   );

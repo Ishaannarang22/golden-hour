@@ -139,7 +139,7 @@ export function initTasks(dock, { onExpand } = {}) {
     h('div', { class: 'tasks-head' },
       h('div', { class: 'title' }, iconEl('sun'), 'Tasks'),
       h('button', {
-        class: 'icon-btn', title: 'Keep open',
+        class: `icon-btn ${pinnedOpen ? 'pinned' : ''}`, title: 'Keep open',
         onclick: (e) => { pinnedOpen = !pinnedOpen; localStorage.setItem('gh.tasksOpen', pinnedOpen ? '1' : '0'); e.currentTarget.classList.toggle('pinned', pinnedOpen); },
       }, iconEl('pin')),
       h('button', { class: 'icon-btn', title: 'Full screen board (T)', onclick: () => onExpand?.() }, iconEl('expand')),

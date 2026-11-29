@@ -490,7 +490,7 @@ function openapi(base) {
       },
       '/api/goal': { put: { operationId: 'setMainGoal', summary: "Set or complete today's main goal", requestBody: json({ type: 'object', properties: { text: { type: 'string' }, done: { type: 'boolean' } } }), responses: { 200: { description: 'OK' } } } },
       '/api/calendar/events': { get: { operationId: 'getCalendar', summary: 'Upcoming events', parameters: [{ name: 'days', in: 'query', schema: { type: 'integer' } }], responses: { 200: { description: 'OK' } } } },
-      '/api/commands': { post: { operationId: 'sendCommand', summary: 'Control the open dashboard', requestBody: json({ type: 'object', required: ['type'], properties: { type: { type: 'string', enum: ['focus.start', 'focus.stop', 'sound.play', 'sound.stop', 'photo.next', 'notify', 'board'] }, minutes: { type: 'number' }, intent: { type: 'string' }, scene: { type: 'string' }, text: { type: 'string' }, open: { type: 'boolean' } } }), responses: { 200: { description: 'OK' } } } },
+      '/api/commands': { post: { operationId: 'sendCommand', summary: 'Control the open dashboard', requestBody: json({ type: 'object', required: ['type'], properties: { type: { type: 'string', enum: ['focus.start', 'focus.stop', 'sound.play', 'sound.stop', 'spotify.play', 'spotify.stop', 'photo.next', 'notify', 'board'] }, minutes: { type: 'number' }, intent: { type: 'string' }, scene: { type: 'string' }, query: { type: 'string' }, text: { type: 'string' }, open: { type: 'boolean' } } }), responses: { 200: { description: 'OK' } } } },
     },
   };
 }

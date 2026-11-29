@@ -9,7 +9,7 @@ export const DEFAULT_SETTINGS = {
   showAmPm: false,
   clockStyle: 'digital',         // 'digital' | 'percent' | 'analog'
   focusGoal: 60,                 // daily focus goal in minutes
-  below: { mode: 'goal', launchpad: false },
+  below: { mode: 'goal', launchpad: false, launchpadSource: 'top' },
   show: {
     links: true, focusButton: true, search: false, weather: true, focusStat: true,
     greeting: true, goal: true, quote: true, todo: true, calendar: true, sounds: true, notes: true, widgets: true,
@@ -82,8 +82,20 @@ function read(key, fallback) {
     return fallback;
   }
 }
+const backup = typeof chrome !== 'undefined' && chrome.storage?.local;
 function write(key, value) {
   localStorage.setItem(PREFIX + key, JSON.stringify(value));
+  backup?.set({ [PREFIX + key]: value }).catch(() => {});
+}
+
+// If this browser's page storage was cleared but the extension's backup survived, bring it back.
+// Returns true when data was restored (the caller reloads).
+export async function restoreFromBackup() {
+  if (!backup || localStorage.getItem(`${PREFIX}settings`)) return false;
+  const saved = await backup.get([`${PREFIX}settings`, `${PREFIX}data`]).catch(() => ({}));
+  if (!saved[`${PREFIX}settings`]) return false;
+  for (const [k, v] of Object.entries(saved)) localStorage.setItem(k, JSON.stringify(v));
+  return true;
 }
 
 function merge(base, extra) {
@@ -129,4 +141,5 @@ export const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().to
 
 export function resetAll() {
   Object.keys(localStorage).filter((k) => k.startsWith(PREFIX)).forEach((k) => localStorage.removeItem(k));
+  backup?.clear().catch(() => {});
 }

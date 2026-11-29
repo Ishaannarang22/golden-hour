@@ -714,7 +714,9 @@ body.focus-mode [data-widget='notes'] { opacity: 0; pointer-events: none; }
 .ac-link .ico { width: 13px; height: 13px; }
 .ac-more { align-self: flex-end; }
 .agent-tiles { display: flex; gap: 22px; }
-.below-wrap.has-center > :not(.center-card):not(.below-switch) { display: none; }
+.below-wrap.has-center { display: none; }
+.center-card { margin-top: clamp(28px, 6vh, 64px); }
+body.focus-mode .below-wrap, body.focus-mode .center-card { display: none; }
 .center-card .acard { width: min(560px, 86vw); text-align: left; text-shadow: none; }
 .ac-pills { position: fixed; left: 50%; bottom: 64px; transform: translateX(-50%); display: flex; gap: 8px; z-index: 3; text-shadow: none; }
 .ac-pill { font-size: 13.5px; padding: 7px 14px; }

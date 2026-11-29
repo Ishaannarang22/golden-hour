@@ -173,7 +173,8 @@ function render() {
 
   const center = by('center').sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt))[0];
   centerEl.replaceChildren(center ? keyed(center, (c) => cardEl(c)) : '');
-  centerEl.closest('.below-wrap')?.classList.toggle('has-center', !!center);
+  document.querySelector('.below-wrap')?.classList.toggle('has-center', !!center);
+  centerEl.hidden = !center;
 
   const overlays = by('overlay');
   pillsEl.replaceChildren(...overlays.map((c) => h('button', { class: 'pill-btn ac-pill', onclick: () => openSheet(c) }, iconEl(c.icon || 'board'), `${c.agent}: ${c.title || 'Open'}`)));
@@ -202,7 +203,7 @@ export function initCards() {
   document.getElementById('app').append(stackEl, pillsEl);
   document.body.append(sheetEl);
   document.querySelector('.top-right').prepend(tilesEl);
-  document.querySelector('.below-wrap')?.append(centerEl);
+  document.querySelector('.below-wrap')?.after(centerEl);
   sheetEl.addEventListener('click', (e) => { if (e.target === sheetEl) setOpen(sheetEl, false); });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !sheetEl.hidden) setOpen(sheetEl, false); });
 

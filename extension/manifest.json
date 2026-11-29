@@ -8,13 +8,10 @@
   },
   "permissions": [
     "geolocation",
-    "declarativeNetRequest",
     "alarms",
-    "tabs",
     "notifications",
     "identity",
-    "topSites",
-    "bookmarks"
+    "storage"
   ],
   "host_permissions": [
     "http://localhost:7788/*",
@@ -25,7 +22,8 @@
     "https://outlook.office365.com/*",
     "https://outlook.live.com/*",
     "https://api.spotify.com/*",
-    "https://accounts.spotify.com/*"
+    "https://accounts.spotify.com/*",
+    "https://*.icloud.com/*"
   ],
   "background": {
     "service_worker": "sw.js"
@@ -38,5 +36,11 @@
   "content_security_policy": {
     "extension_pages": "script-src 'self'; object-src 'self'",
     "sandbox": "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox; default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https:; style-src 'self' 'unsafe-inline' https:; font-src https: data:; img-src https: data: blob:; connect-src https:; frame-src https:"
-  }
+  },
+  "optional_permissions": [
+    "bookmarks",
+    "topSites",
+    "tabs",
+    "declarativeNetRequest"
+  ]
 }

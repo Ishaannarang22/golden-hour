@@ -1,5 +1,5 @@
 // Entry point: wires every widget together.
-import { settings, on } from './store.js';
+import { settings, saveSettings, on, restoreFromBackup } from './store.js';
 import { initBackground, mountPhotoInfo, next as nextPhoto } from './background.js';
 import { initClock, askName } from './clock.js';
 import { initGoal } from './goal.js';
@@ -38,11 +38,16 @@ function shortcuts() {
     if (k === 'n') nextPhoto();
     if (k === 'k') openTasks();
     if (k === ',') openSettings();
-    if (k === '/') { e.preventDefault(); document.querySelector('#search input')?.focus(); }
+    if (k === '/') {
+      e.preventDefault();
+      if (settings.show.search) document.querySelector('#search input')?.focus();
+      else { saveSettings({ below: { ...settings.below, mode: 'search' } }); setTimeout(() => document.querySelector('.big-search')?.focus(), 50); }
+    }
   });
 }
 
 async function start() {
+  if (await restoreFromBackup()) { location.reload(); return; }
   // Returning from Spotify sign-in on the bridge page.
   completeRedirect().then((ok) => ok && toast('Spotify connected')).catch((e) => toast(e.message));
   await initBackground();

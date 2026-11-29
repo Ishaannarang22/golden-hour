@@ -81,7 +81,6 @@ function render(w) {
       placeSearch()),
   );
   root.replaceChildren(btn, pop);
-  dismissible(pop, () => setOpen(pop, false), [btn]);
 }
 
 function placeSearch() {
@@ -110,6 +109,7 @@ export function initWeather() {
   root = document.getElementById('weather');
   root.classList.add('anchor');
   pop = h('div', { class: 'pop weather-pop', hidden: true });
+  dismissible(pop, () => setOpen(pop, false), [root]);
   load(false);
   setInterval(() => load(false), TTL);
 }

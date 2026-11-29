@@ -20,7 +20,7 @@ function buildSearch() {
     if (e.key === 'Enter' && input.value.trim()) location.href = (ENGINE[settings.search.engine] || ENGINE.google) + encodeURIComponent(input.value.trim());
   });
   const links = h('div', { class: 'quick-links' }, ...settings.links.slice(0, 8).map((l) =>
-    h('a', { href: l.url, title: l.title, class: 'ql' }, h('img', { src: favicon(l.url), alt: '' }), h('span', {}, l.title))));
+    h('a', { href: l.url, title: l.title, class: 'ql', target: settings.linksOpts.newTab ? '_blank' : '_self' }, h('img', { src: favicon(l.url), alt: '' }), h('span', {}, l.title))));
   searchEl.replaceChildren(input, links);
 }
 
@@ -57,7 +57,7 @@ async function buildLaunchpad() {
   launchpad.hidden = !settings.below.launchpad;
   if (launchpad.hidden) return;
   let sites = settings.links;
-  if (typeof chrome !== 'undefined' && chrome.topSites) {
+  if (settings.below.launchpadSource !== 'links' && typeof chrome !== 'undefined' && chrome.topSites) {
     try { sites = (await chrome.topSites.get()).slice(0, 8); } catch { /* fall back to Links */ }
   }
   launchpad.replaceChildren(...sites.slice(0, 8).map((s) =>

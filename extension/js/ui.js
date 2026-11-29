@@ -105,6 +105,14 @@ export function setOpen(el, open) {
 export const isPanelOpen = (el) => el.classList.contains('open');
 export function toggleOpen(el) { setOpen(el, !isPanelOpen(el)); }
 
+// Ask for an optional extension permission when a feature is turned on (must run in a click handler).
+// Outside the extension there is nothing to ask for.
+export async function ensurePermission(permission) {
+  if (typeof chrome === 'undefined' || !chrome.permissions) return true;
+  if (await chrome.permissions.contains({ permissions: [permission] })) return true;
+  return chrome.permissions.request({ permissions: [permission] }).catch(() => false);
+}
+
 export function escapeHtml(s) {
   return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }

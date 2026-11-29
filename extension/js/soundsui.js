@@ -10,6 +10,7 @@ let spotifyNow = null;          // { mode: 'remote' | 'embed', item, track, isPl
 let pollTimer;
 let embedFrame;
 let renderAll = () => {};
+let lastNow = 'null';
 let searchResults = [];
 let lastQuery = '';
 
@@ -220,7 +221,8 @@ export function initSoundsUI(container) {
     spotifyBox.hidden = tab !== 'spotify';
     renderGrid();
     if (tab === 'spotify' && (full || !spotifyBox.childElementCount)) spotifyView(spotifyBox);
-    emit('spotify-now', spotifyNow && { name: spotifyNow.item.name, track: spotifyNow.track, playing: spotifyNow.isPlaying });
+    const now = spotifyNow && { name: spotifyNow.item.name, track: spotifyNow.track, playing: spotifyNow.isPlaying };
+    if (JSON.stringify(now) !== lastNow) { lastNow = JSON.stringify(now); emit('spotify-now', now); }
   };
 
   const wrap = h('div', { class: 'anchor', 'data-widget': 'sounds' }, opener, pill, panel);

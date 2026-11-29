@@ -78,9 +78,10 @@ async function show(photo, { remember = true } = {}) {
     if (current !== photo) return;
     target.style.backgroundImage = `url("${photo.preview}")`;
     swap(target);
-    await load(photo.src);
+    const full = sized(photo);
+    await load(full);
     if (current !== photo) return;
-    target.style.backgroundImage = `url("${photo.src}")`;
+    target.style.backgroundImage = `url("${full}")`;
   } catch {
     // Try a few other photos, then stop quietly (for example when offline) instead of looping.
     failures += 1;
@@ -90,6 +91,12 @@ async function show(photo, { remember = true } = {}) {
   }
   failures = 0;
   emit('photo', photo);
+}
+
+// 1920px is plenty for most screens; 3840px only for large or high-density displays.
+function sized(photo) {
+  const need = Math.max(screen.width, screen.height) * (devicePixelRatio || 1);
+  return need <= 2200 && photo.src.includes('/3840px-') ? photo.src.replace('/3840px-', '/1920px-') : photo.src;
 }
 
 function swap(target) {

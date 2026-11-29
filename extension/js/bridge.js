@@ -106,6 +106,8 @@ export function initBridge() {
     api('POST', '/api/ops', { op }).catch(() => { dirty = true; });
   });
   on('calendar-sources', pushCalendars);
+  // An imported backup should win on the bridge too.
+  on('local-import', () => { if (connected) api('PUT', '/api/state', data).then((s) => s && replaceData(s)).catch(() => { dirty = true; }); else dirty = true; });
   on('timer', presence);
   on('sound', presence);
   on('photo', presence);
