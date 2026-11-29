@@ -40,7 +40,7 @@ export function initLinks() {
     }, title, url, h('button', { class: 'icon-btn', title: 'Add link', type: 'submit' }, iconEl('plus'))),
   );
   const render = () => list.replaceChildren(...settings.links.map((l, i) =>
-    h('a', { class: 'link-row', href: l.url },
+    h('a', { class: 'link-row', href: l.url, target: settings.linksOpts.newTab ? '_blank' : '_self' },
       h('img', { src: favicon(l.url), alt: '' }), l.title,
       h('button', {
         class: 'icon-btn x', title: 'Remove',
@@ -50,7 +50,8 @@ export function initLinks() {
   const btn = h('button', { class: 'tile', onclick: () => setOpen(pop, pop.hidden) }, iconEl('links'), 'Links');
   root.classList.add('anchor');
   root.append(btn, pop);
-  dismissible(pop, () => setOpen(pop, false), [btn]);
+  dismissible(pop, () => { if (!settings.linksOpts.stayOpen) setOpen(pop, false); }, [btn]);
+  if (settings.linksOpts.stayOpen) setOpen(pop, true);
 }
 
 export function initSearch() {

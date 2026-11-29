@@ -24,7 +24,7 @@ const readState = () => JSON.parse(localStorage.getItem(KEY) || 'null') || {
 let state = readState();
 
 function minutes(phase) {
-  if (phase === 'focus') return settings.timer.work;
+  if (phase === 'focus') return settings.focusExtras.countUp ? 24 * 60 : settings.timer.work;
   if (phase === 'long') return settings.timer.long;
   return settings.timer.short;
 }
@@ -202,15 +202,18 @@ function build() {
 function render() {
   const ms = left();
   const total = minutes(state.phase) * 60_000;
-  const frac = Math.min(1, Math.max(0, 1 - ms / total));
-  parts.time.textContent = fmt(ms);
+  const countUp = settings.focusExtras.countUp && state.phase === 'focus';
+  const elapsed = total - ms;
+  const frac = countUp ? (elapsed % 3_600_000) / 3_600_000 : Math.min(1, Math.max(0, 1 - ms / total));
+  parts.time.textContent = countUp ? `${fmt(elapsed)}\u2191` : fmt(ms);
   parts.prog.style.strokeDashoffset = String(parts.visible * frac);
   parts.prog.classList.toggle('break', state.phase !== 'focus');
   parts.tabs.querySelectorAll('button').forEach((b) => b.classList.toggle('on', (b.dataset.phase === 'focus') === (state.phase === 'focus')));
   parts.play.innerHTML = '';
   parts.play.append(iconEl(state.running ? 'pause' : 'play'));
   if (document.activeElement !== parts.intent) {
-    const intent = state.intent || currentGoal()?.text || '';
+    const topTask = settings.focusExtras.topTaskInCenter ? data.tasks.find((t) => t.list === 'today' && !t.done)?.title : '';
+    const intent = state.intent || topTask || currentGoal()?.text || '';
     if (parts.intent.textContent !== intent) parts.intent.textContent = intent;
   }
   if (state.active) document.title = `${fmt(ms)} · ${state.phase === 'focus' ? 'Focus' : 'Break'}`;
@@ -221,6 +224,11 @@ function apply() {
   const active = state.active;
   document.body.classList.toggle('focus-mode', active);
   document.body.classList.toggle('blur-bg', active && settings.focusMode.blurBackground);
+  const fx = settings.focusExtras;
+  document.body.classList.toggle('focus-hide-tasks', !fx.showTasks);
+  document.body.classList.toggle('focus-hide-links', !fx.showLinks);
+  document.body.classList.toggle('focus-hide-calendar', !fx.showCalendar);
+  document.body.classList.toggle('focus-hide-widgets', !fx.showWidgets);
   timerEl.hidden = !active;
   document.getElementById('clock').hidden = active;
   pillEl.classList.toggle('open', active);

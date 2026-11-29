@@ -48,7 +48,7 @@ if (!config.token) {
   writeJSON(CONFIG_FILE, config);
   fs.chmodSync(CONFIG_FILE, 0o600);
 }
-let state = Object.assign({ tasks: [], goal: { text: '', date: '', done: false }, focusLog: {}, focusSessions: {}, widgets: { clocks: [], countdowns: [], metrics: [] }, updatedAt: 0, calendarSources: [] }, readJSON(STATE_FILE, {}));
+let state = Object.assign({ tasks: [], goal: { text: '', date: '', done: false }, focusLog: {}, focusSessions: {}, widgets: { clocks: [], countdowns: [], metrics: [] }, notes: [], updatedAt: 0, calendarSources: [] }, readJSON(STATE_FILE, {}));
 let presence = { at: 0 };           // latest status reported by an open dashboard
 
 const today = () => {
@@ -62,7 +62,7 @@ function commit() {
   writeJSON(STATE_FILE, state);
   broadcast('state', publicState());
 }
-const publicState = () => ({ tasks: state.tasks, goal: state.goal, focusLog: state.focusLog, focusSessions: state.focusSessions, widgets: state.widgets, updatedAt: state.updatedAt });
+const publicState = () => ({ tasks: state.tasks, goal: state.goal, focusLog: state.focusLog, focusSessions: state.focusSessions, widgets: state.widgets, notes: state.notes, updatedAt: state.updatedAt });
 
 // ---------------------------------------------------------------- operations (shared by REST, extension sync and MCP)
 function findTask(ref) {
@@ -128,6 +128,9 @@ function applyClientOp(op) {
     case 'goal.clear': ops.setGoal({ text: '' }); break;
     case 'focus.log': ops.logFocus(op); break;
     case 'focus.session': state.focusSessions[op.day] = (state.focusSessions[op.day] || 0) + 1; break;
+    case 'note.add': if (!state.notes.some((n) => n.id === op.note.id)) state.notes.push(op.note); break;
+    case 'note.update': { const n = state.notes.find((x) => x.id === op.id); if (n) { n.text = op.text; n.updatedAt = Date.now(); } break; }
+    case 'note.delete': state.notes = state.notes.filter((n) => n.id !== op.id); break;
     case 'widgets.set': if (['clocks', 'countdowns', 'metrics'].includes(op.kind)) state.widgets[op.kind] = op.items; break;
     default: throw new Error(`Unknown op ${op.type}`);
   }
@@ -210,6 +213,8 @@ const TOOLS = [
   { name: 'stop_spotify', description: 'Stop or pause Spotify on the dashboard.', inputSchema: { type: 'object', properties: {} } },
   { name: 'set_metric', description: 'Create or update a metric tile on the dashboard (top right), e.g. MRR, weight, steps, open PRs. Matched by label.', inputSchema: { type: 'object', properties: { label: str('Metric name'), value: str('Current value'), unit: str('Optional unit, e.g. %, k, kg') }, required: ['label', 'value'] } },
   { name: 'add_countdown', description: 'Add a countdown tile to an important date.', inputSchema: { type: 'object', properties: { title: str('What it is'), date: str('ISO date or date-time') }, required: ['title', 'date'] } },
+  { name: 'add_note', description: 'Save a note to the dashboard Notes (top left). The first line is its title.', inputSchema: { type: 'object', properties: { text: str('Note text') }, required: ['text'] } },
+  { name: 'list_notes', description: "Read the user's dashboard notes.", inputSchema: { type: 'object', properties: {} }, annotations: { readOnlyHint: true } },
   { name: 'next_photo', description: 'Switch the background to the next California photo.', inputSchema: { type: 'object', properties: {} } },
   { name: 'show_message', description: 'Show a short, calm message at the top of the dashboard (a nudge, reminder or encouragement).', inputSchema: { type: 'object', properties: { text: str('Message, under 120 characters') }, required: ['text'] } },
   { name: 'show_today_board', description: "Open (or close) the full-screen board of today's tasks.", inputSchema: { type: 'object', properties: { open: { type: 'boolean' } } } },
@@ -268,6 +273,8 @@ async function callTool(name, a = {}, source = 'ai') {
       commit();
       return `Counting down to ${a.title}.`;
     }
+    case 'add_note': { state.notes.push({ id: uid(), text: String(a.text), updatedAt: Date.now(), source }); commit(); return 'Note saved.'; }
+    case 'list_notes': return text(state.notes.map(({ text: t, updatedAt }) => ({ text: t, updated: new Date(updatedAt).toISOString() })));
     case 'next_photo': return command({ type: 'photo.next' });
     case 'show_message': return command({ type: 'notify', text: String(a.text || '').slice(0, 160), source });
     case 'show_today_board': return command({ type: 'board', open: a.open ?? true });
@@ -452,7 +459,7 @@ async function route(req, res) {
   if (key === 'PUT /api/state') {
     // Dashboard pushes its local copy after working offline; newest wins.
     if ((body.updatedAt || 0) > state.updatedAt) {
-      state = { ...state, tasks: body.tasks || [], goal: body.goal || state.goal, focusLog: body.focusLog || state.focusLog, focusSessions: body.focusSessions || state.focusSessions, widgets: body.widgets || state.widgets };
+      state = { ...state, tasks: body.tasks || [], goal: body.goal || state.goal, focusLog: body.focusLog || state.focusLog, focusSessions: body.focusSessions || state.focusSessions, widgets: body.widgets || state.widgets, notes: body.notes || state.notes };
       commit();
     }
     return send(res, 200, publicState());

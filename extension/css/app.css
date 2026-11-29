@@ -590,3 +590,78 @@ body.board-open #app { opacity: 0; }
 .stats-cards .ico { width: 13px; height: 13px; }
 .stats-history summary { cursor: pointer; font-size: 14px; padding: 6px 0; }
 .stats-history .row { font-size: 13.5px; padding: 6px 0; }
+
+/* ---------- Settings controls ---------- */
+.seg { display: flex; gap: 2px; padding: 3px; border-radius: 9px; background: rgba(255, 255, 255, 0.07); flex-wrap: wrap; justify-content: flex-end; }
+.seg button { font-size: 12.5px; padding: 5px 10px; border-radius: 7px; color: var(--ink-soft); transition: background var(--fast), color var(--fast); }
+.seg button.on { background: rgba(255, 255, 255, 0.16); color: #fff; }
+.head-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.head-row > h2 { flex: 1 1 100%; }
+.settings-body > .head-row > .btn { margin-bottom: 16px; }
+.tabs-row { padding: 6px 0 10px; }
+.font-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.font-opt { padding: 10px 6px; border-radius: 9px; background: rgba(255, 255, 255, 0.06); font-size: 17px; font-weight: 700; transition: background var(--fast); }
+.font-opt.on { background: rgba(255, 255, 255, 0.2); }
+.thumbs { grid-template-columns: repeat(4, 1fr); }
+.thumb-wrap { position: relative; min-width: 0; }
+button.thumb { width: 100%; display: block; transition: transform var(--fast) var(--ease); }
+button.thumb:hover { transform: scale(1.03); }
+.thumb-title { font-size: 11.5px; color: var(--ink-faint); margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.thumb-x { position: absolute; top: 4px; right: 4px; width: 26px; height: 26px; background: rgba(0, 0, 0, 0.5); }
+kbd { font: 600 12px var(--sans); padding: 3px 8px; border-radius: 6px; background: rgba(255, 255, 255, 0.12); border: 1px solid var(--line); }
+a.row.link { text-decoration: none; }
+a.row.link .ico { width: 16px; height: 16px; opacity: 0.7; }
+.mantra-line { font-weight: 600; }
+
+/* ---------- Notes ---------- */
+.notes-pop { top: 62px; left: 0; width: 560px; }
+.notes-body { display: grid; grid-template-columns: 170px 1fr; gap: 12px; height: 320px; }
+.note-list { overflow: auto; display: flex; flex-direction: column; gap: 2px; border-right: 1px solid var(--line); padding-right: 8px; }
+.note-new { display: flex; align-items: center; gap: 6px; font-size: 13px; padding: 8px; border-radius: 8px; color: var(--ink-soft); }
+.note-new:hover { background: rgba(255, 255, 255, 0.07); }
+.note-new .ico { width: 14px; height: 14px; }
+.note-item { position: relative; padding: 8px; border-radius: 8px; cursor: pointer; }
+.note-item:hover { background: rgba(255, 255, 255, 0.06); }
+.note-item.on { background: rgba(255, 255, 255, 0.12); }
+.note-title { font-size: 13.5px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-right: 22px; }
+.note-date { font-size: 11.5px; color: var(--ink-faint); }
+.note-item .x { position: absolute; right: 2px; top: 8px; width: 24px; height: 24px; opacity: 0; }
+.note-item:hover .x { opacity: 0.7; }
+.note-editor { resize: none; background: transparent; border: 0; outline: none; font-size: 15px; line-height: 1.55; user-select: text; }
+.note-editor::placeholder { color: var(--ink-faint); }
+
+/* ---------- Bookmarks bar ---------- */
+.bookmarks-bar { position: fixed; top: 0; left: 0; right: 0; z-index: 5; display: flex; gap: 2px; padding: 4px 12px; background: rgba(0, 0, 0, 0.22); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); font-size: 12.5px; overflow-x: auto; }
+.bm { display: inline-flex; align-items: center; gap: 6px; padding: 4px 8px; border-radius: 6px; white-space: nowrap; text-decoration: none; max-width: 180px; }
+.bm span { overflow: hidden; text-overflow: ellipsis; }
+.bm:hover { background: rgba(255, 255, 255, 0.12); }
+.bm img, .bm .ico { width: 14px; height: 14px; }
+.bm-pop { top: 30px; left: 0; width: 280px; max-height: 60vh; overflow: auto; }
+body.with-bookmarks #app { top: 30px; }
+
+/* ---------- Appearance ---------- */
+body.theme-light { --panel: rgba(250, 248, 244, 0.9); --line: rgba(0, 0, 0, 0.1); }
+body.theme-light .pop, body.theme-light .settings { color: #1d1f1e; --ink-soft: rgba(0, 0, 0, 0.7); --ink-faint: rgba(0, 0, 0, 0.5); }
+body.theme-light .settings { background: rgba(250, 248, 244, 0.94); }
+body.theme-light .pop .field, body.theme-light .settings .field { background: rgba(0, 0, 0, 0.04); }
+body.theme-light .pop .chip, body.theme-light .settings .chip, body.theme-light .settings .seg, body.theme-light .card { background: rgba(0, 0, 0, 0.05); }
+body.theme-light .settings nav button.on, body.theme-light .seg button.on { background: rgba(0, 0, 0, 0.1); color: #111; }
+body.theme-light .chip.on { background: #1d1f1e; color: #fff; }
+body.theme-light .check { border-color: rgba(0, 0, 0, 0.6); }
+body.labels-hover .tile:not(:hover) > :not(.ico):not(.big):not(.badge) { opacity: 0; }
+body.labels-hover .tile > * { transition: opacity var(--med); }
+body.low-perf .bg-layer { animation: none !important; }
+body.low-perf .pop, body.low-perf .board, body.low-perf .sound-pill, body.low-perf .toast, body.low-perf .bookmarks-bar { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+body.low-perf .pop { background: var(--panel-solid); }
+body.contrast-low #scrim { background: rgba(0, 0, 0, 0.3); }
+body.contrast-high #scrim { background: rgba(0, 0, 0, 0.48); }
+
+/* ---------- Balance and focus visibility ---------- */
+body.downtime [data-widget='todo'], body.downtime [data-widget='focusButton'], body.downtime [data-widget='focusStat'],
+body.downtime [data-widget='calendar'], body.downtime [data-widget='widgets'], body.downtime .widgets-row,
+body.downtime .below-wrap, body.downtime [data-widget='notes'] { opacity: 0; pointer-events: none; }
+body.focus-mode.focus-hide-tasks [data-widget='todo'],
+body.focus-mode.focus-hide-links #links,
+body.focus-mode.focus-hide-calendar [data-widget='calendar'],
+body.focus-mode.focus-hide-widgets .widgets-row, body.focus-mode.focus-hide-widgets [data-widget='widgets'],
+body.focus-mode [data-widget='notes'] { opacity: 0; pointer-events: none; }

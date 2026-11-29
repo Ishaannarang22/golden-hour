@@ -1,5 +1,10 @@
 // Background photo: daily/hourly/per-tab rotation, crossfade, credits, favorites and "peek" mode.
 import { PHOTOS } from './photos.js';
+import { userPhotos, loadUserPhotos } from './userphotos.js';
+
+const HISTORY_KEY = 'gh.photoHistory';
+export const allPhotos = () => [...PHOTOS, ...userPhotos()];
+export const photoHistory = () => JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]');
 import { settings, saveSettings, on, emit } from './store.js';
 import { h, iconEl, toast } from './ui.js';
 
@@ -18,9 +23,9 @@ function hash(str) {
 
 function pool() {
   const p = settings.photos;
-  let list = PHOTOS.filter((ph) => p.categories.includes(ph.category) && !p.hidden.includes(ph.id));
+  let list = allPhotos().filter((ph) => p.categories.includes(ph.category) && !p.hidden.includes(ph.id));
   if (p.favoritesOnly) list = list.filter((ph) => p.favorites.includes(ph.id));
-  return list.length ? list : PHOTOS;
+  return list.length ? list : allPhotos();
 }
 
 function periodKey() {
@@ -34,7 +39,7 @@ function periodKey() {
 function choose() {
   const list = pool();
   if (settings.photos.pinned) {
-    const pinned = PHOTOS.find((ph) => ph.id === settings.photos.pinned);
+    const pinned = allPhotos().find((ph) => ph.id === settings.photos.pinned);
     if (pinned) return pinned;
   }
   const key = periodKey();
@@ -63,6 +68,7 @@ async function show(photo, { remember = true } = {}) {
   if (current && remember) history.push(current.id);
   current = photo;
   if (remember) localStorage.setItem(STATE_KEY, JSON.stringify({ key: periodKey(), id: photo.id }));
+  localStorage.setItem(HISTORY_KEY, JSON.stringify([photo.id, ...photoHistory().filter((x) => x !== photo.id)].slice(0, 60)));
   renderInfo();
   const target = layers[1 - front];
   try {
@@ -95,7 +101,7 @@ export function next() {
 }
 export function prev() {
   const id = history.pop();
-  const ph = PHOTOS.find((p) => p.id === id);
+  const ph = allPhotos().find((p) => p.id === id);
   if (ph) show(ph, { remember: false });
 }
 
@@ -133,7 +139,7 @@ function renderInfo() {
     h('div', { class: 'peek-ring' }),
     h('div', { class: 'photo-meta' },
       h('span', { class: 'photo-credit' },
-        h('a', { href: current.page, target: '_blank', rel: 'noopener' }, `Photo by ${current.author}`),
+        current.mine ? 'Your photo' : h('a', { href: current.page, target: '_blank', rel: 'noopener' }, `Photo by ${current.author}`),
         current.license ? ` · ${current.license}` : ''),
       h('button', { class: `icon-btn ${fav ? 'on' : ''}`, title: fav ? 'Unfavorite' : 'Favorite', onclick: toggleFavorite }, iconEl('heart')),
       h('button', { class: `icon-btn ${pinned ? 'pinned' : ''}`, title: pinned ? 'Unpin photo' : 'Keep this photo', onclick: togglePin }, iconEl('pin')),
@@ -147,7 +153,13 @@ function renderInfo() {
   infoEl.addEventListener('mouseleave', () => { clearTimeout(timer); document.body.classList.remove('peek'); });
 }
 
-export function initBackground() {
+export function showPhoto(id) {
+  const ph = allPhotos().find((p) => p.id === id);
+  if (ph) show(ph);
+}
+
+export async function initBackground() {
+  await loadUserPhotos();
   layers = [...document.querySelectorAll('.bg-layer')];
   document.body.classList.toggle('motion', settings.photos.motion);
   on('settings', () => document.body.classList.toggle('motion', settings.photos.motion));

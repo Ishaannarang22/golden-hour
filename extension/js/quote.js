@@ -2,18 +2,15 @@
 import { QUOTES } from './quotes.js';
 import { settings, saveSettings, on, today } from './store.js';
 import { h, iconEl, toast } from './ui.js';
+import { focusMantra } from './mantras.js';
 
-// Original short affirmations shown while focusing.
-const MANTRAS = [
-  'One thing at a time, done well.',
-  'Breathe in. Begin again.',
-  'This hour is for the work that matters.',
-  'Steady attention is a quiet superpower.',
-  'Let the rest wait. This has your full focus.',
-  'Small, calm steps add up to big things.',
-  'Come back to the task, gently, every time.',
-  'Depth over speed.',
-];
+const HISTORY = 'gh.quoteHistory';
+export const quoteHistory = () => JSON.parse(localStorage.getItem(HISTORY) || '[]');
+function remember(text, author) {
+  const hist = quoteHistory().filter((q) => q.text !== text);
+  hist.unshift({ text, author });
+  localStorage.setItem(HISTORY, JSON.stringify(hist.slice(0, 40)));
+}
 
 let root;
 let offset = 0;
@@ -30,13 +27,14 @@ function dayIndex(len) {
 
 function render() {
   if (mode === 'mantra') {
-    const m = MANTRAS[dayIndex(MANTRAS.length)];
+    const m = focusMantra();
     root.className = 'bottom-center quote mantra';
     root.replaceChildren(h('span', { class: 'q-text' }, m));
     return;
   }
   const list = all();
   const [text, author] = list[dayIndex(list.length)];
+  remember(text, author);
   const fav = settings.quotes.favorites.includes(text);
   root.className = 'bottom-center quote';
   root.replaceChildren(
@@ -55,8 +53,12 @@ function render() {
       }, iconEl('heart')),
       h('button', { class: 'icon-btn', title: 'Next quote', onclick: () => { offset++; render(); } }, iconEl('skip')),
       h('button', {
-        class: 'icon-btn', title: 'Copy',
-        onclick: () => navigator.clipboard?.writeText(`“${text}” ${author ? `— ${author}` : ''}`).then(() => toast('Quote copied')),
+        class: 'icon-btn', title: 'Share',
+        onclick: () => {
+          const msg = `“${text}”${author ? ` ${author}` : ''}`;
+          if (navigator.share) navigator.share({ text: msg }).catch(() => {});
+          else navigator.clipboard?.writeText(msg).then(() => toast('Quote copied'));
+        },
       }, iconEl('copy')),
     ),
   );
