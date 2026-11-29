@@ -12,7 +12,8 @@
     "alarms",
     "tabs",
     "notifications",
-    "identity"
+    "identity",
+    "topSites"
   ],
   "host_permissions": [
     "http://localhost:7788/*",

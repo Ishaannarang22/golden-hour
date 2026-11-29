@@ -48,7 +48,7 @@ if (!config.token) {
   writeJSON(CONFIG_FILE, config);
   fs.chmodSync(CONFIG_FILE, 0o600);
 }
-let state = Object.assign({ tasks: [], goal: { text: '', date: '', done: false }, focusLog: {}, updatedAt: 0, calendarSources: [] }, readJSON(STATE_FILE, {}));
+let state = Object.assign({ tasks: [], goal: { text: '', date: '', done: false }, focusLog: {}, focusSessions: {}, widgets: { clocks: [], countdowns: [], metrics: [] }, updatedAt: 0, calendarSources: [] }, readJSON(STATE_FILE, {}));
 let presence = { at: 0 };           // latest status reported by an open dashboard
 
 const today = () => {
@@ -62,7 +62,7 @@ function commit() {
   writeJSON(STATE_FILE, state);
   broadcast('state', publicState());
 }
-const publicState = () => ({ tasks: state.tasks, goal: state.goal, focusLog: state.focusLog, updatedAt: state.updatedAt });
+const publicState = () => ({ tasks: state.tasks, goal: state.goal, focusLog: state.focusLog, focusSessions: state.focusSessions, widgets: state.widgets, updatedAt: state.updatedAt });
 
 // ---------------------------------------------------------------- operations (shared by REST, extension sync and MCP)
 function findTask(ref) {
@@ -127,6 +127,8 @@ function applyClientOp(op) {
     case 'goal.done': if (state.goal.text) state.goal.done = !!op.done; break;
     case 'goal.clear': ops.setGoal({ text: '' }); break;
     case 'focus.log': ops.logFocus(op); break;
+    case 'focus.session': state.focusSessions[op.day] = (state.focusSessions[op.day] || 0) + 1; break;
+    case 'widgets.set': if (['clocks', 'countdowns', 'metrics'].includes(op.kind)) state.widgets[op.kind] = op.items; break;
     default: throw new Error(`Unknown op ${op.type}`);
   }
 }
@@ -206,6 +208,8 @@ const TOOLS = [
   { name: 'stop_sound', description: 'Stop the soundscape.', inputSchema: { type: 'object', properties: {} } },
   { name: 'play_spotify', description: "Play music from the user's Spotify on the dashboard: one of their playlists by name, 'liked songs', or anything to search for (e.g. 'lofi focus').", inputSchema: { type: 'object', properties: { query: str('Playlist name, album or search terms') }, required: ['query'] } },
   { name: 'stop_spotify', description: 'Stop or pause Spotify on the dashboard.', inputSchema: { type: 'object', properties: {} } },
+  { name: 'set_metric', description: 'Create or update a metric tile on the dashboard (top right), e.g. MRR, weight, steps, open PRs. Matched by label.', inputSchema: { type: 'object', properties: { label: str('Metric name'), value: str('Current value'), unit: str('Optional unit, e.g. %, k, kg') }, required: ['label', 'value'] } },
+  { name: 'add_countdown', description: 'Add a countdown tile to an important date.', inputSchema: { type: 'object', properties: { title: str('What it is'), date: str('ISO date or date-time') }, required: ['title', 'date'] } },
   { name: 'next_photo', description: 'Switch the background to the next California photo.', inputSchema: { type: 'object', properties: {} } },
   { name: 'show_message', description: 'Show a short, calm message at the top of the dashboard (a nudge, reminder or encouragement).', inputSchema: { type: 'object', properties: { text: str('Message, under 120 characters') }, required: ['text'] } },
   { name: 'show_today_board', description: "Open (or close) the full-screen board of today's tasks.", inputSchema: { type: 'object', properties: { open: { type: 'boolean' } } } },
@@ -250,6 +254,20 @@ async function callTool(name, a = {}, source = 'ai') {
     case 'stop_sound': return command({ type: 'sound.stop' });
     case 'play_spotify': return command({ type: 'spotify.play', query: a.query });
     case 'stop_spotify': return command({ type: 'spotify.stop' });
+    case 'set_metric': {
+      const metrics = state.widgets.metrics;
+      const m = metrics.find((x) => x.label.toLowerCase() === String(a.label).toLowerCase());
+      if (m) Object.assign(m, { value: String(a.value), unit: a.unit ?? m.unit, updatedAt: Date.now() });
+      else metrics.push({ id: uid(), label: String(a.label), value: String(a.value), unit: a.unit || '', updatedAt: Date.now() });
+      commit();
+      return `${a.label} is now ${a.value}${a.unit || ''}.`;
+    }
+    case 'add_countdown': {
+      if (Number.isNaN(new Date(a.date).getTime())) throw new Error('date is not a valid date');
+      state.widgets.countdowns.push({ id: uid(), title: String(a.title), date: a.date });
+      commit();
+      return `Counting down to ${a.title}.`;
+    }
     case 'next_photo': return command({ type: 'photo.next' });
     case 'show_message': return command({ type: 'notify', text: String(a.text || '').slice(0, 160), source });
     case 'show_today_board': return command({ type: 'board', open: a.open ?? true });
@@ -434,7 +452,7 @@ async function route(req, res) {
   if (key === 'PUT /api/state') {
     // Dashboard pushes its local copy after working offline; newest wins.
     if ((body.updatedAt || 0) > state.updatedAt) {
-      state = { ...state, tasks: body.tasks || [], goal: body.goal || state.goal, focusLog: body.focusLog || state.focusLog };
+      state = { ...state, tasks: body.tasks || [], goal: body.goal || state.goal, focusLog: body.focusLog || state.focusLog, focusSessions: body.focusSessions || state.focusSessions, widgets: body.widgets || state.widgets };
       commit();
     }
     return send(res, 200, publicState());

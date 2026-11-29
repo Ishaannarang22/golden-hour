@@ -7,6 +7,9 @@ export const DEFAULT_SETTINGS = {
   clock24: false,
   showSeconds: false,
   showAmPm: false,
+  clockStyle: 'digital',         // 'digital' | 'percent' | 'analog'
+  focusGoal: 60,                 // daily focus goal in minutes
+  below: { mode: 'goal', launchpad: false },
   show: {
     links: true, focusButton: true, search: false, weather: true, focusStat: true,
     greeting: true, goal: true, quote: true, todo: true, calendar: true, sounds: true,
@@ -46,7 +49,9 @@ export const DEFAULT_SETTINGS = {
 const DEFAULT_DATA = {
   tasks: [],                       // {id, title, done, list:'today'|'inbox', createdAt, doneAt, source}
   goal: { text: '', date: '', done: false },
-  focusLog: {},                    // { 'YYYY-MM-DD': minutes }
+  focusLog: {},                    // { 'YYYY-MM-DD': seconds }
+  focusSessions: {},               // { 'YYYY-MM-DD': completed focus sessions }
+  widgets: { clocks: [], countdowns: [], metrics: [] },
   updatedAt: 0,
 };
 

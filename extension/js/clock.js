@@ -5,8 +5,36 @@ import { h, iconEl, setOpen, dismissible } from './ui.js';
 let clockEl;
 let greetingEl;
 
+function analog(d) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svgEl = document.createElementNS(ns, 'svg');
+  svgEl.setAttribute('viewBox', '0 0 100 100');
+  svgEl.setAttribute('class', 'analog');
+  const deg = (v, max) => (v / max) * 360;
+  const hand = (len, angle, w, cls) => `<line class="${cls}" x1="50" y1="50" x2="${50 + len * Math.sin((angle * Math.PI) / 180)}" y2="${50 - len * Math.cos((angle * Math.PI) / 180)}" stroke-width="${w}"/>`;
+  const ticks = Array.from({ length: 12 }, (_, i) => { const a = (i * 30 * Math.PI) / 180; return `<line class="tick" x1="${50 + 40 * Math.sin(a)}" y1="${50 - 40 * Math.cos(a)}" x2="${50 + 44 * Math.sin(a)}" y2="${50 - 44 * Math.cos(a)}"/>`; }).join('');
+  svgEl.innerHTML = `<circle cx="50" cy="50" r="47" class="face"/>${ticks}`
+    + hand(24, deg(d.getHours() % 12 + d.getMinutes() / 60, 12), 3.2, 'hh')
+    + hand(35, deg(d.getMinutes() + d.getSeconds() / 60, 60), 2.2, 'mh')
+    + (settings.showSeconds ? hand(38, deg(d.getSeconds(), 60), 0.8, 'sh') : '') + '<circle cx="50" cy="50" r="2.2" class="pin"/>';
+  return svgEl;
+}
+
 function render() {
   const d = new Date();
+  clockEl.dataset.style = settings.clockStyle;
+  if (settings.clockStyle === 'percent') {
+    const pct = Math.floor(((d.getHours() * 3600 + d.getMinutes() * 60 + d.getSeconds()) / 86400) * 100);
+    const next = `<span class="hm">${pct}%</span><span class="pct-label">of today</span>`;
+    if (clockEl.innerHTML !== next) clockEl.innerHTML = next;
+    renderGreeting(d);
+    return;
+  }
+  if (settings.clockStyle === 'analog') {
+    clockEl.replaceChildren(analog(d));
+    renderGreeting(d);
+    return;
+  }
   let hours = d.getHours();
   const mins = String(d.getMinutes()).padStart(2, '0');
   let ampm = '';
@@ -65,6 +93,8 @@ function editName(nameEl) {
 function clockMenu(wrap) {
   const menu = h('div', { class: 'pop menu', hidden: true, style: { top: '50%', left: 'calc(100% + 56px)', transform: 'translateY(-50%)' } });
   const fill = () => menu.replaceChildren(
+    h('div', { class: 'menu-seg' }, ...[['digital', 'Clock'], ['percent', 'Percent'], ['analog', 'Analog']].map(([v, l]) =>
+      h('button', { class: settings.clockStyle === v ? 'on' : '', onclick: () => { saveSettings({ clockStyle: v }); fill(); render(); } }, l))),
     h('button', { onclick: () => { saveSettings({ clock24: !settings.clock24 }); fill(); render(); } }, settings.clock24 ? '12-hour clock' : '24-hour clock'),
     h('button', { onclick: () => { saveSettings({ showSeconds: !settings.showSeconds }); fill(); render(); } }, settings.showSeconds ? 'Hide seconds' : 'Show seconds'),
     !settings.clock24 && h('button', { onclick: () => { saveSettings({ showAmPm: !settings.showAmPm }); fill(); render(); } }, settings.showAmPm ? 'Hide AM/PM' : 'Show AM/PM'),
