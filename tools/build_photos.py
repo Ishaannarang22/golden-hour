@@ -9,22 +9,13 @@ UA = {"User-Agent": "GoldenHourDashboard/0.1 (personal new-tab dashboard)"}
 API = "https://commons.wikimedia.org/w/api.php?"
 
 # (file title, display location, category)
+# Only vivid, colorful photos: rank candidates with tools/score_photos.swift and check them by eye.
 CURATED = [
     # Yosemite and national parks
-    ("Tunnel View, Yosemite Valley, Yosemite NP - Diliff.jpg", "Tunnel View, Yosemite National Park", "parks"),
-    ("Yosemite Falls from trail, Yosemite NP, CA, US - Diliff.jpg", "Yosemite Falls, Yosemite National Park", "waterfalls"),
-    ("Half Dome from Glacier Point, Yosemite NP - Diliff.jpg", "Half Dome from Glacier Point, Yosemite", "parks"),
-    ("Glacier Point at Sunset, Yosemite NP, CA, US - Diliff.jpg", "Glacier Point at sunset, Yosemite", "parks"),
     ("Valley View Yosemite August 2013 002.jpg", "Valley View, Yosemite National Park", "parks"),
-    ("Yosemite National Park (CA, USA), Yosemite Valley, Tenaya Canyon -- 2022 -- 2800-4.jpg", "Tenaya Canyon, Yosemite", "parks"),
-    ("Cliff Lake, Lassen Volcanic National Park-8179.jpg", "Cliff Lake, Lassen Volcanic National Park", "parks"),
-    ("Anza-Borrego Desert State Park landscape - 2022-12.jpg", "Anza-Borrego Desert State Park", "desert"),
     # Waterfalls and greenery
     ("McWay Falls Big Sur May 2011 001.jpg", "McWay Falls, Big Sur", "waterfalls"),
     ("Waterfall in Russian Gulch State Park.jpg", "Russian Gulch State Park, Mendocino", "waterfalls"),
-    ("Cataract Creek, Mount Tamalpais State Park (February 2019)-3444.jpg", "Cataract Creek, Mount Tamalpais", "greenery"),
-    ("Bothe-Napa Valley State Park (01811).jpg", "Bothe-Napa Valley State Park", "greenery"),
-    ("Bidwell Park on a foggy winter morning (2025)-L1000379.jpg", "Bidwell Park, Chico", "greenery"),
     ("Lang Ranch Oakbrook North Ranch Thousand Oaks May 2019 panorama 5.jpg", "Lang Ranch, Thousand Oaks", "greenery"),
     # Golden Gate and San Francisco
     ("Golden Gate Bridge as seen from Marshall’s Beach, March 2018.jpg", "Golden Gate Bridge from Marshall's Beach", "goldengate"),
@@ -34,32 +25,22 @@ CURATED = [
     ("Golden Gate Bridge as seen from Marshall’s Beach, October 2017.jpg", "Golden Gate Bridge at dusk", "goldengate"),
     ("View of San Francisco from Ina Coolbrith Park-01445.jpg", "Russian Hill, San Francisco", "sf"),
     ("View of the Ferry Building from Pier 1, San Francisco dllu.jpg", "Ferry Building, San Francisco", "sf"),
-    ("San Francisco skyline of April 2017 seen from Treasure Island.jpg", "San Francisco from Treasure Island", "sf"),
-    ("Ship in the SF Bay fog (40406).jpg", "Fog on San Francisco Bay", "sf"),
-    ("Fort Point, September 2019-8795.jpg", "Fort Point, San Francisco", "sf"),
     ("Marin Headlands with Rodeo Beach.jpg", "Rodeo Beach, Marin Headlands", "coast"),
     ("Fort Baker and Angel Island.jpg", "Fort Baker and Angel Island", "sf"),
     # Sonoma and Napa
     ("Vineyards in Napa Valley 7.jpg", "Vineyards, Napa Valley", "wine"),
     ("Grapes, Dry Creek Valley-7705.jpg", "Dry Creek Valley, Sonoma County", "wine"),
-    ("Schramsberg Vineyards, July 2019-7563+7565.jpg", "Schramsberg Vineyards, Calistoga", "wine"),
     ("Arched Rock as seen from Goat Rock Beach.jpg", "Arched Rock, Sonoma Coast", "coast"),
-    ("Fog rolling over Arched Rock.jpg", "Fog over Arched Rock, Sonoma Coast", "coast"),
-    ("Rocks and surf on Goat Rock Beach.jpg", "Goat Rock Beach, Sonoma Coast", "coast"),
     # Big Sur and the coast
     ("Bixby Creek Bridge, California, USA - May 2013.jpg", "Bixby Creek Bridge, Big Sur", "coast"),
     ("McWay cove 1.jpg", "McWay Cove, Big Sur", "coast"),
     ("Point Lobos 3.jpg", "Point Lobos State Natural Reserve", "coast"),
-    ("Dead Cypress at 17-Mile Drive 2013.jpg", "17-Mile Drive, Pebble Beach", "coast"),
     ("Point Reyes Lighthouse in December 2019.jpg", "Point Reyes Lighthouse", "coast"),
     ("Coastline as seen from Chimney Rock, Point Reyes National Seashore.jpg", "Chimney Rock, Point Reyes National Seashore", "coast"),
     ("Pigeon Point Lighthouse (2016).jpg", "Pigeon Point Lighthouse, Pescadero", "coast"),
     ("Point Cabrillo Lighthouse, on an early morning in February.jpg", "Point Cabrillo Lighthouse, Mendocino", "coast"),
     ("Bowling Balls Beach 2.jpg", "Bowling Ball Beach, Mendocino", "coast"),
-    ("Lost Coast.jpg", "The Lost Coast, Humboldt County", "coast"),
-    ("Big wave breaking in Santa Cruz.jpg", "Santa Cruz", "coast"),
     ("Sunset at Coal Oil Point.jpg", "Coal Oil Point, Santa Barbara", "coast"),
-    ("SantaBarbaraSunrise 4823.jpg", "Sunrise over Santa Barbara", "coast"),
     # Mountains and lakes
     ("Golden Hour at Emerald Bay.jpg", "Emerald Bay, Lake Tahoe", "lakes"),
     ("Lake Tahoe at morning - 7-2023.jpg", "Lake Tahoe", "lakes"),
@@ -69,15 +50,11 @@ CURATED = [
     ("Donner Lake as seen from Donner Pass.jpg", "Donner Lake from Donner Pass", "lakes"),
     # Southern California
     ("Hollywood Sign.jpg", "Hollywood Sign, Los Angeles", "socal"),
-    ("Skyscraper Los Angeles Downtown 2013.jpg", "Downtown Los Angeles", "socal"),
     ("Parlos Verdes Light House Aug 2012.JPG", "Point Vicente Lighthouse, Palos Verdes", "socal"),
-    ("Point Mugu September 2013 006.jpg", "Point Mugu, Malibu Coast", "socal"),
     ("San Diego Reflecting Pond.jpg", "Balboa Park, San Diego", "socal"),
 ]
 
 EXTRA_SEARCHES = [  # optional extras, filtered to featured pictures
-    ("La Jolla", "socal"), ("Coronado", "socal"), ("Torrey Pines", "socal"),
-    ("Joshua Tree", "desert"), ("Death Valley", "desert"), ("redwood", "greenery"),
 ]
 
 

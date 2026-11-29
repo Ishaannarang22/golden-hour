@@ -40,7 +40,7 @@ A calm new-tab dashboard for Chrome, built around California photography. Big Pl
 
 ## Photos
 
-56 high-resolution photos from Wikimedia Commons: Yosemite, waterfalls, greenery, the Golden Gate, San Francisco, Sonoma and Napa, Big Sur, Point Reyes, Tahoe, Shasta, Los Angeles and San Diego. Each one shows its location, photographer and license. To change the set, edit the `CURATED` list in `tools/build_photos.py` and run it again.
+34 vivid, high-resolution photos from Wikimedia Commons: Yosemite, waterfalls, the Golden Gate, San Francisco, Sonoma and Napa, Big Sur, Point Reyes, Tahoe, Shasta, Los Angeles and San Diego. Only colorful photos make the cut: gray, foggy and flat shots were removed after scoring every candidate for saturation and colorfulness (`tools/score_photos.swift`) and checking by eye. Each photo shows its location, photographer and license. To change the set, edit the `CURATED` list in `tools/build_photos.py` and run it again.
 
 ## Connecting AI assistants
 
