@@ -67,7 +67,7 @@ No remotely hosted code. All extension scripts ship in the package. Cards create
 
 - Collects: **Location** (approximate, only to fetch weather; sent to Open-Meteo, not to the developer). Nothing else is collected by the developer.
 - Not sold, not used for unrelated purposes, not used for creditworthiness.
-- Privacy policy URL: host `PRIVACY.md` publicly (for example a GitHub Pages page or a public gist) and paste the link. The store requires a public URL.
+- Privacy policy URL: https://gist.github.com/Ishaannarang22/60ef565f4714fb3bcf8701eb0a73251b (a public copy of `PRIVACY.md`; update the gist whenever the policy changes).
 
 ## Before you submit
 
