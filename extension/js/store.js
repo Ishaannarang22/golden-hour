@@ -1,0 +1,110 @@
+// Settings (local to this browser) and dashboard data (tasks, focus), with a tiny event bus.
+
+const PREFIX = 'gh.';
+
+export const DEFAULT_SETTINGS = {
+  name: '',
+  clock24: false,
+  showSeconds: false,
+  showAmPm: false,
+  show: {
+    links: true, focusButton: true, search: false, weather: true, focusStat: true,
+    greeting: true, goal: true, quote: true, todo: true, calendar: true, sounds: true,
+  },
+  photos: {
+    frequency: 'daily',            // 'tab' | 'hourly' | 'daily'
+    categories: ['parks', 'waterfalls', 'greenery', 'goldengate', 'sf', 'wine', 'coast', 'lakes', 'socal', 'desert'],
+    favoritesOnly: false,
+    favorites: [],
+    hidden: [],
+    pinned: null,
+    motion: true,                  // slow drift on the photo
+  },
+  timer: { work: 25, short: 5, long: 15, longEvery: 4, autoBreaks: true, chime: true, focusSound: 'none' },
+  sound: { volume: 0.5 },
+  weather: { units: 'f', place: null },   // place: {name, lat, lon} or null for auto
+  calendar: { sources: [] },               // [{name, url}]
+  bridge: { url: 'http://localhost:7788', token: '', enabled: true },
+  links: [
+    { title: 'Gmail', url: 'https://mail.google.com' },
+    { title: 'Calendar', url: 'https://calendar.google.com' },
+    { title: 'GitHub', url: 'https://github.com' },
+    { title: 'ChatGPT', url: 'https://chatgpt.com' },
+  ],
+  quotes: { favorites: [], custom: [] },
+  search: { engine: 'google' },
+};
+
+const DEFAULT_DATA = {
+  tasks: [],                       // {id, title, done, list:'today'|'inbox', createdAt, doneAt, source}
+  goal: { text: '', date: '', done: false },
+  focusLog: {},                    // { 'YYYY-MM-DD': minutes }
+  updatedAt: 0,
+};
+
+const listeners = new Map();
+export function on(evt, fn) {
+  if (!listeners.has(evt)) listeners.set(evt, new Set());
+  listeners.get(evt).add(fn);
+  return () => listeners.get(evt).delete(fn);
+}
+export function emit(evt, payload) {
+  (listeners.get(evt) || []).forEach((fn) => fn(payload));
+}
+
+function read(key, fallback) {
+  try {
+    const raw = localStorage.getItem(PREFIX + key);
+    return raw ? JSON.parse(raw) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+function write(key, value) {
+  localStorage.setItem(PREFIX + key, JSON.stringify(value));
+}
+
+function merge(base, extra) {
+  if (Array.isArray(base) || typeof base !== 'object' || base === null) return extra ?? base;
+  const out = { ...base };
+  for (const k of Object.keys(extra || {})) {
+    out[k] = k in base ? merge(base[k], extra[k]) : extra[k];
+  }
+  return out;
+}
+
+export const settings = merge(DEFAULT_SETTINGS, read('settings', {}));
+export let data = merge(DEFAULT_DATA, read('data', {}));
+
+export function saveSettings(patch) {
+  if (patch) Object.assign(settings, merge(settings, patch));
+  write('settings', settings);
+  emit('settings', settings);
+}
+
+// Replace data wholesale (used when the bridge sends state).
+export function replaceData(next, { silent = false } = {}) {
+  data = merge(DEFAULT_DATA, next);
+  write('data', data);
+  if (!silent) emit('data', data);
+}
+
+// Local change: mutate, stamp, persist, notify. `op` describes the change for the bridge.
+export function mutate(fn, op) {
+  fn(data);
+  data.updatedAt = Date.now();
+  write('data', data);
+  emit('data', data);
+  if (op) emit('op', op);
+}
+
+export const today = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+
+export const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+
+export function resetAll() {
+  Object.keys(localStorage).filter((k) => k.startsWith(PREFIX)).forEach((k) => localStorage.removeItem(k));
+}
