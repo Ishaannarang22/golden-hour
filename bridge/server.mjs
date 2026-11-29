@@ -1,0 +1,551 @@
+#!/usr/bin/env node
+// Golden Hour bridge: REST + live updates + MCP, so AI assistants can read and update the dashboard.
+//
+//   node bridge/server.mjs            REST + MCP over HTTP on http://localhost:7788
+//   node bridge/server.mjs --tunnel   also opens a public HTTPS URL via cloudflared (for ChatGPT)
+//   node bridge/server.mjs --stdio    MCP over stdio (for Claude Desktop, Claude Code, Friday)
+//
+// No dependencies. Data lives in ~/.golden-hour/.
+
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import crypto from 'node:crypto';
+import readline from 'node:readline';
+import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { parseICS } from '../extension/js/ics.js';
+
+const args = new Set(process.argv.slice(2));
+const STDIO = args.has('--stdio');
+const TUNNEL = args.has('--tunnel');
+const PORT = Number(process.env.GOLDEN_HOUR_PORT || 7788);
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const STATIC_ROOT = path.resolve(HERE, '../extension');
+const DIR = process.env.GOLDEN_HOUR_HOME || path.join(os.homedir(), '.golden-hour');
+const STATE_FILE = path.join(DIR, 'state.json');
+const CONFIG_FILE = path.join(DIR, 'config.json');
+const VERSION = '0.1.0';
+
+// In stdio mode stdout carries JSON-RPC only, so all logging goes to stderr.
+const log = (...m) => console.error('[golden-hour]', ...m);
+
+// ---------------------------------------------------------------- storage
+fs.mkdirSync(DIR, { recursive: true });
+function readJSON(file, fallback) {
+  try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return fallback; }
+}
+function writeJSON(file, value) {
+  const tmp = `${file}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(value, null, 2));
+  fs.renameSync(tmp, file);
+}
+
+const config = readJSON(CONFIG_FILE, {});
+if (!config.token) {
+  config.token = crypto.randomBytes(18).toString('base64url');
+  writeJSON(CONFIG_FILE, config);
+  fs.chmodSync(CONFIG_FILE, 0o600);
+}
+let state = Object.assign({ tasks: [], goal: { text: '', date: '', done: false }, focusLog: {}, updatedAt: 0, calendarSources: [] }, readJSON(STATE_FILE, {}));
+let presence = { at: 0 };           // latest status reported by an open dashboard
+
+const today = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+const uid = () => crypto.randomBytes(6).toString('base64url');
+
+function commit() {
+  state.updatedAt = Date.now();
+  writeJSON(STATE_FILE, state);
+  broadcast('state', publicState());
+}
+const publicState = () => ({ tasks: state.tasks, goal: state.goal, focusLog: state.focusLog, updatedAt: state.updatedAt });
+
+// ---------------------------------------------------------------- operations (shared by REST, extension sync and MCP)
+function findTask(ref) {
+  if (!ref) return null;
+  return state.tasks.find((t) => t.id === ref)
+    || state.tasks.find((t) => t.title.toLowerCase() === String(ref).toLowerCase())
+    || state.tasks.find((t) => !t.done && t.title.toLowerCase().includes(String(ref).toLowerCase()));
+}
+
+const ops = {
+  addTask({ title, list = 'today', source = 'ai', id }) {
+    if (!title || !String(title).trim()) throw new Error('title is required');
+    const task = { id: id || uid(), title: String(title).trim().slice(0, 300), done: false, list: list === 'inbox' ? 'inbox' : 'today', createdAt: Date.now(), doneAt: null, source };
+    state.tasks.push(task);
+    return task;
+  },
+  updateTask({ id, title, done, list }) {
+    const t = findTask(id);
+    if (!t) throw new Error(`No task matching "${id}"`);
+    if (title != null) t.title = String(title).trim().slice(0, 300);
+    if (list === 'today' || list === 'inbox') t.list = list;
+    if (done != null) { t.done = !!done; t.doneAt = t.done ? Date.now() : null; }
+    return t;
+  },
+  deleteTask({ id }) {
+    const t = findTask(id);
+    if (!t) throw new Error(`No task matching "${id}"`);
+    state.tasks = state.tasks.filter((x) => x !== t);
+    return t;
+  },
+  reorder({ ids }) {
+    const pos = new Map(ids.map((id, i) => [id, i]));
+    state.tasks.sort((a, b) => (pos.get(a.id) ?? 1e9) - (pos.get(b.id) ?? 1e9));
+  },
+  clearCompleted() {
+    const n = state.tasks.filter((t) => t.done).length;
+    state.tasks = state.tasks.filter((t) => !t.done);
+    return n;
+  },
+  setGoal({ text }) {
+    state.goal = { text: String(text || '').trim().slice(0, 200), date: text ? today() : '', done: false };
+    return state.goal;
+  },
+  goalDone({ done = true }) {
+    if (state.goal.date !== today() || !state.goal.text) throw new Error('There is no main goal set for today');
+    state.goal.done = !!done;
+    return state.goal;
+  },
+  logFocus({ day, seconds }) {
+    state.focusLog[day] = (state.focusLog[day] || 0) + Number(seconds || 0);
+  },
+};
+
+// Ops sent by the dashboard as it changes things locally.
+function applyClientOp(op) {
+  switch (op.type) {
+    case 'task.add': if (!state.tasks.some((t) => t.id === op.task.id)) state.tasks.push(op.task); break;
+    case 'task.update': try { ops.updateTask({ id: op.id, ...op.patch }); } catch { /* already gone */ } break;
+    case 'task.delete': state.tasks = state.tasks.filter((t) => t.id !== op.id); break;
+    case 'task.order': ops.reorder({ ids: op.ids }); break;
+    case 'goal.set': ops.setGoal({ text: op.text }); break;
+    case 'goal.done': if (state.goal.text) state.goal.done = !!op.done; break;
+    case 'goal.clear': ops.setGoal({ text: '' }); break;
+    case 'focus.log': ops.logFocus(op); break;
+    default: throw new Error(`Unknown op ${op.type}`);
+  }
+}
+
+// ---------------------------------------------------------------- calendar
+let calCache = { at: 0, events: [] };
+async function calendarEvents(days = 7, force = false) {
+  if (!state.calendarSources.length) return [];
+  if (!force && Date.now() - calCache.at < 5 * 60_000 && calCache.days >= days) return calCache.events;
+  const fromMs = Date.now() - 86_400_000;
+  const toMs = Date.now() + days * 86_400_000;
+  const all = await Promise.all(state.calendarSources.map(async (s) => {
+    try {
+      const r = await fetch(s.url.replace(/^webcal:/, 'https:'), { signal: AbortSignal.timeout(10_000) });
+      if (!r.ok) throw new Error(r.status);
+      return parseICS(await r.text(), { fromMs, toMs, calendar: s.name });
+    } catch (e) {
+      log(`calendar "${s.name}" failed: ${e.message}`);
+      return [];
+    }
+  }));
+  calCache = { at: Date.now(), days, events: all.flat().sort((a, b) => a.start - b.start) };
+  return calCache.events;
+}
+
+// ---------------------------------------------------------------- live updates (SSE)
+const clients = new Set();
+function broadcast(event, payload) {
+  const msg = `event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`;
+  for (const res of clients) res.write(msg);
+}
+function command(cmd) {
+  if (!clients.size) return 'No dashboard is open right now, so nothing happened on screen. Open a new tab to see it.';
+  broadcast('command', cmd);
+  return `Sent to ${clients.size} open dashboard${clients.size > 1 ? 's' : ''}.`;
+}
+setInterval(() => { for (const res of clients) res.write(': ping\n\n'); }, 25_000);
+
+// ---------------------------------------------------------------- dashboard summary
+function fmtMin(sec) {
+  const m = Math.floor(sec / 60);
+  return m >= 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m}m`;
+}
+async function summary() {
+  const goal = state.goal.date === today() && state.goal.text ? state.goal : null;
+  const todayTasks = state.tasks.filter((t) => t.list === 'today');
+  const events = (await calendarEvents(2)).filter((e) => e.end > Date.now()).slice(0, 5);
+  const live = Date.now() - presence.at < 90_000 ? presence : null;
+  return {
+    date: today(),
+    mainGoal: goal ? { text: goal.text, done: goal.done } : null,
+    today: todayTasks.map(({ id, title, done, source }) => ({ id, title, done, source })),
+    inboxCount: state.tasks.filter((t) => t.list === 'inbox' && !t.done).length,
+    focusedToday: fmtMin(state.focusLog[today()] || 0),
+    upcoming: events.map((e) => ({ title: e.title, start: new Date(e.start).toISOString(), allDay: e.allDay, link: e.link || undefined })),
+    dashboard: live ? { open: true, focusMode: live.focusMode, timer: live.timer, sound: live.sound, photo: live.photo } : { open: clients.size > 0 },
+  };
+}
+
+// ---------------------------------------------------------------- MCP
+const SCENES = ['rain', 'thunder', 'ocean', 'creek', 'forest', 'wind', 'fire', 'train', 'binaural', 'white', 'pink', 'brown'];
+const str = (description, extra = {}) => ({ type: 'string', description, ...extra });
+const TOOLS = [
+  { name: 'get_dashboard', description: "Get today's overview: main goal, today's tasks, inbox count, minutes focused, upcoming calendar events and what the dashboard is showing.", inputSchema: { type: 'object', properties: {} }, annotations: { readOnlyHint: true } },
+  { name: 'list_tasks', description: 'List tasks. list = today | inbox | done | all (default today).', inputSchema: { type: 'object', properties: { list: str('Which list', { enum: ['today', 'inbox', 'done', 'all'] }) } }, annotations: { readOnlyHint: true } },
+  { name: 'add_tasks', description: "Add one or more tasks. They appear on the dashboard immediately. Use list 'today' for things to do today, 'inbox' for later.", inputSchema: { type: 'object', properties: { tasks: { type: 'array', items: { type: 'object', properties: { title: str('Task text'), list: str('today or inbox', { enum: ['today', 'inbox'] }) }, required: ['title'] } } }, required: ['tasks'] } },
+  { name: 'update_task', description: 'Edit a task: rename it, move it between today and inbox, or mark it done/undone. `task` is the task id or its title.', inputSchema: { type: 'object', properties: { task: str('Task id or title'), title: str('New title'), list: str('today or inbox', { enum: ['today', 'inbox'] }), done: { type: 'boolean' } }, required: ['task'] } },
+  { name: 'complete_task', description: 'Mark a task done. `task` is the task id or its title.', inputSchema: { type: 'object', properties: { task: str('Task id or title') }, required: ['task'] } },
+  { name: 'delete_task', description: 'Delete a task. `task` is the task id or its title.', inputSchema: { type: 'object', properties: { task: str('Task id or title') }, required: ['task'] }, annotations: { destructiveHint: true } },
+  { name: 'clear_completed', description: 'Remove all completed tasks.', inputSchema: { type: 'object', properties: {} }, annotations: { destructiveHint: true } },
+  { name: 'set_main_goal', description: "Set today's main goal (the big line under the greeting).", inputSchema: { type: 'object', properties: { text: str('The goal') }, required: ['text'] } },
+  { name: 'complete_main_goal', description: "Mark today's main goal done (or not done with done=false).", inputSchema: { type: 'object', properties: { done: { type: 'boolean' } } } },
+  { name: 'get_calendar', description: 'Upcoming calendar events from the connected calendars.', inputSchema: { type: 'object', properties: { days: { type: 'number', description: 'How many days ahead (default 7)' } } }, annotations: { readOnlyHint: true } },
+  { name: 'start_focus', description: 'Start a focus session on the dashboard: switches to focus mode and starts the timer.', inputSchema: { type: 'object', properties: { minutes: { type: 'number', description: 'Session length (default from settings, usually 25)' }, intent: str('What the user will focus on'), sound: str('Optional soundscape', { enum: SCENES }) } } },
+  { name: 'stop_focus', description: 'End focus mode on the dashboard.', inputSchema: { type: 'object', properties: {} } },
+  { name: 'play_sound', description: 'Play a soundscape on the dashboard.', inputSchema: { type: 'object', properties: { scene: str('Soundscape', { enum: SCENES }) }, required: ['scene'] } },
+  { name: 'stop_sound', description: 'Stop the soundscape.', inputSchema: { type: 'object', properties: {} } },
+  { name: 'next_photo', description: 'Switch the background to the next California photo.', inputSchema: { type: 'object', properties: {} } },
+  { name: 'show_message', description: 'Show a short, calm message at the top of the dashboard (a nudge, reminder or encouragement).', inputSchema: { type: 'object', properties: { text: str('Message, under 120 characters') }, required: ['text'] } },
+  { name: 'show_today_board', description: "Open (or close) the full-screen board of today's tasks.", inputSchema: { type: 'object', properties: { open: { type: 'boolean' } } } },
+];
+
+function sourceFor(clientName = '') {
+  const n = clientName.toLowerCase();
+  if (n.includes('openai') || n.includes('chatgpt')) return 'chatgpt';
+  if (n.includes('friday')) return 'friday';
+  if (n.includes('claude')) return 'claude';
+  return 'ai';
+}
+
+async function callTool(name, a = {}, source = 'ai') {
+  const text = (v) => (typeof v === 'string' ? v : JSON.stringify(v, null, 2));
+  switch (name) {
+    case 'get_dashboard': return text(await summary());
+    case 'list_tasks': {
+      const list = a.list || 'today';
+      const tasks = state.tasks.filter((t) => (list === 'all' ? true : list === 'done' ? t.done : t.list === list && !t.done));
+      return text(tasks.map(({ id, title, done, list: l, source: s }) => ({ id, title, done, list: l, source: s })));
+    }
+    case 'add_tasks': {
+      const added = (a.tasks || []).map((t) => ops.addTask({ title: t.title, list: t.list, source }));
+      commit();
+      return `Added ${added.length} task${added.length === 1 ? '' : 's'}: ${added.map((t) => `"${t.title}"`).join(', ')}.`;
+    }
+    case 'update_task': { const t = ops.updateTask({ id: a.task, title: a.title, list: a.list, done: a.done }); commit(); return `Updated "${t.title}".`; }
+    case 'complete_task': { const t = ops.updateTask({ id: a.task, done: true }); commit(); return `Marked "${t.title}" done.`; }
+    case 'delete_task': { const t = ops.deleteTask({ id: a.task }); commit(); return `Deleted "${t.title}".`; }
+    case 'clear_completed': { const n = ops.clearCompleted(); commit(); return `Cleared ${n} completed task${n === 1 ? '' : 's'}.`; }
+    case 'set_main_goal': { ops.setGoal({ text: a.text }); commit(); return `Today's main goal is now "${a.text}".`; }
+    case 'complete_main_goal': { const g = ops.goalDone({ done: a.done ?? true }); commit(); return g.done ? `Main goal "${g.text}" marked done.` : `Main goal "${g.text}" marked not done.`; }
+    case 'get_calendar': {
+      const events = (await calendarEvents(a.days || 7)).filter((e) => e.end > Date.now());
+      if (!state.calendarSources.length) return 'No calendar is connected. Add an iCal link in the dashboard: Settings > Calendar.';
+      return text(events.map((e) => ({ title: e.title, start: new Date(e.start).toISOString(), end: new Date(e.end).toISOString(), allDay: e.allDay, location: e.location || undefined, link: e.link || undefined, calendar: e.calendar })));
+    }
+    case 'start_focus': return command({ type: 'focus.start', minutes: a.minutes, intent: a.intent, sound: a.sound });
+    case 'stop_focus': return command({ type: 'focus.stop' });
+    case 'play_sound': return command({ type: 'sound.play', scene: a.scene });
+    case 'stop_sound': return command({ type: 'sound.stop' });
+    case 'next_photo': return command({ type: 'photo.next' });
+    case 'show_message': return command({ type: 'notify', text: String(a.text || '').slice(0, 160), source });
+    case 'show_today_board': return command({ type: 'board', open: a.open ?? true });
+    default: throw new Error(`Unknown tool ${name}`);
+  }
+}
+
+const sessions = new Map(); // Mcp-Session-Id -> client name
+
+async function handleRpc(msg, session) {
+  const { id, method, params = {} } = msg;
+  const reply = (result) => ({ jsonrpc: '2.0', id, result });
+  const fail = (code, message) => ({ jsonrpc: '2.0', id, error: { code, message } });
+  if (method?.startsWith('notifications/')) return null;
+  try {
+    switch (method) {
+      case 'initialize': {
+        session.client = params.clientInfo?.name || '';
+        return reply({
+          protocolVersion: params.protocolVersion || '2025-06-18',
+          capabilities: { tools: { listChanged: false } },
+          serverInfo: { name: 'golden-hour', title: 'Golden Hour dashboard', version: VERSION },
+          instructions: "Golden Hour is the user's new-tab dashboard. Use it to plan the day: read get_dashboard first, keep today's task list short, set one main goal, and start focus sessions when asked. Keep messages calm and brief.",
+        });
+      }
+      case 'ping': return reply({});
+      case 'tools/list': return reply({ tools: TOOLS });
+      case 'tools/call': {
+        try {
+          const out = await callTool(params.name, params.arguments || {}, sourceFor(session.client));
+          return reply({ content: [{ type: 'text', text: out }] });
+        } catch (e) {
+          return reply({ content: [{ type: 'text', text: e.message }], isError: true });
+        }
+      }
+      case 'resources/list': return reply({ resources: [] });
+      case 'prompts/list': return reply({ prompts: [] });
+      default: return fail(-32601, `Method not found: ${method}`);
+    }
+  } catch (e) {
+    return fail(-32603, e.message);
+  }
+}
+
+async function handleRpcBody(body, session) {
+  if (Array.isArray(body)) {
+    const out = (await Promise.all(body.map((m) => handleRpc(m, session)))).filter(Boolean);
+    return out.length ? out : null;
+  }
+  return handleRpc(body, session);
+}
+
+// ---------------------------------------------------------------- HTTP
+const ALLOWED_ORIGIN = /^(chrome-extension:\/\/[a-p]{32}|https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?)$/;
+
+function isLoopback(req) {
+  const a = req.socket.remoteAddress || '';
+  const proxied = req.headers['x-forwarded-for'] || req.headers['cf-connecting-ip'] || req.headers['cf-ray'];
+  return !proxied && (a === '127.0.0.1' || a === '::1' || a === '::ffff:127.0.0.1');
+}
+function tokenOf(req, url) {
+  const auth = req.headers.authorization || '';
+  if (auth.startsWith('Bearer ')) return auth.slice(7);
+  return url.searchParams.get('token') || '';
+}
+function safeEqual(a, b) {
+  const x = Buffer.from(String(a));
+  const y = Buffer.from(String(b));
+  return x.length === y.length && crypto.timingSafeEqual(x, y);
+}
+function authorized(req, url, pathToken) {
+  const origin = req.headers.origin;
+  if (origin && !ALLOWED_ORIGIN.test(origin)) return false;        // web pages can't poke the bridge
+  if (isLoopback(req)) return true;
+  return safeEqual(pathToken || tokenOf(req, url), config.token);   // remote (tunnel) needs the token
+}
+
+function cors(req, res) {
+  const origin = req.headers.origin;
+  if (origin && ALLOWED_ORIGIN.test(origin)) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, Mcp-Session-Id, Mcp-Protocol-Version');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
+    res.setHeader('Access-Control-Expose-Headers', 'Mcp-Session-Id');
+  }
+}
+function send(res, status, body, headers = {}) {
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', ...headers });
+  res.end(body == null ? '' : JSON.stringify(body));
+}
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    const chunks = [];
+    req.on('data', (c) => {
+      size += c.length;
+      if (size > 1_000_000) { reject(new Error('Body too large')); req.destroy(); }
+      chunks.push(c);
+    });
+    req.on('end', () => {
+      if (!chunks.length) return resolve({});
+      try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8'))); } catch { reject(new Error('Invalid JSON')); }
+    });
+  });
+}
+
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png' };
+function serveStatic(req, res, pathname) {
+  const file = path.resolve(STATIC_ROOT, `.${pathname === '/' ? '/index.html' : decodeURIComponent(pathname)}`);
+  if (!file.startsWith(STATIC_ROOT + path.sep) && file !== STATIC_ROOT) return send(res, 403, { error: 'Forbidden' });
+  fs.readFile(file, (err, buf) => {
+    if (err) return send(res, 404, { error: 'Not found' });
+    res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
+    res.end(buf);
+  });
+}
+
+function openapi(base) {
+  const ref = (s) => ({ $ref: `#/components/schemas/${s}` });
+  const json = (schema) => ({ content: { 'application/json': { schema } } });
+  return {
+    openapi: '3.1.0',
+    info: { title: 'Golden Hour dashboard', version: VERSION, description: "Read and update the user's new-tab dashboard: tasks, main goal, focus sessions and calendar." },
+    servers: [{ url: base }],
+    components: {
+      securitySchemes: { bearer: { type: 'http', scheme: 'bearer' } },
+      schemas: {
+        Task: { type: 'object', properties: { id: { type: 'string' }, title: { type: 'string' }, done: { type: 'boolean' }, list: { type: 'string', enum: ['today', 'inbox'] } } },
+      },
+    },
+    security: [{ bearer: [] }],
+    paths: {
+      '/api/summary': { get: { operationId: 'getDashboard', summary: "Today's overview", responses: { 200: { description: 'OK' } } } },
+      '/api/tasks': {
+        get: { operationId: 'listTasks', summary: 'List tasks', parameters: [{ name: 'list', in: 'query', schema: { type: 'string', enum: ['today', 'inbox', 'done', 'all'] } }], responses: { 200: json({ type: 'array', items: ref('Task') }) } },
+        post: { operationId: 'addTask', summary: 'Add a task', requestBody: json({ type: 'object', required: ['title'], properties: { title: { type: 'string' }, list: { type: 'string', enum: ['today', 'inbox'] } } }), responses: { 201: json(ref('Task')) } },
+      },
+      '/api/tasks/{id}': {
+        patch: { operationId: 'updateTask', summary: 'Update a task (id or title)', parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], requestBody: json({ type: 'object', properties: { title: { type: 'string' }, done: { type: 'boolean' }, list: { type: 'string', enum: ['today', 'inbox'] } } }), responses: { 200: json(ref('Task')) } },
+        delete: { operationId: 'deleteTask', summary: 'Delete a task (id or title)', parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], responses: { 200: { description: 'Deleted' } } },
+      },
+      '/api/goal': { put: { operationId: 'setMainGoal', summary: "Set or complete today's main goal", requestBody: json({ type: 'object', properties: { text: { type: 'string' }, done: { type: 'boolean' } } }), responses: { 200: { description: 'OK' } } } },
+      '/api/calendar/events': { get: { operationId: 'getCalendar', summary: 'Upcoming events', parameters: [{ name: 'days', in: 'query', schema: { type: 'integer' } }], responses: { 200: { description: 'OK' } } } },
+      '/api/commands': { post: { operationId: 'sendCommand', summary: 'Control the open dashboard', requestBody: json({ type: 'object', required: ['type'], properties: { type: { type: 'string', enum: ['focus.start', 'focus.stop', 'sound.play', 'sound.stop', 'photo.next', 'notify', 'board'] }, minutes: { type: 'number' }, intent: { type: 'string' }, scene: { type: 'string' }, text: { type: 'string' }, open: { type: 'boolean' } } }), responses: { 200: { description: 'OK' } } } },
+    },
+  };
+}
+
+async function route(req, res) {
+  const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+  const p = url.pathname;
+  cors(req, res);
+  if (req.method === 'OPTIONS') return send(res, 204, null);
+
+  // MCP: POST /mcp (local or bearer token) or POST /mcp/<token> (for connectors that can't set headers)
+  const mcp = p.match(/^\/mcp(?:\/([\w-]+))?\/?$/);
+  if (mcp) {
+    if (!authorized(req, url, mcp[1])) return send(res, 401, { error: 'Unauthorized' });
+    if (req.method === 'GET') return send(res, 405, { error: 'This server does not stream; use POST' }, { Allow: 'POST' });
+    if (req.method === 'DELETE') { sessions.delete(req.headers['mcp-session-id']); return send(res, 204, null); }
+    if (req.method !== 'POST') return send(res, 405, { error: 'Method not allowed' });
+    const body = await readBody(req);
+    let sid = req.headers['mcp-session-id'];
+    if (!sid || !sessions.has(sid)) { sid = crypto.randomUUID(); sessions.set(sid, { client: '' }); }
+    const out = await handleRpcBody(body, sessions.get(sid));
+    if (!out) return send(res, 202, null, { 'Mcp-Session-Id': sid });
+    return send(res, 200, out, { 'Mcp-Session-Id': sid });
+  }
+
+  if (p === '/openapi.json') return send(res, 200, openapi(`${url.protocol}//${req.headers.host}`));
+  if (!p.startsWith('/api/')) return serveStatic(req, res, p);
+  if (!authorized(req, url)) return send(res, 401, { error: 'Unauthorized' });
+
+  const body = ['POST', 'PUT', 'PATCH'].includes(req.method) ? await readBody(req) : {};
+  const key = `${req.method} ${p}`;
+  const src = body.source || 'ai';
+
+  if (key === 'GET /api/health') return send(res, 200, { ok: true, version: VERSION, dashboards: clients.size });
+  if (key === 'GET /api/state') return send(res, 200, publicState());
+  if (key === 'PUT /api/state') {
+    // Dashboard pushes its local copy after working offline; newest wins.
+    if ((body.updatedAt || 0) > state.updatedAt) {
+      state = { ...state, tasks: body.tasks || [], goal: body.goal || state.goal, focusLog: body.focusLog || state.focusLog };
+      commit();
+    }
+    return send(res, 200, publicState());
+  }
+  if (key === 'POST /api/ops') {
+    for (const op of [].concat(body.ops || body.op || [])) applyClientOp(op);
+    commit();
+    return send(res, 200, { ok: true, updatedAt: state.updatedAt });
+  }
+  if (key === 'POST /api/presence') { presence = { ...body, at: Date.now() }; return send(res, 204, null); }
+  if (key === 'GET /api/summary') return send(res, 200, await summary());
+  if (key === 'GET /api/tasks') {
+    const list = url.searchParams.get('list') || 'all';
+    return send(res, 200, state.tasks.filter((t) => (list === 'all' ? true : list === 'done' ? t.done : t.list === list && !t.done)));
+  }
+  if (key === 'POST /api/tasks') { const t = ops.addTask({ title: body.title, list: body.list, source: src }); commit(); return send(res, 201, t); }
+  const tm = p.match(/^\/api\/tasks\/(.+)$/);
+  if (tm && req.method === 'PATCH') { const t = ops.updateTask({ id: decodeURIComponent(tm[1]), ...body }); commit(); return send(res, 200, t); }
+  if (tm && req.method === 'DELETE') { const t = ops.deleteTask({ id: decodeURIComponent(tm[1]) }); commit(); return send(res, 200, t); }
+  if (key === 'PUT /api/goal') {
+    if (body.text != null) ops.setGoal({ text: body.text });
+    if (body.done != null) ops.goalDone({ done: body.done });
+    commit();
+    return send(res, 200, state.goal);
+  }
+  if (key === 'POST /api/commands') return send(res, 200, { result: command(body) });
+  if (key === 'GET /api/calendar/sources') return send(res, 200, state.calendarSources.map(({ name }) => ({ name })));
+  if (key === 'PUT /api/calendar/sources') {
+    state.calendarSources = (body.sources || []).filter((s) => s && /^(https?|webcal):\/\//.test(s.url)).map((s) => ({ name: String(s.name || 'Calendar'), url: s.url }));
+    calCache = { at: 0, events: [] };
+    commit();
+    return send(res, 200, { ok: true, count: state.calendarSources.length });
+  }
+  if (key === 'GET /api/calendar/events') return send(res, 200, { events: await calendarEvents(Number(url.searchParams.get('days') || 7), url.searchParams.has('refresh')) });
+  if (key === 'GET /api/stream') {
+    res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
+    res.write(`event: state\ndata: ${JSON.stringify(publicState())}\n\n`);
+    clients.add(res);
+    req.on('close', () => clients.delete(res));
+    return undefined;
+  }
+  return send(res, 404, { error: `No route for ${key}` });
+}
+
+function startHttp() {
+  return new Promise((resolve) => {
+    const server = http.createServer((req, res) => {
+      route(req, res).catch((e) => {
+        if (!res.headersSent) send(res, 400, { error: e.message });
+      });
+    });
+    server.on('error', (e) => {
+      if (e.code === 'EADDRINUSE') resolve(null);
+      else throw e;
+    });
+    server.listen(PORT, '127.0.0.1', () => resolve(server));
+  });
+}
+
+function startTunnel() {
+  const cf = spawn('cloudflared', ['tunnel', '--no-autoupdate', '--url', `http://127.0.0.1:${PORT}`], { stdio: ['ignore', 'pipe', 'pipe'] });
+  let shown = false;
+  const scan = (buf) => {
+    const m = buf.toString().match(/https:\/\/[a-z0-9-]+\.trycloudflare\.com/);
+    if (m && !shown) {
+      shown = true;
+      log('');
+      log('Public tunnel is up. For ChatGPT (Settings > Apps & Connectors > Create), use:');
+      log(`  MCP server URL:  ${m[0]}/mcp/${config.token}`);
+      log(`  OpenAPI (Custom GPT actions): ${m[0]}/openapi.json  (Bearer ${config.token})`);
+      log('This URL changes each time the tunnel restarts. Anyone with it can edit your tasks, so keep it private.');
+    }
+  };
+  cf.stdout.on('data', scan);
+  cf.stderr.on('data', scan);
+  cf.on('error', () => log('cloudflared is not installed. Install it with: brew install cloudflared'));
+  process.on('exit', () => cf.kill());
+}
+
+// ---------------------------------------------------------------- stdio MCP
+function startStdio(server) {
+  const rl = readline.createInterface({ input: process.stdin });
+  const session = { client: '' };
+  let queue = Promise.resolve();
+  // Handle messages in order, and finish pending replies before exiting when stdin closes.
+  rl.on('line', (line) => { queue = queue.then(() => handleLine(line)).catch((e) => log(e.message)); });
+  rl.on('close', () => queue.then(() => process.exit(0)));
+  async function handleLine(line) {
+    if (!line.trim()) return;
+    let msg;
+    try { msg = JSON.parse(line); } catch { return; }
+    let out;
+    if (server) {
+      out = await handleRpcBody(msg, session);
+    } else {
+      // Another bridge already owns the port: forward to it so there is one source of truth.
+      const r = await fetch(`http://127.0.0.1:${PORT}/mcp`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${config.token}`, ...(session.sid ? { 'Mcp-Session-Id': session.sid } : {}) },
+        body: JSON.stringify(msg),
+      });
+      session.sid = r.headers.get('mcp-session-id') || session.sid;
+      out = r.status === 202 ? null : await r.json();
+    }
+    if (out) process.stdout.write(`${JSON.stringify(out)}\n`);
+  }
+}
+
+const server = await startHttp();
+if (server) {
+  log(`Bridge running on http://localhost:${PORT}  (dashboard, REST at /api, MCP at /mcp)`);
+  log(`Access token: ${config.token}`);
+  log(`Data: ${STATE_FILE}`);
+} else if (!STDIO) {
+  log(`Port ${PORT} is already in use. Is another bridge running?`);
+  process.exit(1);
+}
+if (STDIO) startStdio(server);
+if (TUNNEL && server) startTunnel();
