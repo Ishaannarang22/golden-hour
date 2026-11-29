@@ -1,0 +1,163 @@
+// Background photo: daily/hourly/per-tab rotation, crossfade, credits, favorites and "peek" mode.
+import { PHOTOS } from './photos.js';
+import { settings, saveSettings, on, emit } from './store.js';
+import { h, iconEl, toast } from './ui.js';
+
+const STATE_KEY = 'gh.photoState';
+const PEEK_DELAY = 1400;
+let layers;
+let front = 0;
+let current = null;
+let history = [];
+
+function hash(str) {
+  let x = 2166136261;
+  for (let i = 0; i < str.length; i++) x = Math.imul(x ^ str.charCodeAt(i), 16777619);
+  return Math.abs(x);
+}
+
+function pool() {
+  const p = settings.photos;
+  let list = PHOTOS.filter((ph) => p.categories.includes(ph.category) && !p.hidden.includes(ph.id));
+  if (p.favoritesOnly) list = list.filter((ph) => p.favorites.includes(ph.id));
+  return list.length ? list : PHOTOS;
+}
+
+function periodKey() {
+  const d = new Date();
+  const day = `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
+  if (settings.photos.frequency === 'hourly') return `${day}-${d.getHours()}`;
+  if (settings.photos.frequency === 'tab') return `tab-${Date.now()}-${Math.random()}`;
+  return day;
+}
+
+function choose() {
+  const list = pool();
+  if (settings.photos.pinned) {
+    const pinned = PHOTOS.find((ph) => ph.id === settings.photos.pinned);
+    if (pinned) return pinned;
+  }
+  const key = periodKey();
+  const saved = JSON.parse(localStorage.getItem(STATE_KEY) || 'null');
+  if (saved && saved.key === key) {
+    const ph = list.find((x) => x.id === saved.id);
+    if (ph) return ph;
+  }
+  const ph = list[hash(key) % list.length];
+  localStorage.setItem(STATE_KEY, JSON.stringify({ key, id: ph.id }));
+  return ph;
+}
+
+function load(url) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.decoding = 'async';
+    img.onload = () => resolve(url);
+    img.onerror = reject;
+    img.src = url;
+  });
+}
+
+async function show(photo, { remember = true } = {}) {
+  if (!photo) return;
+  if (current && remember) history.push(current.id);
+  current = photo;
+  if (remember) localStorage.setItem(STATE_KEY, JSON.stringify({ key: periodKey(), id: photo.id }));
+  renderInfo();
+  const target = layers[1 - front];
+  try {
+    // Low-res first for an instant paint, then swap in the full image on the same layer.
+    await load(photo.preview).catch(() => null);
+    if (current !== photo) return;
+    target.style.backgroundImage = `url("${photo.preview}")`;
+    swap(target);
+    await load(photo.src);
+    if (current !== photo) return;
+    target.style.backgroundImage = `url("${photo.src}")`;
+  } catch {
+    toast('Could not load that photo. Skipping.');
+    next();
+  }
+  emit('photo', photo);
+}
+
+function swap(target) {
+  layers[front].classList.remove('show');
+  target.classList.add('show');
+  front = 1 - front;
+  document.body.classList.remove('loading');
+}
+
+export function next() {
+  const list = pool();
+  const i = current ? list.findIndex((p) => p.id === current.id) : -1;
+  show(list[(i + 1 + list.length) % list.length]);
+}
+export function prev() {
+  const id = history.pop();
+  const ph = PHOTOS.find((p) => p.id === id);
+  if (ph) show(ph, { remember: false });
+}
+
+function toggleFavorite() {
+  const favs = settings.photos.favorites;
+  const i = favs.indexOf(current.id);
+  if (i >= 0) favs.splice(i, 1); else favs.push(current.id);
+  saveSettings();
+  toast(i >= 0 ? 'Removed from favorites' : 'Added to favorites');
+  renderInfo();
+}
+function togglePin() {
+  settings.photos.pinned = settings.photos.pinned === current.id ? null : current.id;
+  saveSettings();
+  toast(settings.photos.pinned ? 'Photo pinned. It stays until you unpin it.' : 'Photo unpinned');
+  renderInfo();
+}
+
+// ---------- bottom-left: settings button + photo info ----------
+let infoEl;
+export function mountPhotoInfo(container, openSettings) {
+  const settingsBtn = h('button', { class: 'icon-btn settings-btn', title: 'Settings', 'aria-label': 'Settings', onclick: openSettings }, iconEl('settings'));
+  infoEl = h('div', { class: 'photo-info' });
+  container.append(settingsBtn, infoEl);
+  renderInfo();
+}
+
+function renderInfo() {
+  if (!infoEl || !current) return;
+  const fav = settings.photos.favorites.includes(current.id);
+  const pinned = settings.photos.pinned === current.id;
+  const title = h('div', { class: 'photo-title', title: 'Hover to see just the photo' }, current.title);
+  infoEl.replaceChildren(
+    title,
+    h('div', { class: 'peek-ring' }),
+    h('div', { class: 'photo-meta' },
+      h('span', { class: 'photo-credit' },
+        h('a', { href: current.page, target: '_blank', rel: 'noopener' }, `Photo by ${current.author}`),
+        current.license ? ` · ${current.license}` : ''),
+      h('button', { class: `icon-btn ${fav ? 'on' : ''}`, title: fav ? 'Unfavorite' : 'Favorite', onclick: toggleFavorite }, iconEl('heart')),
+      h('button', { class: `icon-btn ${pinned ? 'pinned' : ''}`, title: pinned ? 'Unpin photo' : 'Keep this photo', onclick: togglePin }, iconEl('pin')),
+      h('button', { class: 'icon-btn', title: 'Previous photo', onclick: prev }, iconEl('prev')),
+      h('button', { class: 'icon-btn', title: 'Next photo', onclick: next }, iconEl('next'))),
+  );
+  // Peek: hold the pointer on the location name and everything else fades away.
+  let timer;
+  title.addEventListener('mouseenter', () => { timer = setTimeout(() => document.body.classList.add('peek'), PEEK_DELAY); });
+  title.addEventListener('mouseleave', () => { clearTimeout(timer); });
+  infoEl.addEventListener('mouseleave', () => { clearTimeout(timer); document.body.classList.remove('peek'); });
+}
+
+export function initBackground() {
+  layers = [...document.querySelectorAll('.bg-layer')];
+  document.body.classList.toggle('motion', settings.photos.motion);
+  on('settings', () => document.body.classList.toggle('motion', settings.photos.motion));
+  show(choose(), { remember: false });
+  // Roll over to the next photo when the period changes while the tab stays open.
+  setInterval(() => {
+    if (settings.photos.pinned || settings.photos.frequency === 'tab') return;
+    const saved = JSON.parse(localStorage.getItem(STATE_KEY) || 'null');
+    if (!saved || saved.key !== periodKey()) show(choose(), { remember: false });
+  }, 60_000);
+}
+
+export const currentPhoto = () => current;

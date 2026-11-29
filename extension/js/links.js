@@ -1,0 +1,65 @@
+// Links popover (top left) and optional search box.
+import { settings, saveSettings } from './store.js';
+import { h, iconEl, setOpen, dismissible } from './ui.js';
+
+const ENGINES = {
+  google: 'https://www.google.com/search?q=',
+  duckduckgo: 'https://duckduckgo.com/?q=',
+  bing: 'https://www.bing.com/search?q=',
+  chatgpt: 'https://chatgpt.com/?q=',
+};
+
+function favicon(url) {
+  try {
+    return `https://www.google.com/s2/favicons?sz=64&domain=${new URL(url).hostname}`;
+  } catch {
+    return '';
+  }
+}
+
+export function initLinks() {
+  const root = document.getElementById('links');
+  const list = h('div', { class: 'links-list' });
+  const title = h('input', { class: 'field', placeholder: 'Name' });
+  const url = h('input', { class: 'field', placeholder: 'https://' });
+  const pop = h('div', { class: 'pop links-pop', hidden: true },
+    h('h3', {}, iconEl('links'), 'Links'),
+    list,
+    h('form', {
+      class: 'link-add',
+      onsubmit: (e) => {
+        e.preventDefault();
+        let u = url.value.trim();
+        if (!u) return;
+        if (!/^https?:\/\//.test(u)) u = `https://${u}`;
+        settings.links.push({ title: title.value.trim() || new URL(u).hostname, url: u });
+        saveSettings();
+        title.value = url.value = '';
+        render();
+      },
+    }, title, url, h('button', { class: 'icon-btn', title: 'Add link', type: 'submit' }, iconEl('plus'))),
+  );
+  const render = () => list.replaceChildren(...settings.links.map((l, i) =>
+    h('a', { class: 'link-row', href: l.url },
+      h('img', { src: favicon(l.url), alt: '' }), l.title,
+      h('button', {
+        class: 'icon-btn x', title: 'Remove',
+        onclick: (e) => { e.preventDefault(); settings.links.splice(i, 1); saveSettings(); render(); },
+      }, iconEl('close')))));
+  render();
+  const btn = h('button', { class: 'tile', onclick: () => setOpen(pop, pop.hidden) }, iconEl('links'), 'Links');
+  root.classList.add('anchor');
+  root.append(btn, pop);
+  dismissible(pop, () => setOpen(pop, false), [btn]);
+}
+
+export function initSearch() {
+  const form = document.getElementById('search');
+  const input = h('input', { placeholder: 'Search', 'aria-label': 'Search the web' });
+  form.append(iconEl('search'), input);
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const q = input.value.trim();
+    if (q) location.href = (ENGINES[settings.search.engine] || ENGINES.google) + encodeURIComponent(q);
+  });
+}
