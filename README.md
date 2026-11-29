@@ -17,6 +17,8 @@ A calm new-tab dashboard for Chrome, built around California photography. Big Pl
 
 **Sounds**: rainfall, thunderstorm, ocean, creek, forest, wind, campfire, train, binaural, white, pink and brown noise, all generated in the browser. You can also paste any audio stream URL.
 
+**Spotify**: sign in with your Spotify account inside Sounds, browse your playlists, Liked Songs and recent albums, or search. With Premium the dashboard controls playback on any open Spotify app (play, pause, skip, volume) and shows the current track. Without Premium, or with no Spotify app open, it plays in an embedded Spotify player. Any playlist can be set as your focus playlist so it starts with every focus session.
+
 **Today board** (press T): a full-screen list of today's tasks, your main goal and today's events.
 
 ### Keyboard shortcuts
@@ -40,7 +42,7 @@ A calm new-tab dashboard for Chrome, built around California photography. Big Pl
 
 The bridge stores tasks and the main goal in `~/.golden-hour/state.json` and pushes every change to open dashboards instantly. Assistants get these MCP tools:
 
-`get_dashboard`, `list_tasks`, `add_tasks`, `update_task`, `complete_task`, `delete_task`, `clear_completed`, `set_main_goal`, `complete_main_goal`, `get_calendar`, `start_focus`, `stop_focus`, `play_sound`, `stop_sound`, `next_photo`, `show_message`, `show_today_board`
+`get_dashboard`, `list_tasks`, `add_tasks`, `update_task`, `complete_task`, `delete_task`, `clear_completed`, `set_main_goal`, `complete_main_goal`, `get_calendar`, `start_focus`, `stop_focus`, `play_sound`, `stop_sound`, `play_spotify`, `stop_spotify`, `next_photo`, `show_message`, `show_today_board`
 
 Tasks added by an assistant carry a small label (ChatGPT, Claude, Friday) so you can tell where they came from.
 
@@ -79,6 +81,14 @@ It prints an MCP URL that ends in your access token. In ChatGPT, turn on develop
 
 For a Custom GPT, use `https://<tunnel>/openapi.json` as the Actions schema with Bearer authentication and the same token.
 
+### Spotify setup
+
+1. Load the extension, open Sounds, then the Spotify tab. It shows the exact Redirect URI to use.
+2. At developer.spotify.com/dashboard, create an app, tick Web API, and add that Redirect URI. For the bridge page also add `http://127.0.0.1:7788/spotify`.
+3. Paste the app's Client ID into the Spotify tab and click Log in with Spotify.
+
+Sign-in uses PKCE, so no client secret is stored anywhere. Assistants can then use `play_spotify` (for example "play my Deep Focus playlist") and `stop_spotify`.
+
 ### REST
 
 Local requests need no token. Remote requests need `Authorization: Bearer <token>`. The token is printed at startup and saved in `~/.golden-hour/config.json`.
@@ -116,6 +126,8 @@ extension/            Chrome extension (also served by the bridge at http://loca
   js/tasks.js         tasks panel
   js/focus.js         focus mode, timer, site blocker, tab stash
   js/sounds.js        Web Audio soundscapes
+  js/soundsui.js      Sounds panel, Spotify tab and now-playing pill
+  js/spotify.js       Spotify sign-in (PKCE) and Web API
   js/weather.js       Open-Meteo weather
   js/calendar.js      upcoming events
   js/ics.js           iCal parser (shared with the bridge)

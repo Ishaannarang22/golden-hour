@@ -11,7 +11,8 @@
     "declarativeNetRequest",
     "alarms",
     "tabs",
-    "notifications"
+    "notifications",
+    "identity"
   ],
   "host_permissions": [
     "http://localhost:7788/*",
@@ -20,7 +21,9 @@
     "https://geocoding-api.open-meteo.com/*",
     "https://calendar.google.com/*",
     "https://outlook.office365.com/*",
-    "https://outlook.live.com/*"
+    "https://outlook.live.com/*",
+    "https://api.spotify.com/*",
+    "https://accounts.spotify.com/*"
   ],
   "background": {
     "service_worker": "sw.js"

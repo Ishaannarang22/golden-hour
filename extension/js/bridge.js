@@ -7,6 +7,7 @@ import * as focus from './focus.js';
 import * as sound from './sounds.js';
 import { next as nextPhoto, currentPhoto } from './background.js';
 import { toggleBoard } from './board.js';
+import { playSpotifyQuery, stopSpotify, spotifyPlaying } from './soundsui.js';
 
 let es = null;
 let probeTimer = null;
@@ -49,6 +50,8 @@ function runCommand(cmd) {
     case 'sound.stop': sound.stop(); break;
     case 'photo.next': nextPhoto(); break;
     case 'board': toggleBoard(cmd.open !== false); break;
+    case 'spotify.play': sound.stop(); playSpotifyQuery(cmd.query); break;
+    case 'spotify.stop': stopSpotify(); break;
     case 'notify': toast(cmd.text, { timeout: 7000, kind: 'ai' }); break;
     default: break;
   }
@@ -60,7 +63,7 @@ function presence() {
   api('POST', '/api/presence', {
     focusMode: t.active,
     timer: t.active ? { phase: t.phase, running: t.running, minutesLeft: Math.ceil(t.left / 60_000) } : null,
-    sound: sound.playing(),
+    sound: sound.playing() || (spotifyPlaying() ? `Spotify: ${spotifyPlaying().track || spotifyPlaying().item.name}` : null),
     photo: currentPhoto()?.title,
   }).catch(() => {});
 }
@@ -106,6 +109,7 @@ export function initBridge() {
   on('timer', presence);
   on('sound', presence);
   on('photo', presence);
+  on('spotify-now', presence);
   setInterval(presence, 30_000);
   let lastUrl = settings.bridge.url + settings.bridge.token + settings.bridge.enabled;
   on('settings', () => {

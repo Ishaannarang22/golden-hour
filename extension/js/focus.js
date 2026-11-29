@@ -4,6 +4,7 @@ import { h, iconEl, toast } from './ui.js';
 import { setQuoteMode } from './quote.js';
 import { currentGoal } from './goal.js';
 import * as sound from './sounds.js';
+import { playSpotifyItem, spotifyPlaying } from './soundsui.js';
 
 const KEY = 'gh.timer';
 const R = 46;                          // ring radius in viewBox units
@@ -90,7 +91,8 @@ export function enter({ minutes: m, intent } = {}) {
   apply();
   start();
   const s = settings.timer.focusSound;
-  if (s && s !== 'none' && !sound.playing()) sound.play(s);
+  if (s === 'spotify' && settings.timer.focusSpotify && !spotifyPlaying()) playSpotifyItem(settings.timer.focusSpotify);
+  else if (s && s !== 'none' && s !== 'spotify' && !sound.playing() && !spotifyPlaying()) sound.play(s);
 }
 export function exit() {
   closeSegment();
