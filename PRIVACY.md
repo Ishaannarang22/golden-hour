@@ -33,4 +33,4 @@ The extension asks for some permissions only when you turn on the feature that n
 
 ## Contact and changes
 
-Questions: open an issue on the project's repository. If this policy changes, the date above changes with it.
+Questions: use the support link on the Golden Hour page in the Chrome Web Store. If this policy changes, the date above changes with it.

@@ -183,7 +183,7 @@ Unit tests cover agent cards, events, cron schedules, the iCal parser, and the b
 
 1. `npm run package` runs every test, then writes `dist/golden-hour-<version>.zip`.
 2. Upload the zip in the Chrome Web Store developer dashboard and paste the copy, screenshots and permission justifications from `store/LISTING.md`.
-3. Host `PRIVACY.md` at a public URL for the listing.
+3. Privacy policy URL for the listing: https://gist.github.com/Ishaannarang22/60ef565f4714fb3bcf8701eb0a73251b (public copy of `PRIVACY.md`).
 
 ## Run it
 
