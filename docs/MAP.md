@@ -72,7 +72,7 @@ Order on screen: Links, Focus, focus tools, Sounds, Notes, Search.
 | Block button (focus mode only) | Turning on asks for optional `declarativeNetRequest`; toggles `focusMode.blockSites`, applies block now if running | `extension/js/focus.js` | inline handler, then `block` |
 | Sounds tile (`data-widget="sounds"`) | Opens the Sounds panel. Replaced by the now-playing pill while anything plays | `extension/js/soundsui.js` | `initSoundsUI` |
 | Now-playing pill: label | Opens the Sounds panel | `extension/js/soundsui.js` | pill click handler |
-| Now-playing pill: play/pause | Remote Spotify pause/resume, embed stop, or soundscape stop/play last | `extension/js/soundsui.js` | `toggle` click handler |
+| Now-playing pill: play/pause | Remote Spotify pause/resume, embed stop, soundscape pause/resume (`togglePause` in `sounds.js`, keeps it loaded), or play the last scene | `extension/js/soundsui.js` | `toggle` click handler |
 | Now-playing pill: skip | Next track (remote Spotify only) | `extension/js/soundsui.js` | `sp.nextTrack` then `poll` |
 | Now-playing pill: volume (on hover) | Spotify device volume or Web Audio volume | `extension/js/soundsui.js` | `sp.volume` / `setVolume` in `sounds.js` |
 | Notes tile (`data-widget="notes"`) | Opens the Notes popover | `extension/js/notes.js` | `initNotes`, `renderList` |
@@ -198,7 +198,7 @@ Built by `mountPhotoInfo` and `renderInfo` in `extension/js/background.js`.
 
 ## 3. Popovers and panels
 
-All popovers are `.pop` elements from `extension/js/ui.js` helpers. Buttons call `toggleOpen(el)`, which decides by the `.open` class (`isPanelOpen`), not `hidden`, so a panel still fading out reopens on click. `setOpen(el, open)` unhides, forces a reflow, then adds `.open`; closing removes `.open` and sets `hidden` after the transition (or 450 ms). `dismissible(panel, onClose, ignore)` closes on outside pointerdown or Esc; each module registers it once.
+All popovers are `.pop` elements from `extension/js/ui.js` helpers. Buttons call `toggleOpen(el)`, which decides by the `.open` class (`isPanelOpen`), not `hidden`, so a panel still fading out reopens on click. `setOpen(el, open)` unhides, forces a reflow, then adds `.open`; closing removes `.open` and sets `hidden` after the transition (or 450 ms). `dismissible(panel, onClose, ignore)` closes on outside pointerdown or Esc and returns a function that removes its listeners. Most modules register it once at init; `renderGoal` in `goal.js` removes the previous one before registering again.
 
 | Popover | Module / function | Contents and actions |
 | --- | --- | --- |
@@ -256,7 +256,7 @@ Bus events: "listens" means `on(...)`, "emits" means `emit(...)`. `mutate` in `s
 | `links.js` | Links popover, search box | `initLinks`, `initSearch` | `store.js`, `ui.js` | none | none |
 | `focus.js` | Focus mode, timer state machine (`tick` every 250 ms via `setTimeout`, so it keeps running in background tabs), focus log, site blocker messages, tab stash, focus tools | `focusedToday`, `start`, `pause`, `reset`, `setPhase`, `enter`, `exit`, `isActive`, `initFocus`, `timerState` | `store.js`, `ui.js`, `quote.js`, `goal.js`, `stats.js`, `sounds.js`, `soundsui.js` | `settings`, `data`; window `storage` for `gh.timer` | `timer`, `data`, `op` |
 | `stats.js` | Focus Stats popover | `initStats` | `store.js`, `ui.js` | `data` | `settings` (goal select) |
-| `sounds.js` | Web Audio soundscapes and custom stream | `SCENES`, `play`, `stop`, `setVolume`, `playing`, `sceneLabel` | `store.js` | none | `sound` |
+| `sounds.js` | Web Audio soundscapes and custom stream; pause suspends the AudioContext | `SCENES`, `play`, `stop`, `setVolume`, `playing`, `isPaused`, `togglePause`, `sceneLabel` | `store.js` | none | `sound` |
 | `soundsui.js` | Sounds panel, now-playing pill, Spotify tab and playback (`spotify-now` only emitted when the now-playing value changes) | `playSpotifyItem`, `stopSpotify`, `playSpotifyQuery`, `initSoundsUI`, `spotifyPlaying` | `store.js`, `ui.js`, `sounds.js`, `spotify.js` | `sound`, `spotify` | `spotify-now` |
 | `spotify.js` | PKCE sign-in, token refresh, Web API calls | `redirectUri`, `isLoggedIn`, `me`, `login`, `completeRedirect`, `logout`, `api`, `loadProfile`, `isPremium`, `playlists`, `recent`, `search`, `state`, `devices`, `playContext`, `pause`, `resume`, `nextTrack`, `prevTrack`, `volume`, `likedUri`, `embedUrl` | `store.js` | none | `spotify` |
 | `weather.js` | Open-Meteo weather tile and popover, geolocation | `initWeather` | `store.js`, `ui.js` | none | `settings` (units, place) |
@@ -367,7 +367,7 @@ Database `golden-hour`, store `photos` (keyPath `id`), records `{ id: 'mine-...'
 | `data` | `data` | `store.js` `mutate`, `replaceData` (unless `silent`) | `goal.js`, `tasks.js`, `notes.js`, `widgets.js`, `stats.js`, `focus.js`, `board.js`, `cards.js` |
 | `op` | op object | `store.js` `mutate` when an op is given | `bridge.js` |
 | `timer` | timer state | `focus.js` `save` | `bridge.js` (presence) |
-| `sound` | `{ playing }` or `{ error }` | `sounds.js` `play`, `stop` | `soundsui.js`, `bridge.js` (presence) |
+| `sound` | `{ playing }` or `{ error }` | `sounds.js` `play`, `stop`, `togglePause` | `soundsui.js`, `bridge.js` (presence) |
 | `photo` | photo object | `background.js` `show` | `appearance.js` (photo tint), `bridge.js` (presence) |
 | `spotify` | `{ loggedIn, profile? }` | `spotify.js` `logout`, `loadProfile` | `soundsui.js` |
 | `spotify-now` | `{ name, track, playing }` or null | `soundsui.js` `renderAll` | `bridge.js` (presence) |
@@ -605,7 +605,7 @@ On the bridge page there is no `chrome.*`: no storage backup, bookmarks bar is s
 ## 12. Recipe: add a new widget or feature
 
 1. **Decide where state lives.** User preference: add a key to `DEFAULT_SETTINGS` in `extension/js/store.js` and change it with `saveSettings`. Something agents should read or write: add a key to `DEFAULT_DATA` and change it only through `mutate(fn, op)`.
-2. **Create the module.** `extension/js/<name>.js` with an `init<Name>(container)` that builds DOM with `h` and `iconEl` from `extension/js/ui.js`. Popovers: a `.pop` element inside an `.anchor` wrapper, opened with `toggleOpen` from the button, closed with `dismissible(pop, close, [button])` registered once. Copy `extension/js/notes.js` as the template.
+2. **Create the module.** `extension/js/<name>.js` with an `init<Name>(container)` that builds DOM with `h` and `iconEl` from `extension/js/ui.js`. Popovers: a `.pop` element inside an `.anchor` wrapper, opened with `toggleOpen` from the button, closed with `dismissible(pop, close, [button])` registered once (or call its returned remover before re-registering). Copy `extension/js/notes.js` as the template.
 3. **Place it.** Pass the region from `start()` in `extension/js/app.js` (`topLeft`, `topRight`, `#dock`, `#bottom-left`) and call your init before `applyVisibility()`. Respect the boot order notes in section 5. Add styles in `extension/css/app.css` near similar widgets.
 4. **Visibility toggle.** Put `data-widget="<key>"` on the wrapper, add `<key>: true` to `settings.show`, and add `toggle('show.<key>', 'Label')` to the General section in `SECTIONS` in `extension/js/settings.js`. If it should vanish in focus mode or downtime, add selectors to the `body.focus-mode` and `body.downtime` rules in `app.css` (and a `focusExtras` toggle if users should choose).
 5. **Settings section (optional).** Add an entry to `SECTIONS` and `NAV` in `settings.js`, built from `card`, `toggle`, `select`, `seg`, `number`, `text`.
@@ -655,4 +655,5 @@ Release:
 - **Clock skew.** Sync is "newest `updatedAt` wins" (`onServerState` in `bridge.js`, `PUT /api/state` in `server.mjs`), comparing the browser's clock with the bridge's. With a hosted bridge and a skewed clock, a dashboard can keep pushing its whole copy, or have its offline edits rejected.
 - **Offline push is wholesale.** `PUT /api/state` replaces tasks, goal, focus logs, widgets and notes with the client copy when it is newer, so agent changes made while the dashboard was offline are dropped. Cards and schedules are not part of the push.
 - **Bookmarks listeners.** `initBookmarks` attaches `chrome.bookmarks` change listeners only if the permission was already granted at page load, so after first enabling the bar, edits to bookmarks show up only after a reload.
+- **Bookmarks folder listeners.** `render` in `bookmarks.js` rebuilds every folder on each `settings` event and `folder` calls `dismissible` without removing the old listeners, so document listeners pile up over a long session.
 - **HTML cards differ by host.** In the extension the sandbox CSP blocks remote scripts; on the bridge page the `srcdoc` frame is not under that CSP, so a card that loads a CDN script works there but not in the extension. `bridge/AGENT_GUIDE.md` tells agents to inline scripts.
