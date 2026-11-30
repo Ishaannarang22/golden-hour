@@ -324,6 +324,26 @@ export const TESTS = [
     await until(() => $('#settings').hidden, 'settings closed', 2000);
   }],
 
+  ['Photos: State switches between California, Pennsylvania and both', async () => {
+    const { PHOTOS } = await modules('photos');
+    const stateOf = () => PHOTOS.find((p) => p.title === $('.photo-title').textContent)?.state;
+    const chips = () => $$('.settings-body .chips .chip').map((c) => c.firstChild.textContent);
+    click('.settings-btn');
+    await until(() => $('#settings.open'), 'settings open');
+    click('#settings nav [data-s="photos"]');
+    click(await until(() => byText('.seg button', 'Pennsylvania'), 'state control'));
+    await until(() => stateOf() === 'pa', 'background moves to Pennsylvania', 8000);
+    await until(() => chips().includes('Philadelphia') && !chips().includes('Golden Gate'), 'Pennsylvania places only');
+    expect($('.settings-body .sub').textContent.startsWith('Pennsylvania'), 'subtitle names the state');
+    click(byText('.seg button', 'California'));
+    await until(() => stateOf() === 'ca', 'background moves to California', 8000);
+    await until(() => chips().includes('Golden Gate') && !chips().includes('Philadelphia'), 'California places only');
+    click(byText('.seg button', 'Both'));
+    await until(() => chips().includes('Golden Gate') && chips().includes('Philadelphia'), 'both states');
+    key('Escape');
+    await until(() => $('#settings').hidden, 'settings closed', 2000);
+  }],
+
   ['Keyboard: K tasks, comma settings, T board, N next photo', async () => {
     key('k');
     await until(() => $('.tasks-pop.open'), 'tasks via K');
@@ -381,6 +401,18 @@ export const TESTS = [
     await until(() => d.body.classList.contains('downtime'), 'downtime');
     saveSettings({ balance: { ...settings.balance, enabled: false } });
     await until(() => !d.body.classList.contains('downtime'), 'uptime');
+  }],
+
+  ['Older saved places carry over and new places start on', async () => {
+    const saved = JSON.parse(localStorage.getItem('gh.settings'));
+    delete saved.photos.off;
+    saved.photos.categories = ['parks', 'coast'];
+    localStorage.setItem('gh.settings', JSON.stringify(saved));
+    await load();
+    const { settings } = await modules('store');
+    expect(!('categories' in settings.photos), 'old key removed');
+    expect(settings.photos.off.includes('goldengate') && settings.photos.off.includes('mine'), 'places that were off stay off');
+    expect(!settings.photos.off.includes('parks') && !settings.photos.off.includes('philly'), 'kept and new places are on');
   }],
 
   ['No uncaught errors during the whole run', async () => {

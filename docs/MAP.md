@@ -186,7 +186,7 @@ Built by `mountPhotoInfo` and `renderInfo` in `extension/js/background.js`.
 | Focus Mode | "Start focusing" button; showTasks, topTaskInCenter, Pomodoro/Count up; show during focus (links, calendar, widgets); timer lengths, long break interval, auto breaks, chime; site blocker toggle and list (`blockedSites`), blur; focus mantras, sound when focus starts; Stashed tabs with Restore (`stashes`) | Blocker toggle asks for `declarativeNetRequest`. Restore uses `chrome.tabs.create` |
 | Calendar | List of `calendar.sources` with remove; add form (`addCalendar`) | Emits `calendar-sources` |
 | Mantras | enabled, frequency (rarely 12%, often 40%, always); feeds (built-in, mine); My / Favorites / History (`mantrasCard`) | |
-| Photos | Rotation frequency, favorites only, slow drift; Places chips (`CATEGORIES`, includes `mine`); Gallery tabs All / History / Favorites / My photos, Add photo upload (`gallery`) | Upload adds `mine` to categories |
+| Photos | State (California / Pennsylvania / Both, `photos.region`), rotation frequency, favorites only, slow drift; Places chips for the chosen state (`places`, `CATEGORIES`, includes `mine`); Gallery tabs All / History / Favorites / My photos, Add photo upload (`gallery`) | Changing state re-renders the section and moves the background into that state; upload turns `mine` back on |
 | Quotes | My quotes (add/remove), Favorites, History (`quotesCard`, `customQuotes`) | |
 | Links & Bookmarks | newTab, stayOpen; bookmarks bar, icons only, top sites folder, manager shortcut; list of links with remove | Bookmarks bar asks for `bookmarks`, top sites folder for `topSites` |
 | Balance | enabled; hours preset or custom (`hourInput`); days weekdays/every/custom chips | |
@@ -245,8 +245,8 @@ Bus events: "listens" means `on(...)`, "emits" means `emit(...)`. `mutate` in `s
 | `app.js` | Entry point; boot order, `applyVisibility`, global shortcuts | none | almost every module | `settings` | none |
 | `store.js` | Settings, data, persistence (localStorage plus `chrome.storage.local` backup), bus, helpers | `DEFAULT_SETTINGS`, `settings`, `data`, `on`, `emit`, `restoreFromBackup`, `saveSettings`, `replaceData`, `mutate`, `today`, `uid`, `resetAll` | none | none | `settings`, `data`, `op` |
 | `ui.js` | DOM helper `h`, SVG icons, toasts, popover helpers, optional permissions | `h`, `icon`, `iconEl`, `toast`, `dismissible`, `setOpen`, `isPanelOpen`, `toggleOpen`, `ensurePermission`, `escapeHtml` | none | none | none |
-| `background.js` | Photo pool, rotation, crossfade, credits, favorites, pin, peek. `sized` swaps 3840 px URLs for 1920 px unless the screen needs more than 2200 px; `show` stops after 3 failed retries (`failures`) and shows one offline toast; `initBackground` waits at most 400 ms for IndexedDB photos | `allPhotos`, `photoHistory`, `next`, `prev`, `mountPhotoInfo`, `showPhoto`, `initBackground`, `currentPhoto` | `photos.js`, `userphotos.js`, `store.js`, `ui.js` | `settings` | `photo` |
-| `photos.js` | Generated list of 34 vivid Wikimedia photos (do not edit; `tools/build_photos.py`) | `PHOTOS` | none | none | none |
+| `background.js` | Photo pool, rotation, crossfade, credits, favorites, pin, peek. `sized` swaps 3840 px URLs for 1920 px unless the screen needs more than 2200 px; `show` stops after 3 failed retries (`failures`) and shows one offline toast; `initBackground` waits at most 400 ms for IndexedDB photos | `allPhotos`, `inRegion`, `photoHistory`, `next`, `prev`, `mountPhotoInfo`, `showPhoto`, `initBackground`, `currentPhoto` | `photos.js`, `userphotos.js`, `store.js`, `ui.js` | `settings` | `photo` |
+| `photos.js` | Generated list of 104 vivid Wikimedia photos (62 California, 42 Pennsylvania), each tagged with `state` (do not edit; `tools/build_photos.py`) | `PHOTOS` | none | none | none |
 | `userphotos.js` | User uploads in IndexedDB, downscaled to 3840 px JPEG | `loadUserPhotos`, `userPhotos`, `addUserPhotos`, `removeUserPhoto`, `renameUserPhoto` | none | none | none |
 | `clock.js` | Clock styles, greeting, name edit, clock menu, onboarding | `initClock`, `askName` | `store.js`, `ui.js`, `mantras.js` | `settings` | none |
 | `goal.js` | Daily main goal | `setGoal`, `toggleGoal`, `initGoal`, `currentGoal` | `store.js`, `ui.js` | `data` | `data`, `op` (via `mutate`) |
@@ -290,7 +290,7 @@ Boot order in `start()` (`extension/js/app.js`): `restoreFromBackup` (reloads th
 | `focusGoal` | `60` minutes per day |
 | `below` | `{ mode: 'goal', launchpad: false, launchpadSource: 'top' }` (`'top'` most visited or `'links'`) |
 | `show` | `links, focusButton, weather, focusStat, greeting, goal, quote, todo, calendar, sounds, notes, widgets` true; `search` false |
-| `photos` | `{ frequency: 'daily', categories: [10 built-in], favoritesOnly, favorites: [], hidden: [], pinned: null, motion: true }` |
+| `photos` | `{ frequency: 'daily', region: 'both', off: [places switched off], favoritesOnly, favorites: [], hidden: [], pinned: null, motion: true }`. Older saves with `categories` (places on) are migrated to `off` at load in `store.js` |
 | `timer` | `{ work: 25, short: 5, long: 15, longEvery: 4, autoBreaks: true, chime: true, focusSound: 'none', focusSpotify: null }` |
 | `spotify` | `{ clientId: '' }` |
 | `sound` | `{ volume: 0.5, last: 'rain', customUrl: '' }` |

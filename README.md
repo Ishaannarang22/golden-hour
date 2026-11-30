@@ -1,6 +1,6 @@
 # Golden Hour
 
-A calm new-tab dashboard for Chrome, built around California photography. Big Playfair Display clock, a daily main goal, tasks, a focus timer with soundscapes, weather and your calendar. A small local bridge lets ChatGPT, Claude, Friday or any other assistant read and update it over MCP or REST.
+A calm new-tab dashboard for Chrome, built around vivid photography of California and Pennsylvania (pick one state or both). Big Playfair Display clock, a daily main goal, tasks, a focus timer with soundscapes, weather and your calendar. A small local bridge lets ChatGPT, Claude, Friday or any other assistant read and update it over MCP or REST.
 
 ## What's on the screen
 
@@ -40,7 +40,7 @@ A calm new-tab dashboard for Chrome, built around California photography. Big Pl
 
 ## Photos
 
-34 vivid, high-resolution photos from Wikimedia Commons: Yosemite, waterfalls, the Golden Gate, San Francisco, Sonoma and Napa, Big Sur, Point Reyes, Tahoe, Shasta, Los Angeles and San Diego. Only colorful photos make the cut: gray, foggy and flat shots were removed after scoring every candidate for saturation and colorfulness (`tools/score_photos.swift`) and checking by eye. Each photo shows its location, photographer and license. To change the set, edit the `CURATED` list in `tools/build_photos.py` and run it again.
+104 vivid, high-resolution photos from Wikimedia Commons, 62 from California and 42 from Pennsylvania. Pick one state or both in Settings > Photos. California: Yosemite, Death Valley, Joshua Tree, Anza-Borrego, the redwoods, the Golden Gate, San Francisco, Sonoma and Napa, Big Sur, Point Reyes, Tahoe, Shasta, Los Angeles and San Diego. Pennsylvania: Pine Creek Gorge, the Delaware Water Gap, Bushkill Falls, Ohiopyle, Fallingwater, Longwood Gardens, the Poconos, Presque Isle, Gettysburg, Valley Forge, Philadelphia and Pittsburgh. Only colorful photos make the cut: gray, foggy and flat shots were removed after scoring every candidate for saturation and colorfulness (`tools/score_photos.swift`) and checking by eye. Each photo shows its location, photographer and license. To change the set, edit the `CALIFORNIA` or `PENNSYLVANIA` list in `tools/build_photos.py` and run it again.
 
 ## Connecting AI assistants
 

@@ -5,7 +5,7 @@ Copy for the developer dashboard. Upload `dist/golden-hour-<version>.zip` from `
 ## Basics
 
 - **Name:** Golden Hour: Calm New Tab
-- **Summary (132 max):** A calm California new tab: big clock, one daily goal, tasks, focus timer, soundscapes, Spotify, weather and calendar.
+- **Summary (132 max):** A calm new tab with California and Pennsylvania photos: big clock, daily goal, tasks, focus timer, soundscapes, weather, calendar.
 - **Category:** Productivity (alternative: Workflow & Planning)
 - **Language:** English
 - **Icon:** `extension/icons/icon128.png`
@@ -14,12 +14,12 @@ Copy for the developer dashboard. Upload `dist/golden-hour-<version>.zip` from `
 
 ## Description
 
-Golden Hour turns every new tab into a calm moment: a beautiful California photo, a big clock, and the one thing that matters today.
+Golden Hour turns every new tab into a calm moment: a beautiful photo of California or Pennsylvania, a big clock, and the one thing that matters today.
 
 Everything is free. No account, no ads, no tracking.
 
 WHAT YOU GET
-- Stunning photos of Yosemite, Big Sur, the Golden Gate, Sonoma, Tahoe and more, with the place and photographer always shown. Rest your pointer on the location to see just the photo.
+- Vivid photos of Yosemite, Big Sur, the Golden Gate, Tahoe, Ricketts Glen, Pine Creek Gorge, Philadelphia and more, from California, Pennsylvania or both, with the place and photographer always shown. Rest your pointer on the location to see just the photo.
 - A big clock, a greeting, and "What is your main goal for today?"
 - Tasks with Today, Inbox and Done, plus a full-screen Today board
 - Focus mode: a ring timer with breaks, focus stats, mantras, a site blocker and tab stash

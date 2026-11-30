@@ -256,7 +256,7 @@ const TOOLS = [
   { name: 'add_countdown', description: 'Add a countdown tile to an important date.', inputSchema: { type: 'object', properties: { title: str('What it is'), date: str('ISO date or date-time') }, required: ['title', 'date'] } },
   { name: 'add_note', description: 'Save a note to the dashboard Notes (top left). The first line is its title.', inputSchema: { type: 'object', properties: { text: str('Note text') }, required: ['text'] } },
   { name: 'list_notes', description: "Read the user's dashboard notes.", inputSchema: { type: 'object', properties: {} }, annotations: { readOnlyHint: true } },
-  { name: 'next_photo', description: 'Switch the background to the next California photo.', inputSchema: { type: 'object', properties: {} } },
+  { name: 'next_photo', description: 'Switch the background to the next photo.', inputSchema: { type: 'object', properties: {} } },
   { name: 'show_message', description: 'Show a short, calm message at the top of the dashboard (a nudge, reminder or encouragement).', inputSchema: { type: 'object', properties: { text: str('Message, under 120 characters') }, required: ['text'] } },
   { name: 'show_today_board', description: "Open (or close) the full-screen board of today's tasks.", inputSchema: { type: 'object', properties: { open: { type: 'boolean' } } } },
 ];
