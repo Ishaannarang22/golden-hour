@@ -2,7 +2,7 @@
 import { settings, saveSettings, data, replaceData, resetAll, emit, mutate, bridgeConfig } from './store.js';
 import { SCENES } from './sounds.js';
 import { h, iconEl, setOpen, toast, toggleOpen, ensurePermission } from './ui.js';
-import { allPhotos, photoHistory, showPhoto } from './background.js';
+import { allPhotos, inRegion, photoHistory, showPhoto } from './background.js';
 import { addUserPhotos, removeUserPhoto, userPhotos } from './userphotos.js';
 import { quoteHistory } from './quote.js';
 import { QUOTES } from './quotes.js';
@@ -11,10 +11,12 @@ import { FONTS } from './appearance.js';
 import { enter as startFocus } from './focus.js';
 
 const CATEGORIES = [
-  ['parks', 'National parks'], ['waterfalls', 'Waterfalls'], ['greenery', 'Greenery'], ['goldengate', 'Golden Gate'],
-  ['sf', 'San Francisco'], ['wine', 'Sonoma & Napa'], ['coast', 'Coast & beaches'], ['lakes', 'Mountains & lakes'],
-  ['socal', 'LA & San Diego'], ['desert', 'Desert'], ['mine', 'My photos'],
+  ['parks', 'Parks'], ['waterfalls', 'Waterfalls'], ['greenery', 'Forests & greenery'], ['lakes', 'Mountains & lakes'],
+  ['goldengate', 'Golden Gate'], ['sf', 'San Francisco'], ['wine', 'Sonoma & Napa'], ['coast', 'Coast & beaches'],
+  ['socal', 'LA & San Diego'], ['desert', 'Desert'],
+  ['philly', 'Philadelphia'], ['pittsburgh', 'Pittsburgh'], ['farmland', 'Farms & countryside'], ['mine', 'My photos'],
 ];
+const REGIONS = { both: 'California and Pennsylvania', ca: 'California', pa: 'Pennsylvania' };
 
 let panel;
 let body;
@@ -53,10 +55,10 @@ function select(path, title, options, desc) {
   sel.addEventListener('change', () => set(path, isNaN(Number(sel.value)) || sel.value === '' ? sel.value : Number(sel.value)));
   return h('label', { class: 'row' }, h('div', {}, h('div', { class: 'row-title' }, title), desc && h('div', { class: 'row-desc' }, desc)), sel);
 }
-function seg(path, title, options, desc) {
+function seg(path, title, options, desc, after) {
   const wrap = h('div', { class: 'seg' }, ...options.map(([v, l]) => h('button', {
     class: String(get(path)) === String(v) ? 'on' : '',
-    onclick: (e) => { set(path, v); wrap.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b === e.currentTarget)); },
+    onclick: (e) => { set(path, v); wrap.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b === e.currentTarget)); after?.(); },
   }, l)));
   return h('div', { class: 'row' }, h('div', {}, h('div', { class: 'row-title' }, title), desc && h('div', { class: 'row-desc' }, desc)), wrap);
 }
@@ -126,24 +128,12 @@ const SECTIONS = {
     stashes(),
   ],
   photos: () => [
-    ...head('Photos', 'California, rotating on your schedule.'),
+    ...head('Photos', `${REGIONS[settings.photos.region]}, rotating on your schedule.`),
     card('Rotation',
+      seg('photos.region', 'State', [['ca', 'California'], ['pa', 'Pennsylvania'], ['both', 'Both']], '', render),
       select('photos.frequency', 'New photo', [['daily', 'Every day'], ['hourly', 'Every hour'], ['tab', 'Every new tab']]),
       toggle('photos.favoritesOnly', 'Favorites only'), toggle('photos.motion', 'Slow drift', 'A gentle zoom on the photo')),
-    card('Places', h('div', { class: 'chips' }, ...CATEGORIES.filter(([id]) => id === 'mine' || allPhotos().some((p) => p.category === id)).map(([id, label]) => {
-      const on = settings.photos.categories.includes(id);
-      return h('button', {
-        class: `chip ${on ? 'on' : ''}`,
-        onclick: (e) => {
-          const c = settings.photos.categories;
-          if (on && c.length === 1) return toast('Keep at least one place');
-          settings.photos.categories = on ? c.filter((x) => x !== id) : [...c, id];
-          saveSettings();
-          e.currentTarget.classList.toggle('on');
-          render();
-        },
-      }, label, h('span', { class: 'n' }, allPhotos().filter((p) => p.category === id).length));
-    }))),
+    places(),
     gallery(),
   ],
   quotes: () => [
@@ -301,11 +291,30 @@ function hourInput(path) {
   return input;
 }
 
+// Place chips for the chosen state, with how many photos each holds there.
+function places() {
+  const pool = allPhotos().filter(inRegion);
+  const shown = CATEGORIES.filter(([id]) => id === 'mine' || pool.some((p) => p.category === id));
+  return card('Places', h('div', { class: 'chips' }, ...shown.map(([id, label]) => {
+    const on = !settings.photos.off.includes(id);
+    return h('button', {
+      class: `chip ${on ? 'on' : ''}`,
+      onclick: () => {
+        const off = settings.photos.off;
+        if (on && shown.filter(([x]) => !off.includes(x)).length === 1) return toast('Keep at least one place');
+        settings.photos.off = on ? [...off, id] : off.filter((x) => x !== id);
+        saveSettings();
+        render();
+      },
+    }, label, h('span', { class: 'n' }, pool.filter((p) => p.category === id).length));
+  })));
+}
+
 function gallery() {
   const favs = settings.photos.favorites;
   const byId = new Map(allPhotos().map((p) => [p.id, p]));
   const sets = {
-    all: allPhotos().filter((p) => !p.mine),
+    all: allPhotos().filter((p) => !p.mine && inRegion(p)),
     history: photoHistory().map((id) => byId.get(id)).filter(Boolean),
     favorites: favs.map((id) => byId.get(id)).filter(Boolean),
     mine: userPhotos(),
@@ -316,7 +325,7 @@ function gallery() {
     if (!upload.files.length) return;
     toast('Adding your photos\u2026');
     await addUserPhotos([...upload.files]);
-    if (!settings.photos.categories.includes('mine')) { settings.photos.categories.push('mine'); saveSettings(); }
+    if (settings.photos.off.includes('mine')) { settings.photos.off = settings.photos.off.filter((x) => x !== 'mine'); saveSettings(); }
     tabState.photos = 'mine';
     toast('Photos added to the rotation');
     render();

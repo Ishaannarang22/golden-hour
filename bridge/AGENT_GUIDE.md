@@ -1,6 +1,6 @@
 # Golden Hour: guide for agents
 
-Golden Hour is the user's new-tab page: a full-screen California photo with a big clock, a greeting, one main goal, a quote, and small tools in the corners. Every time they open a tab, they see it. You can put things there for them, ask them questions, and schedule what shows up and when.
+Golden Hour is the user's new-tab page: a full-screen landscape photo with a big clock, a greeting, one main goal, a quote, and small tools in the corners. Every time they open a tab, they see it. You can put things there for them, ask them questions, and schedule what shows up and when.
 
 Read this once per session with `get_guide`. Call `get_dashboard` to see what's on screen before changing it.
 

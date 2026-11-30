@@ -16,7 +16,8 @@ export const DEFAULT_SETTINGS = {
   },
   photos: {
     frequency: 'daily',            // 'tab' | 'hourly' | 'daily'
-    categories: ['parks', 'waterfalls', 'greenery', 'goldengate', 'sf', 'wine', 'coast', 'lakes', 'socal', 'desert'],
+    region: 'both',                // 'both' | 'ca' (California) | 'pa' (Pennsylvania)
+    off: [],                       // places switched off in Settings > Photos
     favoritesOnly: false,
     favorites: [],
     hidden: [],
@@ -108,6 +109,12 @@ function merge(base, extra) {
 }
 
 export const settings = merge(DEFAULT_SETTINGS, read('settings', {}));
+// Older versions stored the places that were on; store the ones that are off so new places start on.
+if (Array.isArray(settings.photos.categories)) {
+  const was = settings.photos.categories;
+  settings.photos.off = ['parks', 'waterfalls', 'greenery', 'goldengate', 'sf', 'wine', 'coast', 'lakes', 'socal', 'desert', 'mine'].filter((id) => !was.includes(id));
+  delete settings.photos.categories;
+}
 export let data = merge(DEFAULT_DATA, read('data', {}));
 
 export function saveSettings(patch) {

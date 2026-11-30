@@ -4,6 +4,8 @@ import { userPhotos, loadUserPhotos } from './userphotos.js';
 
 const HISTORY_KEY = 'gh.photoHistory';
 export const allPhotos = () => [...PHOTOS, ...userPhotos()];
+// Your own photos belong to every region.
+export const inRegion = (ph) => ph.mine || settings.photos.region === 'both' || ph.state === settings.photos.region;
 export const photoHistory = () => JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]');
 import { settings, saveSettings, on, emit } from './store.js';
 import { h, iconEl, toast } from './ui.js';
@@ -23,9 +25,9 @@ function hash(str) {
 
 function pool() {
   const p = settings.photos;
-  let list = allPhotos().filter((ph) => p.categories.includes(ph.category) && !p.hidden.includes(ph.id));
+  let list = allPhotos().filter((ph) => inRegion(ph) && !p.off.includes(ph.category) && !p.hidden.includes(ph.id));
   if (p.favoritesOnly) list = list.filter((ph) => p.favorites.includes(ph.id));
-  return list.length ? list : allPhotos();
+  return list.length ? list : allPhotos().filter(inRegion);
 }
 
 function periodKey() {
@@ -196,7 +198,11 @@ export async function initBackground() {
   addEventListener('offline', () => { offlineNoted = false; });
   layers = [...document.querySelectorAll('.bg-layer')];
   document.body.classList.toggle('motion', settings.photos.motion);
-  on('settings', () => document.body.classList.toggle('motion', settings.photos.motion));
+  on('settings', () => {
+    document.body.classList.toggle('motion', settings.photos.motion);
+    // Switching state in Settings moves the background there right away.
+    if (current && !inRegion(current) && current.id !== settings.photos.pinned) show(pool()[0]);
+  });
   show(choose(), { remember: false });
   // Roll over to the next photo when the period changes while the tab stays open.
   setInterval(() => {
