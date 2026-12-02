@@ -19,6 +19,7 @@
     [/catabus\.com\/InfoPoint\/rest\/StopDepartures\/Get\/512/, () => [{ StopId: 512, RouteDirections: [
       { RouteId: 43, Direction: 'Outbound', Departures: [dep(8, 5, 'Vairo Blvd/Colonnade Blvd')] },
     ] }]],
+    [/catabus\.com\/InfoPoint\/rest\/StopDepartures\/Get\/\d+/, () => [{ StopId: 0, RouteDirections: [] }]],
     [/catabus\.com\/InfoPoint\/rest\/Vehicles\//, () => [{ Name: '59', RouteId: 43, TripId: 1 }]],
     [/catabus\.com\/InfoPoint\/rest\/Routes\/GetVisibleRoutes/, () => [
       { RouteId: 43, RouteAbbreviation: 'V', LongName: 'Oakwood Ave/Vairo Blvd/Downtown', Color: 'FF6600', TextColor: 'FFFFFF' },

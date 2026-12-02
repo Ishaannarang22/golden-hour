@@ -169,7 +169,7 @@ Built by `mountPhotoInfo` and `renderInfo` in `extension/js/background.js`.
 | Overlay pills (`.ac-pills`, bottom center above quote) | One pill per `place: "overlay"` card. Click opens sheet | `extension/js/cards.js` | `openSheet` |
 | Overlay sheet | Full card. Close button, backdrop click or Esc | `extension/js/cards.js` | `setOpen(sheetEl, false)` |
 | Toasts (`#toasts`, top center) | Short messages, including agent `notify` | `extension/js/ui.js` | `toast` |
-| Bus times (`aside.transit`, fixed left middle, `data-widget="transit"`) | Frosted glass panel with the next three CATA buses at `settings.transit.stop`: route badge in the route's color, destination, clock time, live status (pulsing dot, minutes late or early when a tracked bus runs that trip, otherwise Scheduled) and a countdown (m:ss under ten minutes). Inbound/Outbound switch appears when the stop has a twin across the street. Footer shows freshness and links to CATA's live map. Hidden below 900 px wide and during peek | `extension/js/transit.js` | `poll`, `render`, `reconcile`, `renderHeader` |
+| Bus times (`aside.transit`, left middle until moved, `data-widget="transit"`) | Frosted glass panel with the next three CATA buses at `settings.transit.stop`: route badge in the route's color, destination, clock time, live status (pulsing dot, minutes late or early when a tracked bus runs that trip, otherwise Scheduled) and a countdown (m:ss under ten minutes). Inbound/Outbound switch appears when the stop has a twin across the street. Footer shows freshness and links to CATA's live map. Drag the header to move (`startMove`), the bottom-right grip to resize (`startResize`, CSS `zoom` on `.tr-card`, 0.75 to 1.6), double-click the header to reset (`resetPlacement`). Click the stop name for a stop search inside the panel (`togglePicker`, `showResults`). Hidden below 900 px wide and during peek | `extension/js/transit.js` | `poll`, `render`, `reconcile`, `renderHeader`, `place` |
 | Bookmarks bar (top) | Chrome bookmarks bar items, folders as popovers, optional Top sites folder and manager link | `extension/js/bookmarks.js` | `render`, `folder`, `link` |
 
 ### Today board (`#board`)
@@ -192,7 +192,7 @@ Built by `mountPhotoInfo` and `renderInfo` in `extension/js/background.js`.
 | Links & Bookmarks | newTab, stayOpen; bookmarks bar, icons only, top sites folder, manager shortcut; list of links with remove | Bookmarks bar asks for `bookmarks`, top sites folder for `topSites` |
 | Balance | enabled; hours preset or custom (`hourInput`); days weekdays/every/custom chips | |
 | Weather | Units; location with "Use my location" reset | |
-| Bus | `show.transit` toggle; stop search over every CATA stop (`busStop`) | Loads stops from CATA once a week |
+| Bus | `show.transit` toggle; stop search over every CATA stop (`busStop`); Size (`transit.scale`); Reset position (`resetPlacement`) | Loads stops from CATA once a week |
 | Agents | Allow HTML cards; per-agent Hide/Show cards; cards on dashboard with remove (op `card.dismiss`); schedules with cancel (op `schedule.cancel`); connect URLs | Reads `data.cards`, `data.schedules` |
 | Connections | Bridge enabled, URL, token, status (`setBridgeStatus` from `bridge.js`); how-to steps | |
 | Data | Export JSON (`exportAll`); import (`importAll`: saves settings, `replaceData` with a fresh `updatedAt`, emits `local-import`); "Reset this browser" (`resetAll`, which also clears the `chrome.storage.local` backup, plus `indexedDB.deleteDatabase('golden-hour')`, then reload) | A connected bridge keeps its own copy after Reset |
@@ -268,7 +268,7 @@ Bus events: "listens" means `on(...)`, "emits" means `emit(...)`. `mutate` in `s
 | `tasks.js` | Tasks popover, task CRUD, drag reorder | `addTask`, `updateTask`, `deleteTask`, `openTasks`, `initTasks` | `store.js`, `ui.js` | `data` | `data`, `op` |
 | `notes.js` | Notes popover and CRUD | `addNote`, `initNotes` | `store.js`, `ui.js` | `data` | `data`, `op` |
 | `widgets.js` | World clocks, countdowns, metrics, Add popover | `initWidgets` | `store.js`, `ui.js` | `data` | `data`, `op` |
-| `transit.js` | Bus times panel. Polls departures and vehicles every 15 s while the tab is visible (and at once on focus or back online); ticks every second from the last reply so a departed bus is replaced right away; keyed rows slide in and out | `initTransit`, `cataStops` | `store.js`, `ui.js`, `cata.js` | `settings` | `settings` (direction switch) |
+| `transit.js` | Bus times panel. Polls departures and vehicles every 15 s while the tab is visible (and at once on focus or back online); ticks every second from the last reply so a departed bus is replaced right away; keyed rows slide in and out. Move, resize and stop search; `place` re-applies the saved spot on settings changes and window resize, kept on screen | `initTransit`, `cataStops`, `resetPlacement` | `store.js`, `ui.js`, `cata.js` | `settings` | `settings` (direction switch) |
 | `cata.js` | CATA InfoPoint feed (`realtime.catabus.com/InfoPoint/rest`, public, CORS open): fetches plus pure helpers | `fetchDepartures`, `fetchVehicles`, `fetchRoutes`, `fetchStops`, `routeIndex`, `routeIdsIn`, `upcoming`, `countdown`, `clockTime`, `oppositeStop`, `splitStopName`, `msOf` | none | none | none |
 | `below.js` | Below-greeting switcher, search mode, events mode, Launchpad | `initBelow` | `store.js`, `ui.js`, `calendar.js`, `settings.js` | `settings`, `events` | `settings` |
 | `appearance.js` | Theme, fonts, labels, low performance, contrast, photo tint | `FONTS`, `tintFromImage`, `apply`, `initAppearance` | `store.js`, `background.js` | `settings`, `photo` | none |
@@ -311,7 +311,7 @@ Boot order in `start()` (`extension/js/app.js`): `restoreFromBackup` (reloads th
 | `linksOpts` | `{ newTab, stayOpen, bookmarksBar, iconsOnly: false, topSitesFolder: true, bookmarksManager: false }` |
 | `focusExtras` | `{ showTasks: true, topTaskInCenter: false, countUp: false, showLinks: true, showCalendar: true, showWidgets: false }` |
 | `search` | `{ engine: 'google' }` (also `duckduckgo`, `bing`, `chatgpt`) |
-| `transit` | `{ stop: 511 }` CATA stop id (511 Vairo Blvd at The Pointe Inbound, 512 Outbound) |
+| `transit` | `{ stop: 511, x: null, y: null, scale: 1 }`: CATA stop id (511 Vairo Blvd at The Pointe Inbound, 512 Outbound); panel top-left as a fraction of the window (null = default spot); size. Placement is written by assigning to `settings.transit` then `saveSettings()`, since a patch can't clear a value back to null |
 
 ### `data` (synced with the bridge)
 

@@ -415,7 +415,7 @@ export const TESTS = [
     expect(!settings.photos.off.includes('parks') && !settings.photos.off.includes('philly'), 'kept and new places are on');
   }],
 
-  ['Bus times: next three CATA buses, live countdown and direction switch', async () => {
+  ['Bus times: next three buses live, direction switch, move, resize and change stop', async () => {
     const { settings, saveSettings } = await modules('store');
     saveSettings({ show: { ...settings.show, transit: true }, transit: { stop: 511 } });
     const rows = () => $$('.transit .tr-row:not(.leave)');
@@ -429,6 +429,33 @@ export const TESTS = [
     expect(!rows()[1].classList.contains('live') && $('.tr-sub', rows()[1]).textContent.includes('Scheduled'), 'untracked bus is scheduled');
     click(await until(() => byText('.tr-dir button', 'Outbound'), 'direction switch'));
     await until(() => settings.transit.stop === 512 && rows().length === 1 && $('.tr-dest', rows()[0]).textContent.includes('Colonnade'), 'outbound side');
+
+    // Move by dragging the top, resize from the corner, double-click the top to put it back.
+    const ptr = (target, type, x, y) => target.dispatchEvent(new w.PointerEvent(type, { bubbles: true, button: 0, clientX: x, clientY: y }));
+    const head = $('.transit .tr-head');
+    const before = $('.transit').getBoundingClientRect();
+    ptr(head, 'pointerdown', before.left + 40, before.top + 10);
+    ptr(w, 'pointermove', before.left + 340, before.top + 110);
+    ptr(w, 'pointerup', before.left + 340, before.top + 110);
+    await until(() => settings.transit.x > 0 && settings.transit.y != null, 'position saved');
+    const moved = $('.transit').getBoundingClientRect();
+    expect(Math.abs(moved.left - before.left - 300) < 2 && Math.abs(moved.top - before.top - 100) < 2, `moved by the drag, got ${moved.left - before.left},${moved.top - before.top}`);
+    const grip = $('.transit .tr-resize').getBoundingClientRect();
+    ptr($('.transit .tr-resize'), 'pointerdown', grip.left + 5, grip.top + 5);
+    ptr(w, 'pointermove', grip.left + 85, grip.top + 5);
+    ptr(w, 'pointerup', grip.left + 85, grip.top + 5);
+    await until(() => settings.transit.scale > 1.2, 'size saved');
+    expect($('.transit').getBoundingClientRect().width > moved.width * 1.2, 'panel got bigger');
+    head.dispatchEvent(new w.MouseEvent('dblclick', { bubbles: true }));
+    await until(() => settings.transit.x == null && settings.transit.scale === 1 && !$('.transit').classList.contains('placed'), 'back to the default spot and size');
+
+    // Change the stop from the panel.
+    click('.transit .tr-stop');
+    const search = await until(() => !$('.transit .tr-pick').hidden && $('.transit .tr-search'), 'stop search');
+    type(search, 'pattee', false);
+    click(await until(() => byText('.transit .tr-results button', 'Pattee Transit Center'), 'search result'));
+    await until(() => settings.transit.stop === 1 && $('.transit .tr-pick').hidden && byText('.transit .tr-empty', 'No more buses'), 'new stop picked');
+    expect($('.transit .tr-stop').textContent === 'Pattee Transit Center' && !$$('.transit .tr-dir button').length, 'stop name, no direction switch');
     saveSettings({ show: { ...settings.show, transit: false }, transit: { stop: 511 } });
     await until(() => $('.transit').classList.contains('off'), 'hidden when switched off');
   }],

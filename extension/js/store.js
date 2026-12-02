@@ -52,7 +52,7 @@ export const DEFAULT_SETTINGS = {
   linksOpts: { newTab: false, stayOpen: false, bookmarksBar: false, iconsOnly: false, topSitesFolder: true, bookmarksManager: false },
   focusExtras: { showTasks: true, topTaskInCenter: false, countUp: false, showLinks: true, showCalendar: true, showWidgets: false },
   search: { engine: 'google' },
-  transit: { stop: 511 },        // CATA stop id (511 = Vairo Blvd at The Pointe Inbound)
+  transit: { stop: 511, x: null, y: null, scale: 1 },   // CATA stop id (511 = Vairo Blvd at The Pointe Inbound); spot (0-1) and size of the panel
 };
 
 const DEFAULT_DATA = {

@@ -89,7 +89,19 @@ export function oppositeStop(stops, stopId) {
   return stops.find((s) => s.Name === swapped) || null;
 }
 
-// "Vairo Blvd at The Pointe Inbound" -> { place: "Vairo Blvd at The Pointe", direction: "Inbound" }
+// Stops whose name has every word typed (in any order, ignoring case and periods), names that start with it first.
+export function matchStops(stops, query, n = 6) {
+  const norm = (s) => s.toLowerCase().replace(/\./g, '');
+  const words = norm(query).split(/\s+/).filter(Boolean);
+  if (!words.length) return [];
+  const first = words.join(' ');
+  return (stops || [])
+    .filter((s) => words.every((w) => norm(s.Name).includes(w)))
+    .sort((a, b) => Number(!norm(a.Name).startsWith(first)) - Number(!norm(b.Name).startsWith(first)))
+    .slice(0, n);
+}
+
+// "Vairo Blvd at The Pointe Inbound" ->{ place: "Vairo Blvd at The Pointe", direction: "Inbound" }
 export function splitStopName(name = '') {
   const m = /^(.*?)\s+(Inbound|Outbound)\b(.*)$/.exec(name);
   return m ? { place: `${m[1]}${m[3]}`.trim(), direction: m[2] } : { place: name, direction: '' };
