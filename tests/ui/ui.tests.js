@@ -415,6 +415,24 @@ export const TESTS = [
     expect(!settings.photos.off.includes('parks') && !settings.photos.off.includes('philly'), 'kept and new places are on');
   }],
 
+  ['Bus times: next three CATA buses, live countdown and direction switch', async () => {
+    const { settings, saveSettings } = await modules('store');
+    saveSettings({ show: { ...settings.show, transit: true }, transit: { stop: 511 } });
+    const rows = () => $$('.transit .tr-row:not(.leave)');
+    await until(() => rows().length === 3, 'three buses', 6000);
+    const routes = rows().map((r) => $('.tr-badge', r).textContent).join(',');
+    expect(routes === 'V,NV,V', `soonest first, got ${routes}`);
+    await until(() => $('.transit .tr-stop').textContent === 'Vairo Blvd at The Pointe', 'stop name without the direction');
+    const first = rows()[0];
+    expect(first.classList.contains('live') && $('.tr-sub', first).textContent.includes('2 min late'), 'tracked bus is live and late');
+    expect(/^\d:\d\d$/.test($('.tr-eta', first).textContent), `minutes and seconds under ten minutes, got ${$('.tr-eta', first).textContent}`);
+    expect(!rows()[1].classList.contains('live') && $('.tr-sub', rows()[1]).textContent.includes('Scheduled'), 'untracked bus is scheduled');
+    click(await until(() => byText('.tr-dir button', 'Outbound'), 'direction switch'));
+    await until(() => settings.transit.stop === 512 && rows().length === 1 && $('.tr-dest', rows()[0]).textContent.includes('Colonnade'), 'outbound side');
+    saveSettings({ show: { ...settings.show, transit: false }, transit: { stop: 511 } });
+    await until(() => $('.transit').classList.contains('off'), 'hidden when switched off');
+  }],
+
   ['No uncaught errors during the whole run', async () => {
     const errors = (w.__ghErrors || []).filter((e) => !/AudioContext|play\(\) failed|NotAllowedError/i.test(e));
     expect(!errors.length, `Errors: ${errors.join(' | ')}`);

@@ -18,6 +18,7 @@ To show its content, Golden Hour requests data from these services. None of them
 | Open-Meteo (open-meteo.com) | Weather and city search | Your approximate coordinates, or the city name you typed |
 | Google Fonts and Google's favicon service | Fonts and link icons | A normal font or icon request, including the domain of a link you saved |
 | Your calendar provider (Google, Outlook, iCloud) | Upcoming events, only if you add a private calendar link | A request to that link |
+| CATA (realtime.catabus.com) | Bus times, only if you turn them on in Settings > Bus | The number of the stop you picked |
 | Spotify | Music, only if you sign in to Spotify | Spotify sign-in and playback requests, handled under Spotify's privacy policy |
 
 Location is used only to look up local weather. You can type a city instead and the page will not ask for your location.

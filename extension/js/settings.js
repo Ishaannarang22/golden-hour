@@ -9,6 +9,7 @@ import { QUOTES } from './quotes.js';
 import { BUILTIN as MANTRA_LIST, history as mantraHistory, toggleFavorite as toggleMantraFav } from './mantras.js';
 import { FONTS } from './appearance.js';
 import { enter as startFocus } from './focus.js';
+import { cataStops } from './transit.js';
 
 const CATEGORIES = [
   ['parks', 'Parks'], ['waterfalls', 'Waterfalls'], ['greenery', 'Forests & greenery'], ['lakes', 'Mountains & lakes'],
@@ -93,7 +94,8 @@ const SECTIONS = {
       toggle('show.links', 'Links'), toggle('show.focusButton', 'Focus button'), toggle('show.search', 'Search box'),
       toggle('show.sounds', 'Sounds'), toggle('show.focusStat', 'Focused today'), toggle('show.calendar', 'Next event'),
       toggle('show.weather', 'Weather'), toggle('show.greeting', 'Greeting'), toggle('show.goal', 'Main goal'),
-      toggle('show.quote', 'Quote'), toggle('show.todo', 'Tasks'), toggle('show.notes', 'Notes'), toggle('show.widgets', 'Clocks, countdowns & metrics')),
+      toggle('show.quote', 'Quote'), toggle('show.todo', 'Tasks'), toggle('show.notes', 'Notes'), toggle('show.widgets', 'Clocks, countdowns & metrics'),
+      toggle('show.transit', 'Bus times')),
     card('Center',
       seg('clockStyle', 'Clock', [['digital', 'Clock'], ['percent', 'Percent'], ['analog', 'Analog']]),
       text('name', 'Your name'),
@@ -167,6 +169,12 @@ const SECTIONS = {
       select('weather.units', 'Units', [['f', 'Fahrenheit'], ['c', 'Celsius']]),
       h('div', { class: 'row' }, h('div', {}, h('div', { class: 'row-title' }, 'Location'), h('div', { class: 'row-desc' }, settings.weather.place?.name || 'Automatic')),
         settings.weather.place && h('button', { class: 'btn', onclick: () => { saveSettings({ weather: { ...settings.weather, place: null } }); localStorage.removeItem('gh.weather'); render(); } }, 'Use my location'))),
+  ],
+  bus: () => [
+    ...head('Bus', 'Live CATA departures for a State College stop.'),
+    card('Bus times',
+      toggle('show.transit', 'Show bus times', 'The next three buses, on the left. Updates every 15 seconds.'),
+      busStop()),
   ],
   appearance: () => [
     ...head('Appearance', 'Make it yours.'),
@@ -265,7 +273,7 @@ const SECTIONS = {
 };
 
 const NAV = [['general', 'General'], ['appearance', 'Appearance'], ['focus', 'Focus Mode'], ['calendar', 'Calendar'], ['mantras', 'Mantras'],
-  ['photos', 'Photos'], ['quotes', 'Quotes'], ['links', 'Links & Bookmarks'], ['balance', 'Balance'], ['weather', 'Weather'],
+  ['photos', 'Photos'], ['quotes', 'Quotes'], ['links', 'Links & Bookmarks'], ['balance', 'Balance'], ['weather', 'Weather'], ['bus', 'Bus'],
   ['agents', 'Agents'], ['connections', 'Connections'], ['data', 'Data'], ['help', 'Help']];
 
 const HOTKEYS = [['F', 'Focus mode on or off'], ['Space', 'Pause or resume the timer'], ['T', 'Today board'], ['K', 'Tasks'], ['N', 'Next photo'], [',', 'Settings'], ['/', 'Search'], ['Esc', 'Close panels, leave focus mode']];
@@ -283,6 +291,27 @@ let tipIndex = Math.floor(Math.random() * TIPS.length);
 function tipCard() {
   const text = h('span', {}, TIPS[tipIndex]);
   return card('Tip', h('div', { class: 'row' }, text, h('button', { class: 'btn', onclick: () => { tipIndex = (tipIndex + 1) % TIPS.length; text.textContent = TIPS[tipIndex]; } }, 'Next tip')));
+}
+
+// Pick any CATA stop by name. The panel offers the stop across the street as the other direction.
+function busStop() {
+  const current = h('div', { class: 'row-desc' }, `Stop ${settings.transit.stop}`);
+  const input = h('input', { class: 'field', placeholder: 'Search stops, e.g. Vairo or Pattee', 'aria-label': 'Search CATA stops' });
+  const results = h('div', { class: 'city-results' });
+  let all = [];
+  cataStops().then((list) => {
+    all = list;
+    const me = list.find((x) => x.StopId === settings.transit.stop);
+    if (me) current.textContent = me.Name;
+  }).catch(() => { current.textContent = "Can't reach CATA right now"; });
+  input.addEventListener('input', () => {
+    const q = input.value.trim().toLowerCase();
+    const hits = q ? all.filter((x) => x.Name.toLowerCase().includes(q)).slice(0, 8) : [];
+    results.replaceChildren(...hits.map((x) => h('button', {
+      onclick: () => { saveSettings({ transit: { ...settings.transit, stop: x.StopId } }); render(); },
+    }, h('span', {}, x.Name), h('small', {}, `#${x.StopId}`))));
+  });
+  return h('div', { class: 'row col' }, h('div', {}, h('div', { class: 'row-title' }, 'Stop'), current), input, results);
 }
 
 function hourInput(path) {

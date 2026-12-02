@@ -21,6 +21,7 @@ import { initBalance } from './balance.js';
 import { initNotes } from './notes.js';
 import { initBookmarks } from './bookmarks.js';
 import { initCards } from './cards.js';
+import { initTransit } from './transit.js';
 import { toast } from './ui.js';
 
 function applyVisibility() {
@@ -70,6 +71,7 @@ async function start() {
   initWeather();
   initCalendar();
   initWidgets(topRight);
+  initTransit();
   initBelow();
   initCards();
   initBoard();

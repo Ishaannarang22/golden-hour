@@ -5,7 +5,29 @@
   addEventListener('error', (e) => window.__ghErrors.push(String(e.message || e.error)));
   addEventListener('unhandledrejection', (e) => window.__ghErrors.push(`unhandled: ${e.reason?.message || e.reason}`));
 
+  // CATA bus feed: departures are relative to now so countdowns are predictable.
+  const dt = (ms) => `/Date(${ms}-0500)/`;
+  const dep = (mins, trip, desc, late = 0) => {
+    const at = Date.now() + mins * 60_000;
+    return { ETA: dt(at + late * 60_000), STA: dt(at), IsCompleted: false, Trip: { TripId: trip, InternetServiceDesc: desc } };
+  };
   const fixtures = [
+    [/catabus\.com\/InfoPoint\/rest\/StopDepartures\/Get\/511/, () => [{ StopId: 511, RouteDirections: [
+      { RouteId: 43, Direction: 'Inbound', Departures: [dep(3, 1, 'Campus & Downtown', 2), dep(33, 2, 'Campus & Downtown'), dep(63, 3, 'Campus & Downtown')] },
+      { RouteId: 25, Direction: 'Inbound', Departures: [dep(12, 4, 'Downtown')] },
+    ] }]],
+    [/catabus\.com\/InfoPoint\/rest\/StopDepartures\/Get\/512/, () => [{ StopId: 512, RouteDirections: [
+      { RouteId: 43, Direction: 'Outbound', Departures: [dep(8, 5, 'Vairo Blvd/Colonnade Blvd')] },
+    ] }]],
+    [/catabus\.com\/InfoPoint\/rest\/Vehicles\//, () => [{ Name: '59', RouteId: 43, TripId: 1 }]],
+    [/catabus\.com\/InfoPoint\/rest\/Routes\/GetVisibleRoutes/, () => [
+      { RouteId: 43, RouteAbbreviation: 'V', LongName: 'Oakwood Ave/Vairo Blvd/Downtown', Color: 'FF6600', TextColor: 'FFFFFF' },
+      { RouteId: 25, RouteAbbreviation: 'NV', LongName: 'Havershire/Vairo/Toftrees/Downtown', Color: '635f5f', TextColor: 'ffffff' },
+    ]],
+    [/catabus\.com\/InfoPoint\/rest\/Stops\/GetAllStops/, () => [
+      { StopId: 511, Name: 'Vairo Blvd at The Pointe Inbound' }, { StopId: 512, Name: 'Vairo Blvd at The Pointe Outbound' },
+      { StopId: 1, Name: 'Pattee Transit Center' },
+    ]],
     [/api\.open-meteo\.com\/v1\/forecast/, () => ({
       current: { temperature_2m: 64.2, apparent_temperature: 63, weather_code: 1, is_day: 1, wind_speed_10m: 6, relative_humidity_2m: 58 },
       daily: {
