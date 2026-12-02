@@ -1,7 +1,7 @@
 // Starts a real bridge on a spare port with a temporary data folder, then talks to it over HTTP and MCP.
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -113,4 +113,46 @@ test('security: foreign origins, proxied requests and path traversal are refused
   assert.equal((await fetch(`${BASE}/api/state`, { headers: { 'cf-connecting-ip': '1.2.3.4', Authorization: `Bearer ${token}` } })).status, 200);
   const trav = await fetch(`${BASE}/%2e%2e/bridge/server.mjs`);
   assert.notEqual(trav.status, 200);
+});
+
+test('agent key: only reads the dashboard and sets the top three', async () => {
+  const { agentKey } = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
+  const auth = { ...json, Authorization: `Bearer ${agentKey}`, 'x-forwarded-for': '1.2.3.4' };
+  const post = async (p, body = {}, headers = auth) => (await fetch(BASE + p, { method: 'POST', headers, body: JSON.stringify(body) })).status;
+  assert.equal(await post('/api/tools/get_dashboard'), 200);
+  assert.equal(await post('/api/tools/set_top_tasks', { tasks: [{ title: 'From my Dot' }] }), 200);
+  assert.equal(await post('/api/tools/list_notes'), 403);
+  assert.equal(await post('/api/ops', { op: { type: 'goal.clear' } }), 403);
+  assert.equal((await fetch(`${BASE}/api/state`, { headers: auth })).status, 403);
+  assert.equal(await post('/mcp', { jsonrpc: '2.0', id: 1, method: 'ping' }), 401);
+  assert.equal(await post('/api/tools/get_dashboard', {}, { ...auth, Origin: 'https://evil.example' }), 401, 'not from web pages');
+  assert.equal(await post('/api/tools/get_dashboard', {}, { ...auth, Authorization: 'Bearer wrong' }), 401);
+});
+
+test('public mode: local requests need the token too, and it stays on', async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'gh-public-'));
+  const port = PORT + 3000;
+  const env = { ...process.env, PORT: String(port), GOLDEN_HOUR_HOME: home };
+  const get = async (headers) => (await fetch(`http://127.0.0.1:${port}/api/state`, { headers })).status;
+  try {
+    for (const flags of [['--public'], []]) {
+      const p = spawn(process.execPath, ['bridge/server.mjs', ...flags], { env, stdio: 'ignore' });
+      try {
+        let status;
+        for (let i = 0; i < 50 && !status; i++) status = await get().catch(() => new Promise((r) => setTimeout(r, 100)));
+        assert.equal(status, 401);
+        const { token } = JSON.parse(fs.readFileSync(path.join(home, 'config.json'), 'utf8'));
+        assert.equal(await get({ Authorization: `Bearer ${token}` }), 200);
+      } finally {
+        p.kill();
+        await new Promise((r) => p.once('exit', r));
+      }
+    }
+    assert.equal(fs.statSync(path.join(home, 'config.json')).mode & 0o777, 0o600);
+    const run = (...a) => spawnSync(process.execPath, ['bridge/server.mjs', ...a], { env, encoding: 'utf8' });
+    const prompt = run('--dot', 'https://mini.example.ts.net/').stdout;
+    const { token, agentKey } = JSON.parse(fs.readFileSync(path.join(home, 'config.json'), 'utf8'));
+    assert.ok(prompt.includes('https://mini.example.ts.net/api/tools/set_top_tasks') && prompt.includes(agentKey) && !prompt.includes(token));
+    assert.equal(run('--dot', 'http://mini.example').status, 1, 'needs https');
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
 });
