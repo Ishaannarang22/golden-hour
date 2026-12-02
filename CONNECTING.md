@@ -117,6 +117,33 @@ The ChatGPT desktop app runs the bridge as a local MCP server, and its schedules
 
 5. Allow `get_dashboard` and `set_top_tasks` always when it asks, so the hourly runs don't stop to wait for you.
 
+### E. Top three tasks from your Dot, with your own computer off
+
+A ChatGPT Dot runs in the cloud, so the bridge needs a public HTTPS address on a Mac that stays on. Your Dot posts with its own key, which can only read the dashboard (tasks, main goal, calendar events) and set the top three.
+
+On that Mac, with Node and [Tailscale](https://tailscale.com/download) installed:
+
+1. Run the bridge in the background and require the token on every request. The setting stays on until you remove `public` from `~/.golden-hour/config.json`. Do this before the next step:
+
+   ```bash
+   node bridge/server.mjs --install --public
+   ```
+
+2. Give it a public address (Tailscale may ask you to allow Funnel):
+
+   ```bash
+   tailscale funnel --bg 7788
+   ```
+
+3. In Golden Hour, put the token from `~/.golden-hour/config.json` in Settings > Connections and turn the bridge on. On that Mac keep the default URL; elsewhere use the public address. Pick Top three in Settings > General > Below the center.
+4. Copy the prompt, with the key already in it, and paste it into your Dot:
+
+   ```bash
+   node bridge/server.mjs --dot https://<your-mac>.<your-tailnet>.ts.net | pbcopy
+   ```
+
+If that key ever leaks, delete `agentKey` from `config.json`, restart the bridge and copy the prompt again.
+
 ## 3. Host the bridge
 
 The bridge runs anywhere Node 18+ runs. Hosted, it listens on all interfaces and requires the token for every request.

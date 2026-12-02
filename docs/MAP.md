@@ -451,8 +451,9 @@ Agents trigger `command(cmd)` in `bridge/server.mjs`, which broadcasts SSE `comm
 ### Auth rules (`authorized`)
 
 1. If an `Origin` header is present it must match `ALLOWED_ORIGIN`: `chrome-extension://<32 letters a-p>` or `http(s)://localhost` / `127.0.0.1` with any port. Otherwise 401.
-2. If the server listens on 127.0.0.1/localhost and the request comes from loopback without proxy headers (`x-forwarded-for`, `cf-connecting-ip`, `cf-ray`), it is allowed with no token.
+2. If the server listens on 127.0.0.1/localhost and the request comes from loopback without proxy headers (`x-forwarded-for`, `cf-connecting-ip`, `cf-ray`), it is allowed with no token. `public: true` in `config.json` (set by `--public`) turns this off.
 3. Otherwise the token is required: path token (`/mcp/<token>`), `Authorization: Bearer`, or `?token=`. Compared with `timingSafeEqual`.
+4. `agentKey` (Bearer only, never from a page with an `Origin`) is checked first on `/api/`: POST `get_dashboard` and `set_top_tasks` work, anything else is 403. It does not work on `/mcp`. `--dot <https url>` prints a prompt with it.
 
 CORS headers are set for allowed origins. OPTIONS returns 204 with no auth.
 
@@ -469,7 +470,7 @@ CORS headers are set for allowed origins. OPTIONS returns 204 with no auth.
 | `GET /api/health` | authorized | `{ ok, version, dashboards }` |
 | `GET /api/tools` | authorized | Tool list with input schemas |
 | `GET /api/guide` | authorized | `bridge/AGENT_GUIDE.md` |
-| `POST /api/tools/<name>` | authorized | Call a tool; agent name from `X-Agent` header or `body.agent` |
+| `POST /api/tools/<name>` | authorized, or `agentKey` for `get_dashboard` and `set_top_tasks` | Call a tool; agent name from `X-Agent` header or `body.agent` |
 | `GET /api/state` | authorized | `publicState()` |
 | `PUT /api/state` | authorized | Client push after offline; newest `updatedAt` wins |
 | `POST /api/ops` | authorized | Apply client ops, commit, broadcast |
@@ -537,7 +538,7 @@ A 20 s `setInterval` at the bottom of `bridge/server.mjs`: `canvas.pruneExpired(
 
 | File | Contents |
 | --- | --- |
-| `config.json` | `{ token }`, created on first run, mode 0600 |
+| `config.json` | `{ token, agentKey, public? }`, created on first run, mode 0600 |
 | `state.json` | `tasks, goal, top, focusLog, focusSessions, widgets, notes, updatedAt, calendarSources, cards, events, schedules`. Written atomically via `state.json.tmp` |
 
 `publicState()` (what dashboards receive) excludes `events` and `calendarSources`.

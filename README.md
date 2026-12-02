@@ -105,7 +105,7 @@ Sign-in uses PKCE, so no client secret is stored anywhere. Assistants can then u
 
 ### REST
 
-Local requests need no token. Remote requests need `Authorization: Bearer <token>`. The token is printed at startup and saved in `~/.golden-hour/config.json`.
+Local requests need no token unless the bridge runs with `--public`. Remote requests need `Authorization: Bearer <token>`. The token is printed at startup and saved in `~/.golden-hour/config.json`.
 
 ```bash
 curl -X POST localhost:7788/api/tasks -H 'Content-Type: application/json' -d '{"title":"Book flights","list":"today"}'
