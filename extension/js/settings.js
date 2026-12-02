@@ -103,7 +103,7 @@ const SECTIONS = {
       text('name', 'Your name'),
       toggle('clock24', '24-hour clock'), toggle('showSeconds', 'Show seconds'), toggle('showAmPm', 'Show AM/PM')),
     card('Below the center',
-      seg('below.mode', 'Show', [['goal', 'Your #1 goal'], ['search', 'Search & Links'], ['events', 'Next events']]),
+      seg('below.mode', 'Show', [['goal', 'Your #1 goal'], ['top', 'Top three'], ['search', 'Search & Links'], ['events', 'Next events']]),
       toggle('below.launchpad', 'Launchpad', 'A row of sites under the clock'),
       seg('below.launchpadSource', 'Launchpad shows', [['top', 'Most visited'], ['links', 'My links']])),
     card('Search',
@@ -292,7 +292,7 @@ const HOTKEYS = [['F', 'Focus mode on or off'], ['Space', 'Pause or resume the t
 const TIPS = [
   'Double-click your name in the greeting to change it.',
   'Rest the pointer on the photo location for a moment to see just the photo.',
-  'Hover the area under the greeting to switch between your goal, search and next events.',
+  'Hover the area under the greeting to switch between your goal, top three, search and next events.',
   'Pin any Spotify playlist as your focus playlist and it starts with every session.',
   'Ask ChatGPT or Claude to "set my main goal" or "start a 50 minute focus session".',
   'Click Focused today to see your week of focus.',

@@ -50,6 +50,31 @@ test('tasks and goal through HTTP tools', async () => {
   assert.equal(dash.inboxCount, 1);
 });
 
+test('top three: an agent replaces them, checks made on the dashboard stick', async () => {
+  const set = (...titles) => tool('set_top_tasks', { tasks: titles.map((title) => ({ title })) }, 'codex-mcp-client');
+  const state = async () => (await (await fetch(`${BASE}/api/state`)).json()).top;
+  assert.equal((await set('A', 'B', 'C')).status, 200);
+  assert.equal((await set('A', 'B', 'C', 'D')).status, 400);
+  assert.equal((await set()).status, 400);
+  const first = await state();
+  assert.equal(first.source, 'chatgpt');
+  assert.equal(first.finished, undefined, 'the history stays on the bridge');
+  await fetch(`${BASE}/api/ops`, { method: 'POST', headers: json, body: JSON.stringify({ op: { type: 'top.done', id: first.items[0].id, done: true } }) });
+  const dash = JSON.parse((await tool('get_dashboard')).body.result);
+  assert.deepEqual(dash.topThree.map((t) => t.done), [true, false, false]);
+  assert.equal(dash.finishedTopTasks[0].title, 'A');
+  assert.match((await set('a', 'B', 'E')).body.result, /Already checked off, so send replacements: "a"/);
+  const next = await state();
+  assert.deepEqual(next.items.map((t) => [t.title, t.done]), [['a', true], ['B', false], ['E', false]]);
+  assert.equal(next.items[1].id, first.items[1].id, 'a kept task keeps its id');
+  // A dashboard that was offline sends an old list: its checks count, its list does not.
+  const offline = await (await fetch(`${BASE}/api/state`)).json();
+  offline.updatedAt = Date.now() + 1000;
+  offline.top.items = [{ ...next.items[1], done: true }, { id: 'old', title: 'Old', done: false }];
+  const merged = await (await fetch(`${BASE}/api/state`, { method: 'PUT', headers: json, body: JSON.stringify(offline) })).json();
+  assert.deepEqual(merged.top.items.map((t) => [t.title, t.done]), [['a', true], ['B', true], ['E', false]]);
+});
+
 test('cards, client events and get_events', async () => {
   await tool('put_card', { card: { id: 'q', title: 'Ok?', actions: [{ id: 'yes', label: 'Yes' }] } }, 'Bot');
   const ops = await fetch(`${BASE}/api/ops`, { method: 'POST', headers: json, body: JSON.stringify({ op: { type: 'card.event', cardId: 'q', eventType: 'action', action: 'yes' } }) });

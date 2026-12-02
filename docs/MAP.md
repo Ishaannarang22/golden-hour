@@ -118,11 +118,12 @@ Built by `initBelow` in `extension/js/below.js`, which wraps `#focus` and moves 
 
 | Control | What it does | Module | Handler |
 | --- | --- | --- | --- |
-| Switcher (3 icons, visible on hover) | Sets `settings.below.mode` to `goal`, `search` or `events` | `extension/js/below.js` | `apply` |
+| Switcher (4 icons, visible on hover) | Sets `settings.below.mode` to `goal`, `top`, `search` or `events` | `extension/js/below.js` | `apply` |
 | Goal prompt input | Enter sets today's goal | `extension/js/goal.js` | `renderPrompt`, `setGoal` |
 | Goal check | Toggle done, shows a cheer line | `extension/js/goal.js` | `toggleGoal` |
 | Goal text double-click | Inline edit | `extension/js/goal.js` | `editGoal` |
 | Goal `...` | Opens the goal menu | `extension/js/goal.js` | `renderGoal` |
+| Top three mode (`.top-mode`) | Frosted glass card (`.top-card`) with `data.top` from an agent: checkbox, title, why, and who updated it when. Checks send `top.done`. Empty: "Connect ChatGPT" (opens Settings > Connections) | `extension/js/top.js` | `buildTop`, `render` |
 | Search mode: big input | Enter searches with `settings.search.engine` | `extension/js/below.js` | `buildSearch` |
 | Search mode: quick links | First 8 of `settings.links` (respects `linksOpts.newTab`) | `extension/js/below.js` | `buildSearch` |
 | Events mode | Next 3 timed events with Join link, or "Connect a calendar" (opens Settings > Calendar) | `extension/js/below.js` | `buildEvents` |
@@ -273,7 +274,8 @@ Bus events: "listens" means `on(...)`, "emits" means `emit(...)`. `mutate` in `s
 | `agenda.js` | Calendar panel. Redraws only when its content changes | `initAgenda` | `store.js`, `ui.js`, `panel.js`, `calendar.js` | `events`, `settings` | none |
 | `transit.js` | Bus times panel. Polls departures and vehicles every 15 s while the tab is visible (and at once on focus or back online); ticks every second from the last reply so a departed bus is replaced right away; keyed rows slide in and out. Stop search | `initTransit`, `cataStops` | `store.js`, `ui.js`, `panel.js`, `cata.js` | `settings` | `settings` (direction switch) |
 | `cata.js` | CATA InfoPoint feed (`realtime.catabus.com/InfoPoint/rest`, public, CORS open): fetches plus pure helpers | `fetchDepartures`, `fetchVehicles`, `fetchRoutes`, `fetchStops`, `routeIndex`, `routeIdsIn`, `upcoming`, `countdown`, `clockTime`, `oppositeStop`, `splitStopName`, `msOf` | none | none | none |
-| `below.js` | Below-greeting switcher, search mode, events mode, Launchpad | `initBelow` | `store.js`, `ui.js`, `calendar.js`, `settings.js` | `settings`, `events` | `settings` |
+| `top.js` | Top three tasks set by an agent | `buildTop` | `store.js`, `ui.js`, `settings.js` | `data` | `data`, `op` |
+| `below.js` | Below-greeting switcher, search mode, events mode, Launchpad | `initBelow` | `store.js`, `ui.js`, `calendar.js`, `settings.js`, `top.js` | `settings`, `events` | `settings` |
 | `appearance.js` | Theme, fonts, labels, low performance, contrast, photo tint | `FONTS`, `tintFromImage`, `apply`, `initAppearance` | `store.js`, `background.js` | `settings`, `photo` | none |
 | `balance.js` | Downtime detection | `HOURS`, `isDowntime`, `initBalance` | `store.js` | `settings` | none |
 | `bookmarks.js` | Chrome bookmarks bar (extension only) | `initBookmarks` | `store.js`, `ui.js` | `settings`; `chrome.bookmarks` change events | none |
@@ -325,6 +327,7 @@ Boot order in `start()` (`extension/js/app.js`): `restoreFromBackup` (reloads th
 | --- | --- | --- |
 | `tasks` | `[{ id, title, done, list: 'today' or 'inbox', createdAt, doneAt, source }]` | `tasks.js`, bridge |
 | `goal` | `{ text, date: 'YYYY-MM-DD', done }` | `goal.js`, bridge |
+| `top` | `{ items: [{ id, title, why, done }], at, source }`. The bridge owns the list (and keeps the last 30 finished titles); dashboards only change `done` | `top.js`, bridge |
 | `focusLog` | `{ 'YYYY-MM-DD': seconds }` | `focus.js` `logFocus` |
 | `focusSessions` | `{ 'YYYY-MM-DD': count }` | `focus.js` `complete` |
 | `widgets` | `{ clocks: [{ id, label, tz }], countdowns: [{ id, title, date }], metrics: [{ id, label, value, unit, updatedAt }] }` | `widgets.js`, bridge |
@@ -391,6 +394,7 @@ Client op types sent on `op` (all handled by `applyClientOp` in `bridge/server.m
 | --- | --- |
 | `task.add`, `task.update`, `task.delete`, `task.order` | `tasks.js` |
 | `goal.set`, `goal.done`, `goal.clear` | `goal.js` |
+| `top.done` (`id`, `done`) | `top.js` |
 | `focus.log`, `focus.session` | `focus.js` |
 | `card.event` (`eventType`: action, check, reply), `card.dismiss` | `cards.js`, `settings.js` (Agents remove) |
 | `schedule.cancel` | `settings.js` (Agents) |
@@ -507,6 +511,7 @@ CORS headers are set for allowed origins. OPTIONS returns 204 with no auth.
 | `clear_completed` | Remove done tasks |
 | `set_main_goal` | Set today's goal |
 | `complete_main_goal` | Mark goal done or not |
+| `set_top_tasks` | Replace the top three (`ops.setTop`); a title finished in the last day stays checked |
 | `get_calendar` | Upcoming events from bridge-side sources |
 | `start_focus` | Command `focus.start` |
 | `stop_focus` | Command `focus.stop` |
@@ -533,7 +538,7 @@ A 20 s `setInterval` at the bottom of `bridge/server.mjs`: `canvas.pruneExpired(
 | File | Contents |
 | --- | --- |
 | `config.json` | `{ token }`, created on first run, mode 0600 |
-| `state.json` | `tasks, goal, focusLog, focusSessions, widgets, notes, updatedAt, calendarSources, cards, events, schedules`. Written atomically via `state.json.tmp` |
+| `state.json` | `tasks, goal, top, focusLog, focusSessions, widgets, notes, updatedAt, calendarSources, cards, events, schedules`. Written atomically via `state.json.tmp` |
 
 `publicState()` (what dashboards receive) excludes `events` and `calendarSources`.
 

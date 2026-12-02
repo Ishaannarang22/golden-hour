@@ -114,6 +114,23 @@ export const TESTS = [
     await until(() => isOpen($('#focus')), 'goal mode');
   }],
 
+  ['Top three: waits for an agent, shows the tasks, checks off', async () => {
+    const { data, replaceData, on } = await modules('store');
+    click('.below-switch [data-mode="top"]');
+    await until(() => byText('.below.top-mode .pill-btn', 'Connect ChatGPT'), 'offers to connect');
+    replaceData({ ...data, top: { at: Date.now() - 12 * 60_000, source: 'chatgpt', items: [{ id: 't1', title: 'Submit the lab', why: 'Due 11:59 PM', done: false }, { id: 't2', title: 'Reply to Sam', why: '', done: false }, { id: 't3', title: 'Book flights', why: '', done: false }] } });
+    await until(() => $$('.top-row').length === 3 && $('.top-why').textContent === 'Due 11:59 PM', 'three tasks');
+    expect($('.top-when').textContent === 'ChatGPT · updated 12 min ago', `freshness, got ${$('.top-when').textContent}`);
+    let op;
+    const off = on('op', (o) => { op = o; });
+    click('.top-row .check');
+    await until(() => $('.top-row').classList.contains('done'), 'checked off');
+    off();
+    expect(op.type === 'top.done' && op.id === 't1' && op.done === true, 'tells the bridge');
+    click('.below-switch [data-mode="goal"]');
+    await until(() => isOpen($('#focus')) && $('.below.top-mode').hidden, 'back to the goal');
+  }],
+
   ['Links: open, add and remove a link', async () => {
     click('#links .tile');
     const pop = await until(() => $('.links-pop.open'), 'links popover');

@@ -21,7 +21,7 @@ A calm new-tab dashboard for Chrome, built around vivid photography of Californi
 
 **Spotify**: sign in with your Spotify account inside Sounds, browse your playlists, Liked Songs and recent albums, or search. With Premium the dashboard controls playback on any open Spotify app (play, pause, skip, volume) and shows the current track. Without Premium, or with no Spotify app open, it plays in an embedded Spotify player. Any playlist can be set as your focus playlist so it starts with every focus session.
 
-**Dashboard extras**: clock styles (classic, percent of the day, analog), a switcher under the greeting (your goal, search and links, or next events), a Launchpad of top sites, Focus Stats (click "Focused today" for your week), and Add widgets for world clocks, countdowns and metrics. Notes live in the top left.
+**Dashboard extras**: clock styles (classic, percent of the day, analog), a switcher under the greeting (your goal, top three, search and links, or next events), a Launchpad of top sites, Focus Stats (click "Focused today" for your week), and Add widgets for world clocks, countdowns and metrics. Notes live in the top left.
 
 **Bus times** (Settings > Bus): a frosted glass panel on the left with the next three CATA buses at any State College stop, Vairo Blvd at The Pointe by default. It reads CATA's live tracking feed every 15 seconds, counts down to the second, marks buses that are being tracked live and how late they are, and switches between inbound and outbound with one click. Drag its top to move it, drag the bottom-right corner to resize it (double-click the top to put it back), and click the stop name to search for another stop.
 
@@ -54,7 +54,7 @@ Agents can place **cards** anywhere on the dashboard (text, lists, stats, progre
 
 The bridge stores tasks and the main goal in `~/.golden-hour/state.json` and pushes every change to open dashboards instantly. Assistants get these MCP tools:
 
-`get_guide`, `put_card`, `remove_card`, `list_cards`, `get_events`, `schedule`, `list_schedules`, `cancel_schedule`, `get_dashboard`, `list_tasks`, `add_tasks`, `update_task`, `complete_task`, `delete_task`, `clear_completed`, `set_main_goal`, `complete_main_goal`, `get_calendar`, `start_focus`, `stop_focus`, `play_sound`, `stop_sound`, `play_spotify`, `stop_spotify`, `set_metric`, `add_countdown`, `add_note`, `list_notes`, `next_photo`, `show_message`, `show_today_board`
+`get_guide`, `put_card`, `remove_card`, `list_cards`, `get_events`, `schedule`, `list_schedules`, `cancel_schedule`, `get_dashboard`, `list_tasks`, `add_tasks`, `update_task`, `complete_task`, `delete_task`, `clear_completed`, `set_main_goal`, `complete_main_goal`, `set_top_tasks`, `get_calendar`, `start_focus`, `stop_focus`, `play_sound`, `stop_sound`, `play_spotify`, `stop_spotify`, `set_metric`, `add_countdown`, `add_note`, `list_notes`, `next_photo`, `show_message`, `show_today_board`
 
 Tasks added by an assistant carry a small label (ChatGPT, Claude, Friday) so you can tell where they came from.
 
@@ -83,7 +83,9 @@ If a bridge is already running, the stdio process forwards to it, so everything 
 
 ### ChatGPT
 
-ChatGPT needs a public HTTPS address, so start the bridge with a tunnel (requires `cloudflared`):
+**Top three tasks, updated every hour.** The ChatGPT desktop app can keep the three tasks under the greeting up to date on a schedule, while your Mac is on and the app is open. [CONNECTING.md](CONNECTING.md) has the steps and the prompt.
+
+ChatGPT on the web needs a public HTTPS address, so start the bridge with a tunnel (requires `cloudflared`):
 
 ```bash
 node bridge/server.mjs --tunnel
@@ -137,6 +139,7 @@ extension/            Chrome extension (also served by the bridge at http://loca
   js/background.js    photos, rotation, credits, peek
   js/clock.js         clock, greeting, name prompt
   js/goal.js          main goal
+  js/top.js           top three tasks, set by an agent
   js/tasks.js         tasks panel
   js/focus.js         focus mode, timer, site blocker, tab stash
   js/sounds.js        Web Audio soundscapes

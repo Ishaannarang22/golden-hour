@@ -59,6 +59,7 @@ export const DEFAULT_SETTINGS = {
 const DEFAULT_DATA = {
   tasks: [],                       // {id, title, done, list:'today'|'inbox', createdAt, doneAt, source}
   goal: { text: '', date: '', done: false },
+  top: { items: [], at: 0, source: '' },   // top three, set by an agent: items [{id, title, why, done}]
   focusLog: {},                    // { 'YYYY-MM-DD': seconds }
   focusSessions: {},               // { 'YYYY-MM-DD': completed focus sessions }
   widgets: { clocks: [], countdowns: [], metrics: [] },
