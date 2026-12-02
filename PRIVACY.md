@@ -30,7 +30,7 @@ Location is used only to look up local weather. You can type a city instead and 
 
 ## Permissions
 
-The extension asks for some permissions only when you turn on the feature that needs them: bookmarks (bookmarks bar), top sites (Launchpad), tabs (tab stash) and site blocking (focus site blocker). See the store listing for why each permission is needed.
+The extension asks for some permissions only when you turn on the feature that needs them: bookmarks (bookmarks bar), top sites (Launchpad) and tabs (tab stash). Site blocking is granted at install, because Chrome does not let it be asked for later, but it only blocks the sites you list, during focus sessions you start with the blocker on. See the store listing for why each permission is needed.
 
 ## Contact and changes
 
