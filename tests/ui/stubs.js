@@ -29,6 +29,16 @@
       { StopId: 511, Name: 'Vairo Blvd at The Pointe Inbound' }, { StopId: 512, Name: 'Vairo Blvd at The Pointe Outbound' },
       { StopId: 1, Name: 'Pattee Transit Center' },
     ]],
+    [/calendar\.google\.com\/calendar\/ical\/test\//, () => {
+      const utc = (mins) => new Date(Date.now() + mins * 60_000).toISOString().replace(/[-:]|\.\d+/g, '');
+      const day = (n) => { const d = new Date(Date.now() + n * 86_400_000); return `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`; };
+      const ev = (title, ...lines) => ['BEGIN:VEVENT', `UID:${title}`, `SUMMARY:${title}`, ...lines, 'END:VEVENT'];
+      return ['BEGIN:VCALENDAR',
+        ...ev('Standup', `DTSTART:${utc(-5)}`, `DTEND:${utc(25)}`, 'URL:https://meet.google.com/abc'),
+        ...ev('Conference', `DTSTART;VALUE=DATE:${day(-1)}`, `DTEND;VALUE=DATE:${day(2)}`),
+        ...['A', 'B', 'C', 'D'].map((t, i) => ev(t, `DTSTART:${utc(1440 * (i + 1) + 60)}`, `DTEND:${utc(1440 * (i + 1) + 90)}`)).flat(),
+        'END:VCALENDAR'].join('\r\n');
+    }],
     [/api\.open-meteo\.com\/v1\/forecast/, () => ({
       current: { temperature_2m: 64.2, apparent_temperature: 63, weather_code: 1, is_day: 1, wind_speed_10m: 6, relative_humidity_2m: 58 },
       daily: {
@@ -44,7 +54,8 @@
   window.fetch = (input, init) => {
     const url = String(input?.url || input);
     const hit = fixtures.find(([re]) => re.test(url));
-    if (hit) return Promise.resolve(new Response(JSON.stringify(hit[1]()), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+    const body = hit?.[1]();
+    if (hit) return Promise.resolve(new Response(typeof body === 'string' ? body : JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } }));
     return realFetch(input, init);
   };
 

@@ -432,7 +432,7 @@ export const TESTS = [
 
     // Move by dragging the top, resize from the corner, double-click the top to put it back.
     const ptr = (target, type, x, y) => target.dispatchEvent(new w.PointerEvent(type, { bubbles: true, button: 0, clientX: x, clientY: y }));
-    const head = $('.transit .tr-head');
+    const head = $('.transit .gp-head');
     const before = $('.transit').getBoundingClientRect();
     ptr(head, 'pointerdown', before.left + 40, before.top + 10);
     ptr(w, 'pointermove', before.left + 340, before.top + 110);
@@ -440,8 +440,8 @@ export const TESTS = [
     await until(() => settings.transit.x > 0 && settings.transit.y != null, 'position saved');
     const moved = $('.transit').getBoundingClientRect();
     expect(Math.abs(moved.left - before.left - 300) < 2 && Math.abs(moved.top - before.top - 100) < 2, `moved by the drag, got ${moved.left - before.left},${moved.top - before.top}`);
-    const grip = $('.transit .tr-resize').getBoundingClientRect();
-    ptr($('.transit .tr-resize'), 'pointerdown', grip.left + 5, grip.top + 5);
+    const grip = $('.transit .gp-resize').getBoundingClientRect();
+    ptr($('.transit .gp-resize'), 'pointerdown', grip.left + 5, grip.top + 5);
     ptr(w, 'pointermove', grip.left + 85, grip.top + 5);
     ptr(w, 'pointerup', grip.left + 85, grip.top + 5);
     await until(() => settings.transit.scale > 1.2, 'size saved');
@@ -454,10 +454,41 @@ export const TESTS = [
     const search = await until(() => !$('.transit .tr-pick').hidden && $('.transit .tr-search'), 'stop search');
     type(search, 'pattee', false);
     click(await until(() => byText('.transit .tr-results button', 'Pattee Transit Center'), 'search result'));
-    await until(() => settings.transit.stop === 1 && $('.transit .tr-pick').hidden && byText('.transit .tr-empty', 'No more buses'), 'new stop picked');
+    await until(() => settings.transit.stop === 1 && $('.transit .tr-pick').hidden && byText('.transit .gp-empty', 'No more buses'), 'new stop picked');
     expect($('.transit .tr-stop').textContent === 'Pattee Transit Center' && !$$('.transit .tr-dir button').length, 'stop name, no direction switch');
     saveSettings({ show: { ...settings.show, transit: false }, transit: { stop: 511 } });
     await until(() => $('.transit').classList.contains('off'), 'hidden when switched off');
+  }],
+
+  ['Calendar panel: connect, events by day, join, move', async () => {
+    const { settings, saveSettings, emit } = await modules('store');
+    saveSettings({ show: { ...settings.show, agenda: true } });
+    await until(() => $('.agenda .cal-connect')?.textContent.includes('Connect a calendar'), 'offers to connect');
+    const [name, url] = $$('.agenda .cal-connect input');
+    name.value = 'School';
+    url.value = 'https://calendar.google.com/calendar/ical/test/basic.ics';
+    click(byText('.agenda .cal-connect button', 'Connect'));
+    await until(() => $$('.agenda .ag-row').length === 5, 'next five events', 6000);
+    const titles = $$('.agenda .ag-title').map((el) => el.textContent);
+    expect(titles[0] === 'Conference' && titles[1] === 'Standup', `today starts with the running all-day event, got ${titles.join(', ')}`);
+    expect($('.agenda .ag-day').textContent === 'Today', 'an event from an earlier day is listed under today');
+    const standup = $$('.agenda .ag-row')[1];
+    expect(standup.classList.contains('now') && $('.ag-join', standup).href === 'https://meet.google.com/abc', 'running meeting has a Join link');
+    expect($('.agenda .ag-more').textContent === '1 more this week', 'counts the rest');
+    expect($('.agenda .gp-foot').textContent === 'Updated just now', `freshness, got ${$('.agenda .gp-foot').textContent}`);
+    const before = $('.agenda').getBoundingClientRect();
+    const ptr = (target, type, x, y) => target.dispatchEvent(new w.PointerEvent(type, { bubbles: true, button: 0, clientX: x, clientY: y }));
+    ptr($('.agenda .gp-head'), 'pointerdown', before.left + 40, before.top + 10);
+    ptr(w, 'pointermove', before.left - 160, before.top - 40);
+    ptr(w, 'pointerup', before.left - 160, before.top - 40);
+    await until(() => settings.agenda.x > 0 && settings.transit.x == null, 'own position saved');
+    expect(Math.abs($('.agenda').getBoundingClientRect().left - before.left + 200) < 2, 'moved by the drag');
+    $('.agenda .gp-head').dispatchEvent(new w.MouseEvent('dblclick', { bubbles: true }));
+    await until(() => settings.agenda.x == null && !$('.agenda').classList.contains('placed'), 'back to the default spot');
+    settings.calendar.sources.length = 0;
+    saveSettings({ show: { ...settings.show, agenda: false } });
+    emit('calendar-sources');
+    await until(() => $('.agenda').classList.contains('off'), 'hidden when switched off');
   }],
 
   ['No uncaught errors during the whole run', async () => {

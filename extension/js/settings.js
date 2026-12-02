@@ -9,7 +9,8 @@ import { QUOTES } from './quotes.js';
 import { BUILTIN as MANTRA_LIST, history as mantraHistory, toggleFavorite as toggleMantraFav } from './mantras.js';
 import { FONTS } from './appearance.js';
 import { enter as startFocus } from './focus.js';
-import { cataStops, resetPlacement } from './transit.js';
+import { cataStops } from './transit.js';
+import { resetPlacement } from './panel.js';
 import { matchStops } from './cata.js';
 
 const CATEGORIES = [
@@ -96,7 +97,7 @@ const SECTIONS = {
       toggle('show.sounds', 'Sounds'), toggle('show.focusStat', 'Focused today'), toggle('show.calendar', 'Next event'),
       toggle('show.weather', 'Weather'), toggle('show.greeting', 'Greeting'), toggle('show.goal', 'Main goal'),
       toggle('show.quote', 'Quote'), toggle('show.todo', 'Tasks'), toggle('show.notes', 'Notes'), toggle('show.widgets', 'Clocks, countdowns & metrics'),
-      toggle('show.transit', 'Bus times')),
+      toggle('show.transit', 'Bus times'), toggle('show.agenda', 'Calendar panel')),
     card('Center',
       seg('clockStyle', 'Clock', [['digital', 'Clock'], ['percent', 'Percent'], ['analog', 'Analog']]),
       text('name', 'Your name'),
@@ -163,6 +164,12 @@ const SECTIONS = {
       h('div', {}, h('div', { class: 'row-title' }, s.name), h('div', { class: 'row-desc' }, `${s.url.slice(0, 48)}…`)),
       h('button', { class: 'icon-btn', title: 'Remove', onclick: () => { settings.calendar.sources.splice(i, 1); saveSettings(); emit('calendar-sources'); render(); } }, iconEl('trash')))),
     addCalendar()),
+    card('Calendar panel',
+      toggle('show.agenda', 'Show calendar panel', 'Your next events in a glass panel.'),
+      seg('agenda.scale', 'Size', [[0.85, 'Small'], [1, 'Medium'], [1.3, 'Large']], "Or drag the panel's bottom-right corner"),
+      h('div', { class: 'row' },
+        h('div', {}, h('div', { class: 'row-title' }, 'Position'), h('div', { class: 'row-desc' }, 'Drag the top of the panel to move it')),
+        h('button', { class: 'btn', onclick: () => { resetPlacement('agenda'); render(); } }, 'Reset'))),
   ],
   weather: () => [
     ...head('Weather', 'From Open-Meteo, no account needed.'),
@@ -179,7 +186,7 @@ const SECTIONS = {
       seg('transit.scale', 'Size', [[0.85, 'Small'], [1, 'Medium'], [1.3, 'Large']], "Or drag the panel's bottom-right corner"),
       h('div', { class: 'row' },
         h('div', {}, h('div', { class: 'row-title' }, 'Position'), h('div', { class: 'row-desc' }, 'Drag the top of the panel to move it. Double-click it to put it back.')),
-        h('button', { class: 'btn', onclick: () => { resetPlacement(); render(); } }, 'Reset'))),
+        h('button', { class: 'btn', onclick: () => { resetPlacement('transit'); render(); } }, 'Reset'))),
   ],
   appearance: () => [
     ...head('Appearance', 'Make it yours.'),

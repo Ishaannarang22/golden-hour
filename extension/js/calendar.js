@@ -8,6 +8,7 @@ const TTL = 10 * 60_000;
 let root;
 let pop;
 let events = [];
+let loadedAt = 0;               // when the events shown were fetched
 
 async function fromBridge() {
   const b = bridgeConfig();
@@ -33,12 +34,14 @@ export async function refreshEvents(force = false) {
   const cached = JSON.parse(localStorage.getItem(CACHE) || 'null');
   if (cached && (!navigator.onLine || (!force && Date.now() - cached.at < TTL))) {
     events = cached.events;
+    loadedAt = cached.at;
   } else if (settings.calendar.sources.length) {
     try {
       events = await direct().catch(fromBridge);
-      localStorage.setItem(CACHE, JSON.stringify({ at: Date.now(), events }));
+      loadedAt = Date.now();
+      localStorage.setItem(CACHE, JSON.stringify({ at: loadedAt, events }));
     } catch {
-      if (cached) events = cached.events;
+      if (cached) { events = cached.events; loadedAt = cached.at; }
       if (navigator.onLine) toast('Could not load your calendar. Check the iCal link in Settings > Calendar.');
     }
   } else {
@@ -48,8 +51,8 @@ export async function refreshEvents(force = false) {
   emit('events', events);
 }
 
-const timeFmt = (ms) => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-function dayLabel(ms) {
+export const timeFmt = (ms) => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: !settings.clock24 });
+export function dayLabel(ms) {
   const d = new Date(ms);
   const t = new Date();
   const diff = Math.round((new Date(d.toDateString()) - new Date(t.toDateString())) / 86_400_000);
@@ -57,7 +60,7 @@ function dayLabel(ms) {
   if (diff === 1) return 'Tomorrow';
   return d.toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' });
 }
-function relative(ms) {
+export function relative(ms) {
   const m = Math.round((ms - Date.now()) / 60_000);
   if (m <= 0) return 'now';
   if (m < 60) return `in ${m} min`;
@@ -70,7 +73,7 @@ function nextEvent() {
   return events.find((e) => !e.allDay && e.end > now);
 }
 
-function connectView() {
+export function connectView() {
   const name = h('input', { class: 'field', placeholder: 'Name (e.g. Work)' });
   const url = h('input', { class: 'field', placeholder: 'Secret iCal address (.ics)' });
   return h('div', { class: 'cal-connect' },
@@ -125,6 +128,7 @@ function render() {
 }
 
 export const upcomingEvents = () => events;
+export const eventsAt = () => loadedAt;
 
 export function initCalendar() {
   root = document.getElementById('next-event');
