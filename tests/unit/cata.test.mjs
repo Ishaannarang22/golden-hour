@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { msOf, upcoming, countdown, oppositeStop, splitStopName, routeIndex, routeIdsIn } from '../../extension/js/cata.js';
+import { msOf, upcoming, countdown, oppositeStop, splitStopName, routeIndex, routeIdsIn, matchStops } from '../../extension/js/cata.js';
 
 const now = Date.UTC(2026, 11, 2, 0, 30);
 const dt = (ms) => `/Date(${ms}-0500)/`;
@@ -44,4 +44,13 @@ test('stops: the other side of the street and the name without its direction', (
   assert.equal(oppositeStop(stops, 9), null);
   assert.deepEqual(splitStopName('Vairo Blvd at The Pointe Inbound'), { place: 'Vairo Blvd at The Pointe', direction: 'Inbound' });
   assert.deepEqual(splitStopName('Pattee Transit Center'), { place: 'Pattee Transit Center', direction: '' });
+});
+
+test('stop search: every word, any order, ignoring case and periods; prefix matches first', () => {
+  const stops = [{ Name: 'S Atherton near S Allen Street' }, { Name: 'E. College Ave at S. Allen Street' }, { Name: 'Allen St at Calder Way' }, { Name: 'Pattee Transit Center Eastbound' }];
+  assert.deepEqual(matchStops(stops, 'college allen').map((s) => s.Name), ['E. College Ave at S. Allen Street']);
+  assert.deepEqual(matchStops(stops, 'e college').map((s) => s.Name), ['E. College Ave at S. Allen Street']);
+  assert.equal(matchStops(stops, 'allen')[0].Name, 'Allen St at Calder Way');
+  assert.deepEqual(matchStops(stops, '  '), []);
+  assert.equal(matchStops(stops, 'allen', 2).length, 2);
 });

@@ -9,7 +9,8 @@ import { QUOTES } from './quotes.js';
 import { BUILTIN as MANTRA_LIST, history as mantraHistory, toggleFavorite as toggleMantraFav } from './mantras.js';
 import { FONTS } from './appearance.js';
 import { enter as startFocus } from './focus.js';
-import { cataStops } from './transit.js';
+import { cataStops, resetPlacement } from './transit.js';
+import { matchStops } from './cata.js';
 
 const CATEGORIES = [
   ['parks', 'Parks'], ['waterfalls', 'Waterfalls'], ['greenery', 'Forests & greenery'], ['lakes', 'Mountains & lakes'],
@@ -173,8 +174,12 @@ const SECTIONS = {
   bus: () => [
     ...head('Bus', 'Live CATA departures for a State College stop.'),
     card('Bus times',
-      toggle('show.transit', 'Show bus times', 'The next three buses, on the left. Updates every 15 seconds.'),
-      busStop()),
+      toggle('show.transit', 'Show bus times', 'The next three buses. Updates every 15 seconds.'),
+      busStop(),
+      seg('transit.scale', 'Size', [[0.85, 'Small'], [1, 'Medium'], [1.3, 'Large']], "Or drag the panel's bottom-right corner"),
+      h('div', { class: 'row' },
+        h('div', {}, h('div', { class: 'row-title' }, 'Position'), h('div', { class: 'row-desc' }, 'Drag the top of the panel to move it. Double-click it to put it back.')),
+        h('button', { class: 'btn', onclick: () => { resetPlacement(); render(); } }, 'Reset'))),
   ],
   appearance: () => [
     ...head('Appearance', 'Make it yours.'),
@@ -305,8 +310,7 @@ function busStop() {
     if (me) current.textContent = me.Name;
   }).catch(() => { current.textContent = "Can't reach CATA right now"; });
   input.addEventListener('input', () => {
-    const q = input.value.trim().toLowerCase();
-    const hits = q ? all.filter((x) => x.Name.toLowerCase().includes(q)).slice(0, 8) : [];
+    const hits = matchStops(all, input.value, 8);
     results.replaceChildren(...hits.map((x) => h('button', {
       onclick: () => { saveSettings({ transit: { ...settings.transit, stop: x.StopId } }); render(); },
     }, h('span', {}, x.Name), h('small', {}, `#${x.StopId}`))));
