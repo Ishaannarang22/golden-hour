@@ -34,7 +34,7 @@ function set(path, value) {
 }
 
 // Features that need an optional Chrome permission, asked for the first time they're switched on.
-const NEEDS = { 'linksOpts.bookmarksBar': 'bookmarks', 'linksOpts.topSitesFolder': 'topSites', 'below.launchpad': 'topSites', 'focusMode.blockSites': 'declarativeNetRequest' };
+const NEEDS = { 'linksOpts.bookmarksBar': 'bookmarks', 'linksOpts.topSitesFolder': 'topSites', 'below.launchpad': 'topSites' };
 
 function toggle(path, title, desc) {
   const input = h('input', { type: 'checkbox', class: 'switch', 'aria-label': title });

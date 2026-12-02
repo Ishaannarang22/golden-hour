@@ -53,7 +53,7 @@ Golden Hour replaces the new tab page with a calm personal dashboard (clock, dai
 | `bookmarks` (optional) | Show the user's bookmarks bar on the dashboard, only after they turn it on. |
 | `topSites` (optional) | Show most-visited sites in the Launchpad, only after they turn it on. |
 | `tabs` (optional) | Stash open tabs during focus mode and restore them later, only when the user clicks Stash. |
-| `declarativeNetRequest` (optional) | Block sites the user lists, only during focus sessions they start. |
+| `declarativeNetRequest` | Block sites the user lists, only during focus sessions they start and only when they turn the blocker on. Rules are removed when the session ends. |
 | Host: `localhost:7788`, `127.0.0.1:7788` | Talk to the optional bridge the user runs on their own computer. |
 | Host: `api.open-meteo.com`, `geocoding-api.open-meteo.com` | Weather and city search. |
 | Host: `calendar.google.com`, `outlook.office365.com`, `outlook.live.com`, `*.icloud.com` | Read the private calendar links the user adds. |

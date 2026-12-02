@@ -69,7 +69,7 @@ Order on screen: Links, Focus, focus tools, Sounds, Notes, Search.
 | Links tile (`#links`, `data-widget="links"`) | Opens the Links popover | `extension/js/links.js` | `initLinks` (setOpen on `.links-pop`) |
 | Focus tile (`data-widget="focusButton"`) | Enter or exit focus mode | `extension/js/focus.js` | `enter` / `exit` |
 | Stash button (focus mode only) | Asks for the optional `tabs` permission, then closes other http(s) tabs in this window and saves them | `extension/js/focus.js` | `stashTabs`, `ensurePermission` |
-| Block button (focus mode only) | Turning on asks for optional `declarativeNetRequest`; toggles `focusMode.blockSites`, applies block now if running | `extension/js/focus.js` | inline handler, then `block` |
+| Block button (focus mode only) | Toggles `focusMode.blockSites`, applies block now if running | `extension/js/focus.js` | inline handler, then `block` |
 | Sounds tile (`data-widget="sounds"`) | Opens the Sounds panel. Replaced by the now-playing pill while anything plays | `extension/js/soundsui.js` | `initSoundsUI` |
 | Now-playing pill: label | Opens the Sounds panel | `extension/js/soundsui.js` | pill click handler |
 | Now-playing pill: play/pause | Remote Spotify pause/resume, embed stop, soundscape pause/resume (`togglePause` in `sounds.js`, keeps it loaded), or play the last scene | `extension/js/soundsui.js` | `toggle` click handler |
@@ -184,7 +184,7 @@ Built by `mountPhotoInfo` and `renderInfo` in `extension/js/background.js`.
 | --- | --- | --- |
 | General | Show toggles for every `show.*` key; Center (clock style, name, 24h, seconds, AM/PM); Below the center (mode, Launchpad, "Launchpad shows" most visited or my links); Search engine | Turning on Launchpad asks for `topSites` |
 | Appearance | Theme (dark, light, system, photo match), font grid (`FONTS` in `appearance.js`), labels always/hover; Comfort: low performance, contrast boost | Applied by `apply` in `extension/js/appearance.js` |
-| Focus Mode | "Start focusing" button; showTasks, topTaskInCenter, Pomodoro/Count up; show during focus (links, calendar, widgets); timer lengths, long break interval, auto breaks, chime; site blocker toggle and list (`blockedSites`), blur; focus mantras, sound when focus starts; Stashed tabs with Restore (`stashes`) | Blocker toggle asks for `declarativeNetRequest`. Restore uses `chrome.tabs.create` |
+| Focus Mode | "Start focusing" button; showTasks, topTaskInCenter, Pomodoro/Count up; show during focus (links, calendar, widgets); timer lengths, long break interval, auto breaks, chime; site blocker toggle and list (`blockedSites`), blur; focus mantras, sound when focus starts; Stashed tabs with Restore (`stashes`) | Restore uses `chrome.tabs.create` |
 | Calendar | List of `calendar.sources` with remove; add form (`addCalendar`) | Emits `calendar-sources` |
 | Mantras | enabled, frequency (rarely 12%, often 40%, always); feeds (built-in, mine); My / Favorites / History (`mantrasCard`) | |
 | Photos | State (California / Pennsylvania / Both, `photos.region`), rotation frequency, favorites only, slow drift; Places chips for the chosen state (`places`, `CATEGORIES`, includes `mine`); Gallery tabs All / History / Favorites / My photos, Add photo upload (`gallery`) | Changing state re-renders the section and moves the background into that state; upload turns `mine` back on |
@@ -580,6 +580,7 @@ Required permissions:
 | `notifications` | No `chrome.notifications` calls. `notify` in `focus.js` uses the web `Notification` API (shown only when the tab is hidden) |
 | `identity` | `extension/js/spotify.js` (`chrome.identity.getRedirectURL`, `launchWebAuthFlow`) |
 | `storage` | `chrome.storage.local` backup in `extension/js/store.js` |
+| `declarativeNetRequest` | Focus site blocker: `extension/sw.js` dynamic block rules. Required, because Chrome does not allow it as an optional permission |
 
 Optional permissions, requested with `ensurePermission` (`extension/js/ui.js`, uses `chrome.permissions.contains` / `request`, must run in a click handler) when a feature is first turned on:
 
@@ -588,7 +589,6 @@ Optional permissions, requested with `ensurePermission` (`extension/js/ui.js`, u
 | `bookmarks` | Settings toggle `linksOpts.bookmarksBar` (`NEEDS` in `settings.js`) | `extension/js/bookmarks.js` (`getTree`, `onChanged`, `onCreated`, `onRemoved`) |
 | `topSites` | Settings toggles `below.launchpad`, `linksOpts.topSitesFolder` | `buildLaunchpad` in `below.js`; Top sites folder in `bookmarks.js` |
 | `tabs` | Stash button (`stashTabs` in `focus.js`) | `chrome.tabs.getCurrent`, `query`, `remove`. Restore in `settings.js` uses `chrome.tabs.create`, which needs no permission |
-| `declarativeNetRequest` | Settings toggle `focusMode.blockSites`, focus-mode Block button | `extension/sw.js` dynamic block rules |
 
 Code that uses these checks for the API object (`chrome.topSites`, `chrome.bookmarks`) and falls back quietly when the permission is missing.
 
@@ -602,7 +602,7 @@ Messages from `block` in `focus.js`:
 - `{ type: 'unblock' }`: clears the alarm and the rules.
 - `chrome.alarms.onAlarm` `unblock` clears the rules.
 
-`block(true)` is sent on `start` in the focus phase; `block(false)` on `exit` and on switching to a break. Nothing is sent unless `focusMode.blockSites` is on (which requires the optional `declarativeNetRequest` grant) and the page runs as the extension.
+`block(true)` is sent on `start` in the focus phase; `block(false)` on `exit` and on switching to a break. Nothing is sent unless `focusMode.blockSites` is on and the page runs as the extension.
 
 ### Running outside the extension
 

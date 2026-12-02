@@ -22,13 +22,13 @@
     "alarms",
     "notifications",
     "identity",
-    "storage"
+    "storage",
+    "declarativeNetRequest"
   ],
   "optional_permissions": [
     "bookmarks",
     "topSites",
-    "tabs",
-    "declarativeNetRequest"
+    "tabs"
   ],
   "host_permissions": [
     "http://localhost:7788/*",
