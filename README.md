@@ -13,6 +13,7 @@ A calm new-tab dashboard for Chrome, built around vivid photography of Californi
 | Bottom center | Quote of the day (a focus mantra during focus mode) |
 | Bottom right | Tasks with Today, Inbox and Done |
 | Left (optional) | Bus times: the next three CATA buses at a State College stop, live. Move and resize it anywhere |
+| Right (optional) | Calendar: your next events by day, with Join links. Move and resize it anywhere |
 
 **Focus mode** (press F): ring timer with Focus and Break, "I will focus on..." line, automatic breaks, chime, focus stats, mantras, optional blur, site blocker and tab stash.
 
@@ -122,6 +123,8 @@ Settings, Calendar: paste a private iCal link.
 - Google Calendar: open settings for a calendar, then copy "Secret address in iCal format".
 - Outlook: Settings, Calendar, Shared calendars, Publish a calendar, then copy the ICS link.
 
+Turn on the calendar panel in Settings, Calendar to keep your next five events on the dashboard in a frosted glass panel on the right. Drag the top to move it and the corner to resize it.
+
 Recurring events, time zones, exceptions and moved meetings are handled, and meeting links show a Join button.
 
 ## Project layout
@@ -151,6 +154,8 @@ extension/            Chrome extension (also served by the bridge at http://loca
   js/below.js         switcher under the greeting, Launchpad
   js/stats.js         Focus Stats
   js/widgets.js       world clocks, countdowns, metrics
+  js/panel.js         movable, resizable glass panels
+  js/agenda.js        calendar panel
   js/transit.js       bus times panel
   js/cata.js          CATA live departures feed
   js/userphotos.js    your uploaded photos (IndexedDB)

@@ -169,7 +169,8 @@ Built by `mountPhotoInfo` and `renderInfo` in `extension/js/background.js`.
 | Overlay pills (`.ac-pills`, bottom center above quote) | One pill per `place: "overlay"` card. Click opens sheet | `extension/js/cards.js` | `openSheet` |
 | Overlay sheet | Full card. Close button, backdrop click or Esc | `extension/js/cards.js` | `setOpen(sheetEl, false)` |
 | Toasts (`#toasts`, top center) | Short messages, including agent `notify` | `extension/js/ui.js` | `toast` |
-| Bus times (`aside.transit`, left middle until moved, `data-widget="transit"`) | Frosted glass panel with the next three CATA buses at `settings.transit.stop`: route badge in the route's color, destination, clock time, live status (pulsing dot, minutes late or early when a tracked bus runs that trip, otherwise Scheduled) and a countdown (m:ss under ten minutes). Inbound/Outbound switch appears when the stop has a twin across the street. Footer shows freshness and links to CATA's live map. Drag the header to move (`startMove`), the bottom-right grip to resize (`startResize`, CSS `zoom` on `.tr-card`, 0.75 to 1.6), double-click the header to reset (`resetPlacement`). Click the stop name for a stop search inside the panel (`togglePicker`, `showResults`). Hidden below 900 px wide and during peek | `extension/js/transit.js` | `poll`, `render`, `reconcile`, `renderHeader`, `place` |
+| Bus times (`aside.transit`, left middle until moved, `data-widget="transit"`) | Frosted glass panel with the next three CATA buses at `settings.transit.stop`: route badge in the route's color, destination, clock time, live status (pulsing dot, minutes late or early when a tracked bus runs that trip, otherwise Scheduled) and a countdown (m:ss under ten minutes). Inbound/Outbound switch appears when the stop has a twin across the street. Footer shows freshness and links to CATA's live map. Moves and resizes like every glass panel (`panel.js`). Click the stop name for a stop search inside the panel (`togglePicker`, `showResults`). Hidden below 900 px wide and during peek | `extension/js/transit.js` | `poll`, `render`, `reconcile`, `renderHeader` |
+| Calendar panel (`aside.agenda`, right middle until moved, `data-widget="agenda"`) | Frosted glass panel with the next five events grouped by day (an event from an earlier day is listed under today), a color per calendar, a countdown within 12 hours, and Join for a meeting that is running or starts within 15 minutes. Shows the connect form when no calendar is linked. Footer shows freshness; click refreshes. Moves and resizes like every glass panel. Moves to the top when agent cards are showing. Hidden below 900 px wide, during peek and downtime, and in focus mode when Calendar is off there | `extension/js/agenda.js` | `content`, `rowEl`, `render` |
 | Bookmarks bar (top) | Chrome bookmarks bar items, folders as popovers, optional Top sites folder and manager link | `extension/js/bookmarks.js` | `render`, `folder`, `link` |
 
 ### Today board (`#board`)
@@ -185,14 +186,14 @@ Built by `mountPhotoInfo` and `renderInfo` in `extension/js/background.js`.
 | General | Show toggles for every `show.*` key; Center (clock style, name, 24h, seconds, AM/PM); Below the center (mode, Launchpad, "Launchpad shows" most visited or my links); Search engine | Turning on Launchpad asks for `topSites` |
 | Appearance | Theme (dark, light, system, photo match), font grid (`FONTS` in `appearance.js`), labels always/hover; Comfort: low performance, contrast boost | Applied by `apply` in `extension/js/appearance.js` |
 | Focus Mode | "Start focusing" button; showTasks, topTaskInCenter, Pomodoro/Count up; show during focus (links, calendar, widgets); timer lengths, long break interval, auto breaks, chime; site blocker toggle and list (`blockedSites`), blur; focus mantras, sound when focus starts; Stashed tabs with Restore (`stashes`) | Restore uses `chrome.tabs.create` |
-| Calendar | List of `calendar.sources` with remove; add form (`addCalendar`) | Emits `calendar-sources` |
+| Calendar | List of `calendar.sources` with remove; add form (`addCalendar`); Calendar panel toggle (`show.agenda`), Size (`agenda.scale`), Reset position | Emits `calendar-sources` |
 | Mantras | enabled, frequency (rarely 12%, often 40%, always); feeds (built-in, mine); My / Favorites / History (`mantrasCard`) | |
 | Photos | State (California / Pennsylvania / Both, `photos.region`), rotation frequency, favorites only, slow drift; Places chips for the chosen state (`places`, `CATEGORIES`, includes `mine`); Gallery tabs All / History / Favorites / My photos, Add photo upload (`gallery`) | Changing state re-renders the section and moves the background into that state; upload turns `mine` back on |
 | Quotes | My quotes (add/remove), Favorites, History (`quotesCard`, `customQuotes`) | |
 | Links & Bookmarks | newTab, stayOpen; bookmarks bar, icons only, top sites folder, manager shortcut; list of links with remove | Bookmarks bar asks for `bookmarks`, top sites folder for `topSites` |
 | Balance | enabled; hours preset or custom (`hourInput`); days weekdays/every/custom chips | |
 | Weather | Units; location with "Use my location" reset | |
-| Bus | `show.transit` toggle; stop search over every CATA stop (`busStop`); Size (`transit.scale`); Reset position (`resetPlacement`) | Loads stops from CATA once a week |
+| Bus | `show.transit` toggle; stop search over every CATA stop (`busStop`); Size (`transit.scale`); Reset position (`resetPlacement` in `panel.js`) | Loads stops from CATA once a week |
 | Agents | Allow HTML cards; per-agent Hide/Show cards; cards on dashboard with remove (op `card.dismiss`); schedules with cancel (op `schedule.cancel`); connect URLs | Reads `data.cards`, `data.schedules` |
 | Connections | Bridge enabled, URL, token, status (`setBridgeStatus` from `bridge.js`); how-to steps | |
 | Data | Export JSON (`exportAll`); import (`importAll`: saves settings, `replaceData` with a fresh `updatedAt`, emits `local-import`); "Reset this browser" (`resetAll`, which also clears the `chrome.storage.local` backup, plus `indexedDB.deleteDatabase('golden-hour')`, then reload) | A connected bridge keeps its own copy after Reset |
@@ -262,13 +263,15 @@ Bus events: "listens" means `on(...)`, "emits" means `emit(...)`. `mutate` in `s
 | `soundsui.js` | Sounds panel, now-playing pill, Spotify tab and playback (`spotify-now` only emitted when the now-playing value changes) | `playSpotifyItem`, `stopSpotify`, `playSpotifyQuery`, `initSoundsUI`, `spotifyPlaying` | `store.js`, `ui.js`, `sounds.js`, `spotify.js` | `sound`, `spotify` | `spotify-now` |
 | `spotify.js` | PKCE sign-in, token refresh, Web API calls | `redirectUri`, `isLoggedIn`, `me`, `login`, `completeRedirect`, `logout`, `api`, `loadProfile`, `isPremium`, `playlists`, `recent`, `search`, `state`, `devices`, `playContext`, `pause`, `resume`, `nextTrack`, `prevTrack`, `volume`, `likedUri`, `embedUrl` | `store.js` | none | `spotify` |
 | `weather.js` | Open-Meteo weather tile and popover, geolocation | `initWeather` | `store.js`, `ui.js` | none | `settings` (units, place) |
-| `calendar.js` | Events from direct ICS fetch (bridge as fallback), next-event tile, popover | `refreshEvents`, `upcomingEvents`, `initCalendar` | `store.js`, `ics.js`, `ui.js` | `calendar-sources` | `events`, `calendar-sources` |
+| `calendar.js` | Events from direct ICS fetch (bridge as fallback), next-event tile, popover | `refreshEvents`, `upcomingEvents`, `eventsAt`, `dayLabel`, `timeFmt`, `relative`, `connectView`, `initCalendar` | `store.js`, `ics.js`, `ui.js` | `calendar-sources` | `events`, `calendar-sources` |
 | `ics.js` | iCal parser (time zones, RRULE, EXDATE, overrides, meeting links). Shared with the bridge | `parseICS` | none | none | none |
 | `board.js` | Full-screen Today board | `toggleBoard`, `initBoard` | `store.js`, `ui.js`, `tasks.js`, `goal.js`, `calendar.js` | `data`, `events` | none |
 | `tasks.js` | Tasks popover, task CRUD, drag reorder | `addTask`, `updateTask`, `deleteTask`, `openTasks`, `initTasks` | `store.js`, `ui.js` | `data` | `data`, `op` |
 | `notes.js` | Notes popover and CRUD | `addNote`, `initNotes` | `store.js`, `ui.js` | `data` | `data`, `op` |
 | `widgets.js` | World clocks, countdowns, metrics, Add popover | `initWidgets` | `store.js`, `ui.js` | `data` | `data`, `op` |
-| `transit.js` | Bus times panel. Polls departures and vehicles every 15 s while the tab is visible (and at once on focus or back online); ticks every second from the last reply so a departed bus is replaced right away; keyed rows slide in and out. Move, resize and stop search; `place` re-applies the saved spot on settings changes and window resize, kept on screen | `initTransit`, `cataStops`, `resetPlacement` | `store.js`, `ui.js`, `cata.js` | `settings` | `settings` (direction switch) |
+| `panel.js` | Glass panels: drag the header (`.gp-head`) to move, the corner grip (`.gp-resize`) to resize (CSS `zoom` on `.gp-card`, 0.75 to 1.6), double-click the header to reset. Re-applies the saved spot on settings changes and window resize, kept on screen | `glassPanel`, `resetPlacement` | `store.js`, `ui.js` | `settings` | `settings` |
+| `agenda.js` | Calendar panel. Redraws only when its content changes | `initAgenda` | `store.js`, `ui.js`, `panel.js`, `calendar.js` | `events`, `settings` | none |
+| `transit.js` | Bus times panel. Polls departures and vehicles every 15 s while the tab is visible (and at once on focus or back online); ticks every second from the last reply so a departed bus is replaced right away; keyed rows slide in and out. Stop search | `initTransit`, `cataStops` | `store.js`, `ui.js`, `panel.js`, `cata.js` | `settings` | `settings` (direction switch) |
 | `cata.js` | CATA InfoPoint feed (`realtime.catabus.com/InfoPoint/rest`, public, CORS open): fetches plus pure helpers | `fetchDepartures`, `fetchVehicles`, `fetchRoutes`, `fetchStops`, `routeIndex`, `routeIdsIn`, `upcoming`, `countdown`, `clockTime`, `oppositeStop`, `splitStopName`, `msOf` | none | none | none |
 | `below.js` | Below-greeting switcher, search mode, events mode, Launchpad | `initBelow` | `store.js`, `ui.js`, `calendar.js`, `settings.js` | `settings`, `events` | `settings` |
 | `appearance.js` | Theme, fonts, labels, low performance, contrast, photo tint | `FONTS`, `tintFromImage`, `apply`, `initAppearance` | `store.js`, `background.js` | `settings`, `photo` | none |
@@ -278,7 +281,7 @@ Bus events: "listens" means `on(...)`, "emits" means `emit(...)`. `mutate` in `s
 | `settings.js` | Settings panel and all sections | `setBridgeStatus`, `openSettings`, `initSettings` | `store.js`, `sounds.js`, `ui.js`, `background.js`, `userphotos.js`, `quote.js`, `quotes.js`, `mantras.js`, `appearance.js`, `focus.js` | none | `settings`, `calendar-sources`, `local-import`, `data`, `op` |
 | `bridge.js` | Sync with the bridge, SSE commands, presence | `initBridge` | `store.js`, `ui.js`, `settings.js`, `focus.js`, `sounds.js`, `background.js`, `board.js`, `soundsui.js` | `op`, `calendar-sources`, `local-import`, `timer`, `sound`, `photo`, `spotify-now`, `settings` | `data` (via `replaceData`) |
 
-Boot order in `start()` (`extension/js/app.js`): `restoreFromBackup` (reloads the page if it restored), `completeRedirect` (Spotify, bridge page), `initBackground` (awaited), `initAppearance`, `initBalance`, `initBookmarks`, `initSettings`, `mountPhotoInfo`, `initClock`, `initGoal`, `initQuote`, `initLinks`, `initFocus`, `initSoundsUI`, `initNotes`, `initSearch`, `initTasks`, `initWeather`, `initCalendar`, `initWidgets`, `initTransit`, `initBelow`, `initCards`, `initBoard`, `initBridge`, `applyVisibility`, `shortcuts`, then `askName` if needed. `initCards` must run after `initBelow` because it inserts `.center-card` right after `.below-wrap`.
+Boot order in `start()` (`extension/js/app.js`): `restoreFromBackup` (reloads the page if it restored), `completeRedirect` (Spotify, bridge page), `initBackground` (awaited), `initAppearance`, `initBalance`, `initBookmarks`, `initSettings`, `mountPhotoInfo`, `initClock`, `initGoal`, `initQuote`, `initLinks`, `initFocus`, `initSoundsUI`, `initNotes`, `initSearch`, `initTasks`, `initWeather`, `initCalendar`, `initWidgets`, `initTransit`, `initAgenda`, `initBelow`, `initCards`, `initBoard`, `initBridge`, `applyVisibility`, `shortcuts`, then `askName` if needed. `initCards` must run after `initBelow` because it inserts `.center-card` right after `.below-wrap`.
 
 ## 6. State and storage
 
@@ -293,7 +296,7 @@ Boot order in `start()` (`extension/js/app.js`): `restoreFromBackup` (reloads th
 | `clockStyle` | `'digital'` or `'percent'` or `'analog'` |
 | `focusGoal` | `60` minutes per day |
 | `below` | `{ mode: 'goal', launchpad: false, launchpadSource: 'top' }` (`'top'` most visited or `'links'`) |
-| `show` | `links, focusButton, weather, focusStat, greeting, goal, quote, todo, calendar, sounds, notes, widgets` true; `search`, `transit` false |
+| `show` | `links, focusButton, weather, focusStat, greeting, goal, quote, todo, calendar, sounds, notes, widgets` true; `search`, `transit`, `agenda` false |
 | `photos` | `{ frequency: 'daily', region: 'both', off: [places switched off], favoritesOnly, favorites: [], hidden: [], pinned: null, motion: true }`. Older saves with `categories` (places on) are migrated to `off` at load in `store.js` |
 | `timer` | `{ work: 25, short: 5, long: 15, longEvery: 4, autoBreaks: true, chime: true, focusSound: 'none', focusSpotify: null }` |
 | `spotify` | `{ clientId: '' }` |
@@ -311,6 +314,7 @@ Boot order in `start()` (`extension/js/app.js`): `restoreFromBackup` (reloads th
 | `linksOpts` | `{ newTab, stayOpen, bookmarksBar, iconsOnly: false, topSitesFolder: true, bookmarksManager: false }` |
 | `focusExtras` | `{ showTasks: true, topTaskInCenter: false, countUp: false, showLinks: true, showCalendar: true, showWidgets: false }` |
 | `search` | `{ engine: 'google' }` (also `duckduckgo`, `bing`, `chatgpt`) |
+| `agenda` | `{ x: null, y: null, scale: 1 }`: spot and size of the calendar panel, as for `transit` |
 | `transit` | `{ stop: 511, x: null, y: null, scale: 1 }`: CATA stop id (511 Vairo Blvd at The Pointe Inbound, 512 Outbound); panel top-left as a fraction of the window (null = default spot); size. Placement is written by assigning to `settings.transit` then `saveSettings()`, since a patch can't clear a value back to null |
 
 ### `data` (synced with the bridge)
@@ -377,7 +381,7 @@ Database `golden-hour`, store `photos` (keyPath `id`), records `{ id: 'mine-...'
 | `photo` | photo object | `background.js` `show` | `appearance.js` (photo tint), `bridge.js` (presence) |
 | `spotify` | `{ loggedIn, profile? }` | `spotify.js` `logout`, `loadProfile` | `soundsui.js` |
 | `spotify-now` | `{ name, track, playing }` or null | `soundsui.js` `renderAll` | `bridge.js` (presence) |
-| `events` | calendar events array | `calendar.js` `refreshEvents` | `board.js`, `below.js` |
+| `events` | calendar events array | `calendar.js` `refreshEvents` | `board.js`, `below.js`, `agenda.js` |
 | `calendar-sources` | sources (optional) | `calendar.js` `connectView`, `settings.js` (Calendar section add/remove) | `calendar.js` (`refreshEvents(true)`), `bridge.js` (`pushCalendars`) |
 | `local-import` | none | `settings.js` `importAll` | `bridge.js` (PUT `/api/state` with the imported data, or mark dirty if offline) |
 
@@ -645,7 +649,7 @@ UI suite (`tests/ui/`):
 
 - `serve.mjs` serves the repo on 127.0.0.1 and, for `/extension/index.html?test`, injects `stubs.js` before the app. Run it alone (`node tests/ui/serve.mjs`, port 7793 by default) and open the printed URL to watch the tests.
 - `stubs.js` fakes Open-Meteo forecast and geocoding responses, geolocation and `Notification` (denied), and records uncaught errors in `window.__ghErrors` so the suite fails on them.
-- `runner.html` loads `TESTS` from `ui.tests.js`, which clicks and keys through every control: onboarding, clock menu, greeting, goal, below-center switcher, Links, Tasks and the Today board, focus mode, Sounds, Notes, widgets, Focus Stats, weather, calendar, photo controls and peek, quotes, every settings section, shortcuts, agent cards and Balance.
+- `runner.html` loads `TESTS` from `ui.tests.js`, which clicks and keys through every control: onboarding, clock menu, greeting, goal, below-center switcher, Links, Tasks and the Today board, focus mode, Sounds, Notes, widgets, Focus Stats, weather, calendar, bus times and calendar panels, photo controls and peek, quotes, every settings section, shortcuts, agent cards and Balance.
 - `run.mjs` launches headless Chrome (`CHROME` env var overrides the path) with `--dump-dom`, reads base64 results from the page, prints pass/fail and exits 1 on any failure.
 
 Release:

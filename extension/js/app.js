@@ -22,6 +22,7 @@ import { initNotes } from './notes.js';
 import { initBookmarks } from './bookmarks.js';
 import { initCards } from './cards.js';
 import { initTransit } from './transit.js';
+import { initAgenda } from './agenda.js';
 import { toast } from './ui.js';
 
 function applyVisibility() {
@@ -72,6 +73,7 @@ async function start() {
   initCalendar();
   initWidgets(topRight);
   initTransit();
+  initAgenda();
   initBelow();
   initCards();
   initBoard();
