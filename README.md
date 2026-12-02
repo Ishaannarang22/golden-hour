@@ -165,6 +165,8 @@ extension/            Chrome extension (also served by the bridge at http://loca
   js/board.js         full-screen Today board
   js/bridge.js        sync with the local bridge
   sw.js               service worker for the site blocker
+setup/Setup.command   sets everything up on another Mac (npm run mac-setup)
+bridge/status.html    status page at /status
 bridge/server.mjs     REST + live updates + MCP, no dependencies
 bridge/canvas.mjs     agent cards, events, schedules (cron)
 bridge/AGENT_GUIDE.md what agents read: tools, card formats, design system

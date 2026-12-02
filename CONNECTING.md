@@ -121,6 +121,8 @@ The ChatGPT desktop app runs the bridge as a local MCP server, and its schedules
 
 A ChatGPT Dot runs in the cloud, so the bridge needs a public HTTPS address on a Mac that stays on. Your Dot posts with its own key, which can only read the dashboard (tasks, main goal, calendar events) and set the top three.
 
+**One file for another Mac:** `npm run mac-setup` builds `dist/golden-hour-mac-setup.zip`. Send it over (AirDrop works), unzip it and run `Setup.command`. It installs the bridge in public mode, asks before turning on the public address, and walks through the extension, the Dot prompt and the status page. The steps by hand:
+
 On that Mac, with Node and [Tailscale](https://tailscale.com/download) installed:
 
 1. Run the bridge in the background and require the token on every request. The setting stays on until you remove `public` from `~/.golden-hour/config.json`. Do this before the next step:
@@ -141,6 +143,8 @@ On that Mac, with Node and [Tailscale](https://tailscale.com/download) installed
    ```bash
    node bridge/server.mjs --dot https://<your-mac>.<your-tailnet>.ts.net | pbcopy
    ```
+
+The status page at `http://127.0.0.1:7788/status` shows whether the bridge and public address work, when your Dot last called and the current top three.
 
 If that key ever leaks, delete `agentKey` from `config.json`, restart the bridge and copy the prompt again.
 
