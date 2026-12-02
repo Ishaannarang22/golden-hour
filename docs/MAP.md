@@ -468,6 +468,8 @@ CORS headers are set for allowed origins. OPTIONS returns 204 with no auth.
 | `GET /openapi.json` | none | OpenAPI 3.1 for Custom GPT actions |
 | any non-`/api/` path | none | Static files from `extension/`; `/` and `/spotify` serve `index.html` |
 | `GET /api/health` | authorized | `{ ok, version, dashboards }` |
+| `GET /status` | none | Status page (`bridge/status.html`), no data until given the token |
+| `GET /api/status` | authorized | `{ startedAt, public, publicUrl, dashboards, agentAt, top }` |
 | `GET /api/tools` | authorized | Tool list with input schemas |
 | `GET /api/guide` | authorized | `bridge/AGENT_GUIDE.md` |
 | `POST /api/tools/<name>` | authorized, or `agentKey` for `get_dashboard` and `set_top_tasks` | Call a tool; agent name from `X-Agent` header or `body.agent` |
@@ -538,7 +540,7 @@ A 20 s `setInterval` at the bottom of `bridge/server.mjs`: `canvas.pruneExpired(
 
 | File | Contents |
 | --- | --- |
-| `config.json` | `{ token, agentKey, public? }`, created on first run, mode 0600 |
+| `config.json` | `{ token, agentKey, public?, publicUrl? }`, created on first run, mode 0600 |
 | `state.json` | `tasks, goal, top, focusLog, focusSessions, widgets, notes, updatedAt, calendarSources, cards, events, schedules`. Written atomically via `state.json.tmp` |
 
 `publicState()` (what dashboards receive) excludes `events` and `calendarSources`.
@@ -644,6 +646,7 @@ No dependencies to install. Needs Node 18+ and Google Chrome. Scripts in `packag
 | `npm run test:ui` | `node tests/ui/run.mjs` |
 | `npm run bridge` | `node bridge/server.mjs` |
 | `npm run package` | `node scripts/package.mjs` |
+| `npm run mac-setup` | `node scripts/mac-setup.mjs`: zip with the committed bridge, extension and `setup/Setup.command` for another Mac |
 
 Unit tests (`node:test`):
 

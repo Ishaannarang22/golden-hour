@@ -121,6 +121,10 @@ test('agent key: only reads the dashboard and sets the top three', async () => {
   const post = async (p, body = {}, headers = auth) => (await fetch(BASE + p, { method: 'POST', headers, body: JSON.stringify(body) })).status;
   assert.equal(await post('/api/tools/get_dashboard'), 200);
   assert.equal(await post('/api/tools/set_top_tasks', { tasks: [{ title: 'From my Dot' }] }), 200);
+  const status = await (await fetch(`${BASE}/api/status`)).json();
+  assert.ok(Date.now() - status.agentAt < 10_000 && status.top.items[0].title === 'From my Dot');
+  assert.equal((await fetch(`${BASE}/api/status`, { headers: auth })).status, 403);
+  assert.match(await (await fetch(`${BASE}/status`)).text(), /Golden Hour status/);
   assert.equal(await post('/api/tools/list_notes'), 403);
   assert.equal(await post('/api/ops', { op: { type: 'goal.clear' } }), 403);
   assert.equal((await fetch(`${BASE}/api/state`, { headers: auth })).status, 403);
@@ -153,6 +157,8 @@ test('public mode: local requests need the token too, and it stays on', async ()
     const prompt = run('--dot', 'https://mini.example.ts.net/').stdout;
     const { token, agentKey } = JSON.parse(fs.readFileSync(path.join(home, 'config.json'), 'utf8'));
     assert.ok(prompt.includes('https://mini.example.ts.net/api/tools/set_top_tasks') && prompt.includes(agentKey) && !prompt.includes(token));
+    assert.equal(JSON.parse(fs.readFileSync(path.join(home, 'config.json'), 'utf8')).publicUrl, 'https://mini.example.ts.net');
+    assert.equal(fs.statSync(path.join(home, 'config.json')).mode & 0o777, 0o600);
     assert.equal(run('--dot', 'http://mini.example').status, 1, 'needs https');
   } finally { fs.rmSync(home, { recursive: true, force: true }); }
 });
