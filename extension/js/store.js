@@ -13,6 +13,7 @@ export const DEFAULT_SETTINGS = {
   show: {
     links: true, focusButton: true, search: false, weather: true, focusStat: true,
     greeting: true, goal: true, quote: true, todo: true, calendar: true, sounds: true, notes: true, widgets: true,
+    transit: false,
   },
   photos: {
     frequency: 'daily',            // 'tab' | 'hourly' | 'daily'
@@ -51,6 +52,7 @@ export const DEFAULT_SETTINGS = {
   linksOpts: { newTab: false, stayOpen: false, bookmarksBar: false, iconsOnly: false, topSitesFolder: true, bookmarksManager: false },
   focusExtras: { showTasks: true, topTaskInCenter: false, countUp: false, showLinks: true, showCalendar: true, showWidgets: false },
   search: { engine: 'google' },
+  transit: { stop: 511 },        // CATA stop id (511 = Vairo Blvd at The Pointe Inbound)
 };
 
 const DEFAULT_DATA = {
