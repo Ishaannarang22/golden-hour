@@ -3,7 +3,8 @@
 //
 //   node bridge/server.mjs            REST + MCP over HTTP on http://localhost:7788
 //   node bridge/server.mjs --tunnel   also opens a public HTTPS URL via cloudflared (for ChatGPT)
-//   node bridge/server.mjs --stdio    MCP over stdio (for Claude Desktop, Claude Code, Friday)
+//   node bridge/server.mjs --stdio    MCP over stdio (for the ChatGPT app, Claude Desktop, Claude Code, Friday)
+//   node bridge/server.mjs --install  keep the bridge running in the background on this Mac (--uninstall to stop)
 //
 // No dependencies. Data lives in ~/.golden-hour/.
 
@@ -13,7 +14,7 @@ import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
 import readline from 'node:readline';
-import { spawn } from 'node:child_process';
+import { spawn, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { parseICS } from '../extension/js/ics.js';
 import * as canvas from './canvas.mjs';
@@ -51,7 +52,7 @@ if (!config.token) {
   writeJSON(CONFIG_FILE, config);
   fs.chmodSync(CONFIG_FILE, 0o600);
 }
-let state = Object.assign({ tasks: [], goal: { text: '', date: '', done: false }, focusLog: {}, focusSessions: {}, widgets: { clocks: [], countdowns: [], metrics: [] }, notes: [], updatedAt: 0, calendarSources: [] }, readJSON(STATE_FILE, {}));
+let state = Object.assign({ tasks: [], goal: { text: '', date: '', done: false }, focusLog: {}, focusSessions: {}, widgets: { clocks: [], countdowns: [], metrics: [] }, notes: [], top: { items: [], at: 0, source: '', finished: [] }, updatedAt: 0, calendarSources: [] }, readJSON(STATE_FILE, {}));
 canvas.ensure(state);
 const GUIDE = fs.readFileSync(path.join(HERE, 'AGENT_GUIDE.md'), 'utf8');
 const KIT = fs.readFileSync(path.join(STATIC_ROOT, 'css/kit.css'), 'utf8');
@@ -68,7 +69,7 @@ function commit() {
   writeJSON(STATE_FILE, state);
   broadcast('state', publicState());
 }
-const publicState = () => ({ tasks: state.tasks, goal: state.goal, focusLog: state.focusLog, focusSessions: state.focusSessions, widgets: state.widgets, notes: state.notes, cards: state.cards, schedules: state.schedules, updatedAt: state.updatedAt });
+const publicState = () => ({ tasks: state.tasks, goal: state.goal, top: { items: state.top.items, at: state.top.at, source: state.top.source }, focusLog: state.focusLog, focusSessions: state.focusSessions, widgets: state.widgets, notes: state.notes, cards: state.cards, schedules: state.schedules, updatedAt: state.updatedAt });
 
 // ---------------------------------------------------------------- operations (shared by REST, extension sync and MCP)
 function findTask(ref) {
@@ -117,6 +118,28 @@ const ops = {
     state.goal.done = !!done;
     return state.goal;
   },
+  // Replace the top three. A task you already checked off stays checked if it is sent again within a day.
+  setTop({ tasks, source = 'ai' }) {
+    const list = (Array.isArray(tasks) ? tasks : []).map((t) => ({ title: String(t?.title || '').trim().slice(0, 140), why: String(t?.why || '').trim().slice(0, 160) })).filter((t) => t.title);
+    if (!list.length || list.length > 3) throw new Error('Send one to three tasks, each with a title');
+    const same = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
+    const recent = state.top.finished.filter((f) => Date.now() - f.at < 86_400_000);
+    state.top = {
+      ...state.top, at: Date.now(), source,
+      items: list.map((t) => {
+        const was = state.top.items.find((x) => same(x.title, t.title));
+        return { id: was?.id || uid(), ...t, done: recent.some((f) => same(f.title, t.title)) };
+      }),
+    };
+    return state.top.items;
+  },
+  topDone({ id, done = true }) {
+    const t = state.top.items.find((x) => x.id === id);
+    if (!t || t.done === !!done) return;
+    t.done = !!done;
+    const others = state.top.finished.filter((f) => f.title !== t.title);
+    state.top.finished = (t.done ? [...others, { title: t.title, at: Date.now() }] : others).slice(-30);
+  },
   logFocus({ day, seconds }) {
     state.focusLog[day] = (state.focusLog[day] || 0) + Number(seconds || 0);
   },
@@ -132,6 +155,7 @@ function applyClientOp(op) {
     case 'goal.set': ops.setGoal({ text: op.text }); break;
     case 'goal.done': if (state.goal.text) state.goal.done = !!op.done; break;
     case 'goal.clear': ops.setGoal({ text: '' }); break;
+    case 'top.done': ops.topDone({ id: op.id, done: op.done }); break;
     case 'focus.log': ops.logFocus(op); break;
     case 'focus.session': state.focusSessions[op.day] = (state.focusSessions[op.day] || 0) + 1; break;
     case 'card.event': canvas.addEvent(state, { cardId: op.cardId, type: op.eventType, action: op.action, itemId: op.itemId, value: op.value }); break;
@@ -192,6 +216,8 @@ async function summary() {
   return {
     date: today(),
     mainGoal: goal ? { text: goal.text, done: goal.done } : null,
+    topThree: state.top.items.map(({ title, why, done }) => ({ title, why, done })),
+    finishedTopTasks: state.top.finished.map((f) => ({ title: f.title, at: new Date(f.at).toISOString() })),
     today: todayTasks.map(({ id, title, done, source }) => ({ id, title, done, source })),
     inboxCount: state.tasks.filter((t) => t.list === 'inbox' && !t.done).length,
     focusedToday: fmtMin(state.focusLog[today()] || 0),
@@ -245,6 +271,7 @@ const TOOLS = [
   { name: 'clear_completed', description: 'Remove all completed tasks.', inputSchema: { type: 'object', properties: {} }, annotations: { destructiveHint: true } },
   { name: 'set_main_goal', description: "Set today's main goal (the big line under the greeting).", inputSchema: { type: 'object', properties: { text: str('The goal') }, required: ['text'] } },
   { name: 'complete_main_goal', description: "Mark today's main goal done (or not done with done=false).", inputSchema: { type: 'object', properties: { done: { type: 'boolean' } } } },
+  { name: 'set_top_tasks', description: "Replace the user's top three tasks in the center of the dashboard. Send up to three, most important first. Call get_dashboard first: finishedTopTasks lists what they already checked off.", inputSchema: { type: 'object', properties: { tasks: { type: 'array', minItems: 1, maxItems: 3, items: { type: 'object', properties: { title: str('The task, under 60 characters, starting with a verb'), why: str('Optional: the deadline or reason, under 80 characters') }, required: ['title'] } } }, required: ['tasks'] }, annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false } },
   { name: 'get_calendar', description: 'Upcoming calendar events from the connected calendars.', inputSchema: { type: 'object', properties: { days: { type: 'number', description: 'How many days ahead (default 7)' } } }, annotations: { readOnlyHint: true } },
   { name: 'start_focus', description: 'Start a focus session on the dashboard: switches to focus mode and starts the timer.', inputSchema: { type: 'object', properties: { minutes: { type: 'number', description: 'Session length (default from settings, usually 25)' }, intent: str('What the user will focus on'), sound: str('Optional soundscape', { enum: SCENES }) } } },
   { name: 'stop_focus', description: 'End focus mode on the dashboard.', inputSchema: { type: 'object', properties: {} } },
@@ -269,7 +296,7 @@ function displayAgent(clientName = '') {
 
 function sourceFor(clientName = '') {
   const n = clientName.toLowerCase();
-  if (n.includes('openai') || n.includes('chatgpt')) return 'chatgpt';
+  if (n.includes('openai') || n.includes('chatgpt') || n.includes('codex')) return 'chatgpt';
   if (n.includes('friday')) return 'friday';
   if (n.includes('claude')) return 'claude';
   return 'ai';
@@ -309,6 +336,12 @@ async function callTool(name, a = {}, source = 'ai', client = '') {
     case 'clear_completed': { const n = ops.clearCompleted(); commit(); return `Cleared ${n} completed task${n === 1 ? '' : 's'}.`; }
     case 'set_main_goal': { ops.setGoal({ text: a.text }); commit(); return `Today's main goal is now "${a.text}".`; }
     case 'complete_main_goal': { const g = ops.goalDone({ done: a.done ?? true }); commit(); return g.done ? `Main goal "${g.text}" marked done.` : `Main goal "${g.text}" marked not done.`; }
+    case 'set_top_tasks': {
+      const items = ops.setTop({ tasks: a.tasks, source });
+      commit();
+      const done = items.filter((t) => t.done);
+      return `Top three set: ${items.map((t) => `"${t.title}"`).join(', ')}.${done.length ? ` Already checked off, so send replacements: ${done.map((t) => `"${t.title}"`).join(', ')}.` : ''}`;
+    }
     case 'get_calendar': {
       const events = (await calendarEvents(a.days || 7)).filter((e) => e.end > Date.now());
       if (!state.calendarSources.length) return 'No calendar is connected. Add an iCal link in the dashboard: Settings > Calendar.';
@@ -543,6 +576,7 @@ async function route(req, res) {
     // Dashboard pushes its local copy after working offline; newest wins.
     if ((body.updatedAt || 0) > state.updatedAt) {
       state = { ...state, tasks: body.tasks || [], goal: body.goal || state.goal, focusLog: body.focusLog || state.focusLog, focusSessions: body.focusSessions || state.focusSessions, widgets: body.widgets || state.widgets, notes: body.notes || state.notes };
+      for (const t of body.top?.items || []) ops.topDone({ id: t.id, done: t.done });   // the agent owns the list; only checks come from the dashboard
       commit();
     }
     return send(res, 200, publicState());
@@ -665,6 +699,34 @@ setInterval(() => {
   });
   if (expired || ran) commit();
 }, 20_000);
+
+// Keep the bridge running at login (macOS launchd).
+function setBackground(install) {
+  const label = 'com.goldenhour.bridge';
+  const plist = path.join(os.homedir(), 'Library/LaunchAgents', `${label}.plist`);
+  const domain = `gui/${process.getuid()}`;
+  const xml = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+  try { execFileSync('launchctl', ['bootout', `${domain}/${label}`], { stdio: 'ignore' }); } catch { /* not running */ }
+  if (!install) { fs.rmSync(plist, { force: true }); return log('The bridge no longer starts on its own.'); }
+  fs.mkdirSync(path.dirname(plist), { recursive: true });
+  fs.writeFileSync(plist, `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>${label}</string>
+  <key>ProgramArguments</key><array><string>${xml(process.execPath)}</string><string>${xml(fileURLToPath(import.meta.url))}</string></array>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>Umask</key><integer>63</integer>
+  <key>StandardErrorPath</key><string>${xml(path.join(DIR, 'bridge.log'))}</string>
+</dict></plist>
+`);
+  execFileSync('launchctl', ['bootstrap', domain, plist]);
+  return log('The bridge now runs in the background and starts at login.');
+}
+if (args.has('--install') || args.has('--uninstall')) {
+  setBackground(args.has('--install'));
+  process.exit(0);
+}
 
 const server = await startHttp();
 if (server) {

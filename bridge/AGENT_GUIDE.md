@@ -25,6 +25,7 @@ Read this once per session with `get_guide`. Call `get_dashboard` to see what's 
 | `list_schedules`, `cancel_schedule` | Manage schedules. |
 | `add_tasks`, `update_task`, `complete_task`, `delete_task`, `list_tasks` | The user's task list (Today and Inbox). |
 | `set_main_goal`, `complete_main_goal` | The one big goal under the greeting. |
+| `set_top_tasks` | Replace the top three tasks in the center, most important first. Read `get_dashboard` first: `topThree` is what shows now, `finishedTopTasks` is what the user checked off. Don't send a finished task again. |
 | `show_message` | A short message that slides in at the top (only if a tab is open). |
 | `start_focus`, `stop_focus`, `play_sound`, `play_spotify`, `next_photo`, `show_today_board` | Control the open dashboard. |
 | `set_metric`, `add_countdown`, `add_note`, `list_notes` | Small widgets and notes. |
