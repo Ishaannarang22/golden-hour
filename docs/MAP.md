@@ -645,7 +645,7 @@ No dependencies to install. Needs Node 18+ and Google Chrome. Scripts in `packag
 | `npm run test:unit` | `node --test 'tests/unit/*.test.mjs'` |
 | `npm run test:ui` | `node tests/ui/run.mjs` |
 | `npm run bridge` | `node bridge/server.mjs` |
-| `npm run package` | `node scripts/package.mjs` |
+| `npm run package` | `node scripts/package.mjs` (tests, then zips the committed `extension/`; publishing steps in `store/PUBLISHING.md`) |
 | `npm run mac-setup` | `node scripts/mac-setup.mjs`: zip with the committed bridge, extension and `setup/Setup.command` for another Mac |
 
 Unit tests (`node:test`):

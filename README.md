@@ -178,9 +178,10 @@ tools/build_photos.py rebuilds js/photos.js from Wikimedia Commons
 tools/build_icons.swift icons and the store promo tile
 tools/screenshots.mjs store screenshots (headless Chrome)
 tests/                unit tests (node:test) and the UI suite (headless Chrome)
-scripts/package.mjs   tests, then zips extension/ for the Web Store
+scripts/package.mjs   tests, then zips the committed extension/ for the Web Store
 docs/MAP.md           map of every screen, control, module, event and route
 store/LISTING.md      Web Store listing copy and permission justifications
+store/PUBLISHING.md   first upload, moving each Mac over, and updates
 PRIVACY.md            privacy policy
 ```
 
@@ -196,7 +197,9 @@ Unit tests cover agent cards, events, cron schedules, the iCal parser, the CATA 
 
 ## Publish to the Chrome Web Store
 
-1. `npm run package` runs every test, then writes `dist/golden-hour-<version>.zip`.
+Publish it as an unlisted item so every Mac installs it from one link and updates by itself. [store/PUBLISHING.md](store/PUBLISHING.md) has the steps for the first upload, moving each Mac from the unpacked copy, and each update.
+
+1. `npm run package` runs every test, then writes `dist/golden-hour-<version>.zip` from the committed `extension/` folder.
 2. Upload the zip in the Chrome Web Store developer dashboard and paste the copy, screenshots and permission justifications from `store/LISTING.md`.
 3. Privacy policy URL for the listing: https://gist.github.com/Ishaannarang22/60ef565f4714fb3bcf8701eb0a73251b (public copy of `PRIVACY.md`).
 
