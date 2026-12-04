@@ -1,7 +1,7 @@
 # Golden Hour cloud plugin: design
 
 Date: 2026-12-01
-Status: draft, waiting for approval
+Status: approved 2026-12-04
 
 ## 1. Intent
 
