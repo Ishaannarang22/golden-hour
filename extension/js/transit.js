@@ -1,5 +1,5 @@
-// Bus times: the next three CATA buses at one stop, kept live. Drag the top to move it, the corner to resize it,
-// and click the stop name to pick another stop.
+// Bus times: the next CATA buses at one stop, kept live. Drag the top to move it, the corner to resize it (down or up
+// shows more or fewer buses), and click the stop name to pick another stop.
 // Polls CATA every 15 seconds while the tab is visible; the countdowns tick every second from the last reply,
 // so a bus that leaves is replaced by the next one without waiting for the network.
 import { settings, saveSettings, on } from './store.js';
@@ -14,10 +14,13 @@ const POLL_MS = 15_000;
 const CACHE = 'gh.cata';
 const WEEK = 7 * 86_400_000;
 const TRACKER = 'https://realtime.catabus.com/InfoPoint/';
+const ROWS = { height: 58, min: 1, max: 10, initial: 3 };   // height matches .tr-row
 
 let panel;
 let pickEl;
 let listEl;
+let noteEl;
+let rowCount;
 let stopEl;
 let dirEl;
 let footEl;
@@ -166,9 +169,11 @@ function render() {
   if (!reply) {
     if (failed) message("Can't reach CATA right now.");
   } else {
-    const list = upcoming(reply, { now, routes, vehicles, n: 3 });
+    const n = rowCount();
+    const list = upcoming(reply, { now, routes, vehicles, n });
     if (list.length) reconcile(list, now);
     else message('No more buses from this stop today.');
+    noteEl.hidden = !list.length || list.length >= n;
   }
   const ago = Math.max(0, Math.round((now - lastOk) / 1000));
   const fresh = lastOk && !failed;
@@ -212,10 +217,13 @@ export function initTransit() {
   pickEl = buildPicker();
   dirEl = h('div', { class: 'tr-dir', role: 'group', 'aria-label': 'Direction' });
   listEl = h('ol', { class: 'tr-list', 'aria-live': 'polite' });
+  noteEl = h('div', { class: 'tr-note', hidden: true }, 'CATA lists no more buses yet');
   footEl = h('a', { class: 'gp-foot tr-foot', href: TRACKER, target: '_blank', rel: 'noopener', title: "Open CATA's live map" },
     h('i', { class: 'tr-live', 'aria-hidden': 'true' }), h('span', {}), iconEl('external'));
   const head = h('header', {}, h('div', { class: 'gp-label' }, 'CATABUS'), dirEl, stopEl);
-  ({ panel } = glassPanel('transit', { label: 'Bus times', head, body: [pickEl, listEl, footEl] }));
+  ({ panel, rowCount } = glassPanel('transit', {
+    label: 'Bus times', head, body: [pickEl, h('div', { class: 'tr-body' }, listEl, noteEl), footEl], rows: { ...ROWS, changed: render },
+  }));
   // Close the stop search when clicking elsewhere.
   document.addEventListener('pointerdown', (e) => { if (!pickEl.hidden && !panel.contains(e.target)) togglePicker(false); });
 

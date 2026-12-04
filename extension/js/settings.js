@@ -181,7 +181,7 @@ const SECTIONS = {
   bus: () => [
     ...head('Bus', 'Live CATA departures for a State College stop.'),
     card('Bus times',
-      toggle('show.transit', 'Show bus times', 'The next three buses. Updates every 15 seconds.'),
+      toggle('show.transit', 'Show bus times', 'The next buses. Updates every 15 seconds. Drag the panel\'s corner down to see more.'),
       busStop(),
       seg('transit.scale', 'Size', [[0.85, 'Small'], [1, 'Medium'], [1.3, 'Large']], "Or drag the panel's bottom-right corner"),
       h('div', { class: 'row' },

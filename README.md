@@ -12,7 +12,7 @@ A calm new-tab dashboard for Chrome, built around vivid photography of Californi
 | Bottom left | Settings, photo location. Hover for photographer, license, favorite, pin, previous/next. Rest the pointer on the location for a moment and everything else fades so you see just the photo |
 | Bottom center | Quote of the day (a focus mantra during focus mode) |
 | Bottom right | Tasks with Today, Inbox and Done |
-| Left (optional) | Bus times: the next three CATA buses at a State College stop, live. Move and resize it anywhere |
+| Left (optional) | Bus times: the next CATA buses at a State College stop, live. Move and resize it anywhere, and make it taller to see more buses |
 | Right (optional) | Calendar: your next events by day, with Join links. Move and resize it anywhere |
 
 **Focus mode** (press F): ring timer with Focus and Break, "I will focus on..." line, automatic breaks, chime, focus stats, mantras, optional blur, site blocker and tab stash.
@@ -23,7 +23,7 @@ A calm new-tab dashboard for Chrome, built around vivid photography of Californi
 
 **Dashboard extras**: clock styles (classic, percent of the day, analog), a switcher under the greeting (your goal, top three, search and links, or next events), a Launchpad of top sites, Focus Stats (click "Focused today" for your week), and Add widgets for world clocks, countdowns and metrics. Notes live in the top left.
 
-**Bus times** (Settings > Bus): a frosted glass panel on the left with the next three CATA buses at any State College stop, Vairo Blvd at The Pointe by default. It reads CATA's live tracking feed every 15 seconds, counts down to the second, marks buses that are being tracked live and how late they are, and switches between inbound and outbound with one click. Drag its top to move it, drag the bottom-right corner to resize it (double-click the top to put it back), and click the stop name to search for another stop.
+**Bus times** (Settings > Bus): a frosted glass panel on the left with the next CATA buses (three until you make it taller) at any State College stop, Vairo Blvd at The Pointe by default. It reads CATA's live tracking feed every 15 seconds, counts down to the second, marks buses that are being tracked live and how late they are, and switches between inbound and outbound with one click. Drag its top to move it, drag the bottom-right corner to resize it (drag it down to see more buses, up to ten; double-click the top to put it back), and click the stop name to search for another stop.
 
 **Settings** cover General, Appearance (dark, light, system or photo-matched theme, eight fonts, labels on hover, low performance, contrast boost), Focus Mode (count up, top task in center, what stays visible), Calendar, Mantras (your own, favorites, history, how often they replace the greeting), Photos (history, favorites, upload your own), Quotes (yours, favorites, history), Links & Bookmarks (Chrome bookmarks bar, top sites), Balance (hide work features outside your hours), Weather, Bus, Connections, Data and Help.
 

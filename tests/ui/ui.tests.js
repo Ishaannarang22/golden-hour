@@ -432,7 +432,7 @@ export const TESTS = [
     expect(!settings.photos.off.includes('parks') && !settings.photos.off.includes('philly'), 'kept and new places are on');
   }],
 
-  ['Bus times: next three buses live, direction switch, move, resize and change stop', async () => {
+  ['Bus times: next buses live, direction switch, move, resize, more buses when taller, change stop', async () => {
     const { settings, saveSettings } = await modules('store');
     saveSettings({ show: { ...settings.show, transit: true }, transit: { stop: 511 } });
     const rows = () => $$('.transit .tr-row:not(.leave)');
@@ -446,6 +446,9 @@ export const TESTS = [
     expect(!rows()[1].classList.contains('live') && $('.tr-sub', rows()[1]).textContent.includes('Scheduled'), 'untracked bus is scheduled');
     click(await until(() => byText('.tr-dir button', 'Outbound'), 'direction switch'));
     await until(() => settings.transit.stop === 512 && rows().length === 1 && $('.tr-dest', rows()[0]).textContent.includes('Colonnade'), 'outbound side');
+    expect(!$('.transit .tr-note').hidden, 'a note when the stop lists fewer buses than fit');
+    click(byText('.tr-dir button', 'Inbound'));
+    await until(() => settings.transit.stop === 511 && rows().length === 3 && $('.transit .tr-note').hidden, 'back to the inbound side');
 
     // Move by dragging the top, resize from the corner, double-click the top to put it back.
     const ptr = (target, type, x, y) => target.dispatchEvent(new w.PointerEvent(type, { bubbles: true, button: 0, clientX: x, clientY: y }));
@@ -457,14 +460,27 @@ export const TESTS = [
     await until(() => settings.transit.x > 0 && settings.transit.y != null, 'position saved');
     const moved = $('.transit').getBoundingClientRect();
     expect(Math.abs(moved.left - before.left - 300) < 2 && Math.abs(moved.top - before.top - 100) < 2, `moved by the drag, got ${moved.left - before.left},${moved.top - before.top}`);
-    const grip = $('.transit .gp-resize').getBoundingClientRect();
-    ptr($('.transit .gp-resize'), 'pointerdown', grip.left + 5, grip.top + 5);
-    ptr(w, 'pointermove', grip.left + 85, grip.top + 5);
-    ptr(w, 'pointerup', grip.left + 85, grip.top + 5);
+    // Dragging the corner down two rows asks for five buses; the stop only has four, so a note says so.
+    const grip = () => $('.transit .gp-resize').getBoundingClientRect();
+    const down = 2 * 58;
+    let g = grip();
+    ptr($('.transit .gp-resize'), 'pointerdown', g.left + 5, g.top + 5);
+    ptr(w, 'pointermove', g.left + 5, g.top + 5 + down);
+    await until(() => rows().length === 4 && !$('.transit .tr-note').hidden, 'a fourth bus while dragging');
+    ptr(w, 'pointerup', g.left + 5, g.top + 5 + down);
+    await until(() => settings.transit.rows === 5 && settings.transit.scale === 1, 'row count saved, size unchanged');
+    expect($('.transit').getBoundingClientRect().height > moved.height + down * 0.9, 'panel got taller');
+    // A sideways drag makes it bigger and keeps the rows.
+    const tall = $('.transit').getBoundingClientRect();
+    g = grip();
+    ptr($('.transit .gp-resize'), 'pointerdown', g.left + 5, g.top + 5);
+    ptr(w, 'pointermove', g.left + 85, g.top + 5);
+    ptr(w, 'pointerup', g.left + 85, g.top + 5);
     await until(() => settings.transit.scale > 1.2, 'size saved');
-    expect($('.transit').getBoundingClientRect().width > moved.width * 1.2, 'panel got bigger');
+    expect($('.transit').getBoundingClientRect().width > tall.width * 1.2 && settings.transit.rows === 5 && rows().length === 4, 'panel got bigger, same buses');
     head.dispatchEvent(new w.MouseEvent('dblclick', { bubbles: true }));
     await until(() => settings.transit.x == null && settings.transit.scale === 1 && !$('.transit').classList.contains('placed'), 'back to the default spot and size');
+    await until(() => rows().length === 3 && $('.transit .tr-note').hidden, 'back to three buses');
 
     // Change the stop from the panel.
     click('.transit .tr-stop');
