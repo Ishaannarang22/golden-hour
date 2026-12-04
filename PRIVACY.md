@@ -32,6 +32,13 @@ Location is used only to look up local weather. You can type a city instead and 
 
 The extension asks for some permissions only when you turn on the feature that needs them: bookmarks (bookmarks bar), top sites (Launchpad) and tabs (tab stash). Site blocking is granted at install, because Chrome does not let it be asked for later, but it only blocks the sites you list, during focus sessions you start with the blocker on. See the store listing for why each permission is needed.
 
+## Your setup and other services
+
+- The services listed above, Spotify, your calendar provider and any AI agent you connect are run by others under their own terms and privacy policies. The developer does not control them and is not responsible for how they handle your data.
+- A bridge runs on a computer or server you choose. You are responsible for keeping it and its access token safe, and for what the agents you connect to it do.
+- Golden Hour is provided as is, without warranty of any kind. To the extent the law allows, the developer is not liable for lost data or for any harm from using the extension. Export a backup from Settings > Data if your data matters to you.
+- Golden Hour is not directed at children under 13 and does not knowingly collect data from them.
+
 ## Changes to this policy
 
 This policy describes what Golden Hour does today. Before any update changes what data the extension collects, where it is sent or how it is used, this policy will be updated first, and the date above will change with it. If a change means the developer would receive your data, the extension will ask for your consent before it starts.
