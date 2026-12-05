@@ -24,6 +24,9 @@ const GOOGLE_USERINFO = 'https://openidconnect.googleapis.com/v1/userinfo';
 const CORS_PATHS = new Set(['/auth/session', '/auth/signout', '/account']);
 
 const EXPIRED = 'This sign-in link has expired or was already used. Start again from the app.';
+const TOO_MANY = 'Too many sign-in attempts from here. Wait a minute and try again.';
+// The sign-in routes anyone can call. Each writes to KV, so they are limited per IP.
+const LIMITED = new Set(['GET /authorize', 'POST /authorize', 'GET /auth/extension', 'GET /callback']);
 
 // Binds an MCP client's Google step to the browser that clicked Allow: Allow sets a random nonce in
 // this cookie and keeps its hash with the state; /callback needs the same nonce. A Google link
@@ -88,6 +91,14 @@ function originAllowed(request, env) {
   return extensionFromOrigin(origin, extensionIds(env.EXTENSION_IDS)) != null;
 }
 
+// Cloudflare's rate limiting binding (AUTH_LIMITER in wrangler.jsonc), keyed by the caller's IP.
+// Without the binding (Node tests) nothing is limited.
+async function rateLimited(request, env) {
+  if (!env.AUTH_LIMITER) return false;
+  const { success } = await env.AUTH_LIMITER.limit({ key: request.headers.get('CF-Connecting-IP') || 'unknown' });
+  return !success;
+}
+
 // The error redirect back to an MCP client (RFC 6749 4.1.2.1, with RFC 9207's iss).
 function clientErrorRedirect(req, error) {
   const url = new URL(req.redirectUri);
@@ -147,6 +158,7 @@ export async function handleDefault(request, env, ctx) {
 
   if (path.startsWith('/__dev/')) return isDev(env) ? devRoute(request, env, path) : notFound();
   if (CORS_PATHS.has(path)) return corsRoute(request, env, path);
+  if (LIMITED.has(`${method} ${path}`) && (await rateLimited(request, env))) return text(TOO_MANY, 429);
   if (path === '/authorize' && method === 'GET') return authorizePage(request, env);
   if (path === '/authorize' && method === 'POST') return authorizeDecision(request, env);
   if (path === '/auth/extension' && method === 'GET') return extensionSignIn(url, env);

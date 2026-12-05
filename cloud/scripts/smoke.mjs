@@ -192,6 +192,26 @@ await step('a session shows the account, and signing out ends only that session'
   check((await authSession(b)).status === 200, 'the other session was signed out too');
 });
 
+await step('signing out closes that session\'s sockets with 4001, and only those', async () => {
+  const aToken = await devSession(USER);
+  const a = openSocket(aToken);
+  const b = openSocket(await devSession(USER));
+  // Say hello first, as a tab does. (Under wrangler dev, a socket that never sent a message stays
+  // in CLOSING after the server closes it.)
+  for (const s of [a, b]) {
+    await s.opened;
+    s.send({ t: 'hello', timeZone: 'UTC', mode: 'replay' });
+    await s.waitFor((m) => m.t === 'state', 'state');
+  }
+  const out = await fetch(`${BASE}/auth/signout`, { method: 'POST', headers: { Authorization: `Bearer ${aToken}` } });
+  check(out.status === 204, `/auth/signout answered ${out.status}`);
+  const e = await a.closed();
+  check(e.code === 4001, `closed with ${e.code} ${e.reason}`);
+  await new Promise((r) => setTimeout(r, 300));
+  check(b.ws.readyState === WebSocket.OPEN, 'the other session\'s socket was closed too');
+  b.ws.close();
+});
+
 await step('/sync refuses a bad token', async () => {
   const s = openSocket('not-a-session');
   let opened = true;
@@ -350,6 +370,15 @@ await step('sync messages over 600 a minute are refused', async () => {
   check(err.code === 'rate_limited' && err.re === 'presence' && err.message === BUSY, `error was ${JSON.stringify(err)}`);
   await deleteUser(name);
   await s.closed();
+});
+
+// Last: it uses up this IP's sign-in allowance for a minute.
+await step('sign-in routes answer 429 past 20 a minute from one IP', async () => {
+  // An unknown extension ID is refused before anything is written, so this leaves nothing behind.
+  const statuses = [];
+  for (let i = 0; i < 21; i++) statuses.push((await fetch(`${BASE}/auth/extension?ext=none`, { redirect: 'manual' })).status);
+  check(statuses.slice(0, 20).every((s) => s === 400), `first 20 answered ${[...new Set(statuses.slice(0, 20))]}`);
+  check(statuses[20] === 429, `the 21st answered ${statuses[20]}`);
 });
 
 finish();

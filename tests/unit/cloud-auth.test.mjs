@@ -517,3 +517,21 @@ test('/mcp: GET is 405, bad JSON is -32700, a call reaches the user\'s DO', asyn
   assert.equal(note.status, 202);
   assert.equal(await note.text(), '');
 });
+
+test('sign-in routes are limited per IP, other routes are not', async () => {
+  const env = fakeEnv();
+  const seen = new Map();
+  env.AUTH_LIMITER = { async limit({ key }) { seen.set(key, (seen.get(key) || 0) + 1); return { success: seen.get(key) <= 20 }; } };
+  const from = (ip, init = {}) => ({ ...init, headers: { ...(init.headers || {}), 'CF-Connecting-IP': ip } });
+  for (let i = 0; i < 20; i++) assert.equal((await call(env, `/auth/extension?ext=${EXT}`, from('1.1.1.1'))).status, 302);
+  const writes = authKeys(env).length;
+  for (const [path, init] of [[`/auth/extension?ext=${EXT}`], ['/authorize?response_type=code&client_id=client-1'], ['/authorize', form({ state: 'x', decision: 'allow' })], ['/callback?state=x&code=y']]) {
+    const r = await call(env, path, from('1.1.1.1', init));
+    assert.equal(r.status, 429, path);
+    assert.match(await r.text(), /Too many sign-in attempts/);
+  }
+  assert.equal(authKeys(env).length, writes, 'a refused request writes nothing');
+  assert.equal((await call(env, `/auth/extension?ext=${EXT}`, from('2.2.2.2'))).status, 302, 'another IP is not limited');
+  assert.equal((await call(env, '/nope', from('1.1.1.1'))).status, 404, 'other routes are not limited');
+  assert.ok(![...seen.keys()].includes(undefined));
+});

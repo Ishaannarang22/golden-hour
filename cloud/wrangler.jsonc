@@ -8,6 +8,9 @@
   // Placeholder id; Task 12 replaces it with the real namespace id.
   "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "00000000000000000000000000000000" }],
   "assets": { "directory": "./public" },
+  // Sign-in routes write to KV without a sign-in, so each IP gets 20 a minute (see auth.mjs).
+  // namespace_id is any number of our choosing, unique in the Cloudflare account.
+  "ratelimits": [{ "name": "AUTH_LIMITER", "namespace_id": "1001", "simple": { "limit": 20, "period": 60 } }],
   // wrangler dev would otherwise show the Worker the route's host as request.url. The OAuth
   // provider builds its metadata from request.url, so keep the real local origin.
   "dev": { "host": "localhost:8787", "upstream_protocol": "http" },
