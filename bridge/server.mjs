@@ -17,6 +17,9 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { parseICS } from '../extension/js/ics.js';
 import * as canvas from '../core/canvas.mjs';
+import { TOOLS, applyClientOp, callTool, createState, displayAgent, ops, publicState, sourceFor, summary } from '../core/dashboard.mjs';
+import { handleRpcBody } from '../core/mcp.mjs';
+import { localTimeZone } from '../core/time.mjs';
 
 const args = new Set(process.argv.slice(2));
 const STDIO = args.has('--stdio');
@@ -51,98 +54,34 @@ if (!config.token) {
   writeJSON(CONFIG_FILE, config);
   fs.chmodSync(CONFIG_FILE, 0o600);
 }
-let state = Object.assign({ tasks: [], goal: { text: '', date: '', done: false }, focusLog: {}, focusSessions: {}, widgets: { clocks: [], countdowns: [], metrics: [] }, notes: [], updatedAt: 0, calendarSources: [] }, readJSON(STATE_FILE, {}));
+let state = Object.assign({ ...createState(), calendarSources: [] }, readJSON(STATE_FILE, {}));
 canvas.ensure(state);
 const GUIDE = fs.readFileSync(path.join(HERE, 'AGENT_GUIDE.md'), 'utf8');
 const KIT = fs.readFileSync(path.join(STATIC_ROOT, 'css/kit.css'), 'utf8');
 let presence = { at: 0 };           // latest status reported by an open dashboard
 
-const today = () => {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-};
-const uid = () => crypto.randomBytes(6).toString('base64url');
-
 function commit() {
   state.updatedAt = Date.now();
   writeJSON(STATE_FILE, state);
-  broadcast('state', publicState());
-}
-const publicState = () => ({ tasks: state.tasks, goal: state.goal, focusLog: state.focusLog, focusSessions: state.focusSessions, widgets: state.widgets, notes: state.notes, cards: state.cards, schedules: state.schedules, updatedAt: state.updatedAt });
-
-// ---------------------------------------------------------------- operations (shared by REST, extension sync and MCP)
-function findTask(ref) {
-  if (!ref) return null;
-  return state.tasks.find((t) => t.id === ref)
-    || state.tasks.find((t) => t.title.toLowerCase() === String(ref).toLowerCase())
-    || state.tasks.find((t) => !t.done && t.title.toLowerCase().includes(String(ref).toLowerCase()));
+  broadcast('state', publicState(state));
 }
 
-const ops = {
-  addTask({ title, list = 'today', source = 'ai', id }) {
-    if (!title || !String(title).trim()) throw new Error('title is required');
-    const task = { id: id || uid(), title: String(title).trim().slice(0, 300), done: false, list: list === 'inbox' ? 'inbox' : 'today', createdAt: Date.now(), doneAt: null, source };
-    state.tasks.push(task);
-    return task;
-  },
-  updateTask({ id, title, done, list }) {
-    const t = findTask(id);
-    if (!t) throw new Error(`No task matching "${id}"`);
-    if (title != null) t.title = String(title).trim().slice(0, 300);
-    if (list === 'today' || list === 'inbox') t.list = list;
-    if (done != null) { t.done = !!done; t.doneAt = t.done ? Date.now() : null; }
-    return t;
-  },
-  deleteTask({ id }) {
-    const t = findTask(id);
-    if (!t) throw new Error(`No task matching "${id}"`);
-    state.tasks = state.tasks.filter((x) => x !== t);
-    return t;
-  },
-  reorder({ ids }) {
-    const pos = new Map(ids.map((id, i) => [id, i]));
-    state.tasks.sort((a, b) => (pos.get(a.id) ?? 1e9) - (pos.get(b.id) ?? 1e9));
-  },
-  clearCompleted() {
-    const n = state.tasks.filter((t) => t.done).length;
-    state.tasks = state.tasks.filter((t) => !t.done);
-    return n;
-  },
-  setGoal({ text }) {
-    state.goal = { text: String(text || '').trim().slice(0, 200), date: text ? today() : '', done: false };
-    return state.goal;
-  },
-  goalDone({ done = true }) {
-    if (state.goal.date !== today() || !state.goal.text) throw new Error('There is no main goal set for today');
-    state.goal.done = !!done;
-    return state.goal;
-  },
-  logFocus({ day, seconds }) {
-    state.focusLog[day] = (state.focusLog[day] || 0) + Number(seconds || 0);
-  },
-};
-
-// Ops sent by the dashboard as it changes things locally.
-function applyClientOp(op) {
-  switch (op.type) {
-    case 'task.add': if (!state.tasks.some((t) => t.id === op.task.id)) state.tasks.push(op.task); break;
-    case 'task.update': try { ops.updateTask({ id: op.id, ...op.patch }); } catch { /* already gone */ } break;
-    case 'task.delete': state.tasks = state.tasks.filter((t) => t.id !== op.id); break;
-    case 'task.order': ops.reorder({ ids: op.ids }); break;
-    case 'goal.set': ops.setGoal({ text: op.text }); break;
-    case 'goal.done': if (state.goal.text) state.goal.done = !!op.done; break;
-    case 'goal.clear': ops.setGoal({ text: '' }); break;
-    case 'focus.log': ops.logFocus(op); break;
-    case 'focus.session': state.focusSessions[op.day] = (state.focusSessions[op.day] || 0) + 1; break;
-    case 'card.event': canvas.addEvent(state, { cardId: op.cardId, type: op.eventType, action: op.action, itemId: op.itemId, value: op.value }); break;
-    case 'card.dismiss': canvas.addEvent(state, { cardId: op.cardId, type: 'dismiss' }); canvas.removeCard(state, op.cardId); break;
-    case 'schedule.cancel': canvas.cancelSchedule(state, op.id); break;
-    case 'note.add': if (!state.notes.some((n) => n.id === op.note.id)) state.notes.push(op.note); break;
-    case 'note.update': { const n = state.notes.find((x) => x.id === op.id); if (n) { n.text = op.text; n.updatedAt = Date.now(); } break; }
-    case 'note.delete': state.notes = state.notes.filter((n) => n.id !== op.id); break;
-    case 'widgets.set': if (['clocks', 'countdowns', 'metrics'].includes(op.kind)) state.widgets[op.kind] = op.items; break;
-    default: throw new Error(`Unknown op ${op.type}`);
-  }
+// What the shared core needs to read and change this machine's dashboard (see core/dashboard.mjs).
+function ctx() {
+  return {
+    state,
+    timeZone: localTimeZone(),
+    guide: GUIDE,
+    kit: KIT,
+    version: VERSION,
+    commit,
+    command,
+    tabsOpen: () => clients.size,
+    presence: () => (Date.now() - presence.at < 90_000 ? presence : null),
+    calendar: async (days) => (state.calendarSources.length
+      ? { events: await calendarEvents(days), asOf: Date.now() }
+      : { events: [], asOf: null }),
+  };
 }
 
 // ---------------------------------------------------------------- calendar
@@ -179,222 +118,7 @@ function command(cmd) {
 }
 setInterval(() => { for (const res of clients) res.write(': ping\n\n'); }, 25_000);
 
-// ---------------------------------------------------------------- dashboard summary
-function fmtMin(sec) {
-  const m = Math.floor(sec / 60);
-  return m >= 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m}m`;
-}
-async function summary() {
-  const goal = state.goal.date === today() && state.goal.text ? state.goal : null;
-  const todayTasks = state.tasks.filter((t) => t.list === 'today');
-  const events = (await calendarEvents(2)).filter((e) => e.end > Date.now()).slice(0, 5);
-  const live = Date.now() - presence.at < 90_000 ? presence : null;
-  return {
-    date: today(),
-    mainGoal: goal ? { text: goal.text, done: goal.done } : null,
-    today: todayTasks.map(({ id, title, done, source }) => ({ id, title, done, source })),
-    inboxCount: state.tasks.filter((t) => t.list === 'inbox' && !t.done).length,
-    focusedToday: fmtMin(state.focusLog[today()] || 0),
-    upcoming: events.map((e) => ({ title: e.title, start: new Date(e.start).toISOString(), allDay: e.allDay, link: e.link || undefined })),
-    cards: state.cards.map(({ id, title, agent, place, kind, expiresAt }) => ({ id, title, agent, place, kind, expiresAt })),
-    dashboard: live ? { open: true, focusMode: live.focusMode, timer: live.timer, sound: live.sound, photo: live.photo } : { open: clients.size > 0 },
-  };
-}
-
-// ---------------------------------------------------------------- MCP
-const SCENES = ['rain', 'thunder', 'ocean', 'creek', 'forest', 'wind', 'fire', 'train', 'binaural', 'white', 'pink', 'brown'];
-const str = (description, extra = {}) => ({ type: 'string', description, ...extra });
-const cardSchema = {
-  type: 'object',
-  description: 'A card. See get_guide for every field. Reuse id to update.',
-  properties: {
-    id: str('Stable id; reuse it to update the card'),
-    title: str('Short heading'),
-    place: str('Where it appears', { enum: canvas.PLACES }),
-    kind: str('Content type', { enum: canvas.KINDS }),
-    text: str('For kind text: short markdown-lite'),
-    items: { type: 'array', items: { type: 'object' }, description: 'For kind list: [{id, text, sub?, done?}]' },
-    value: { description: 'For stat/progress' }, label: str('For stat/progress'), unit: str('For stat'), delta: str('For stat, e.g. +12%'), max: { type: 'number', description: 'For progress' },
-    chart: { type: 'object', description: '{type: bar|line, labels: [], series: [{name, values: []}]}' },
-    html: str('For kind html: an HTML fragment using the design kit; runs sandboxed'),
-    height: { type: 'number', description: 'For html: fixed height in px (optional)' },
-    accent: str('Color', { enum: canvas.ACCENTS }), icon: str('Optional icon name'), priority: str('low | normal | high', { enum: ['low', 'normal', 'high'] }),
-    actions: { type: 'array', items: { type: 'object' }, description: 'Up to 4 buttons: [{id, label, style?: primary|danger}]' },
-    reply: { type: 'object', description: '{placeholder}: adds a text box; answers arrive as reply events' },
-    link: { type: 'object', description: '{url, label}' },
-    removeOnAction: { type: 'boolean' }, dismissible: { type: 'boolean' },
-    showAt: str('ISO time to appear'), expiresAt: str('ISO time to disappear'), ttlMinutes: { type: 'number', description: 'Minutes until it disappears' },
-    agent: str('Display name to show as the sender (defaults to your client name)'),
-  },
-};
-const TOOLS = [
-  { name: 'get_guide', description: 'Read this first: how the Golden Hour dashboard works, the design system, card formats, events and schedules.', inputSchema: { type: 'object', properties: {} }, annotations: { readOnlyHint: true } },
-  { name: 'put_card', description: 'Create or update a card on the dashboard: text, list, stat, progress, chart, or your own HTML UI. Same id updates in place.', inputSchema: { type: 'object', properties: { card: cardSchema }, required: ['card'] } },
-  { name: 'remove_card', description: 'Remove a card by id.', inputSchema: { type: 'object', properties: { id: str('Card id') }, required: ['id'] } },
-  { name: 'list_cards', description: 'List cards on the dashboard. mine=true for only yours.', inputSchema: { type: 'object', properties: { mine: { type: 'boolean' } } }, annotations: { readOnlyHint: true } },
-  { name: 'get_events', description: 'What the user did with cards since you last asked (button presses, checks, replies, dismissals). peek=true to not mark them read.', inputSchema: { type: 'object', properties: { peek: { type: 'boolean' }, all: { type: 'boolean', description: 'Include events for other agents' } } } },
-  { name: 'schedule', description: "Do something later: once at an ISO time (at) or repeating (cron, user's local time). do = {type: card, card} | {type: message, text} | {type: task, title, list}.", inputSchema: { type: 'object', properties: { name: str('Label for the user'), at: str('ISO date-time, runs once'), cron: str('5-field cron, e.g. 0 9 * * 1-5'), do: { type: 'object', description: '{type: card|message|task, ...}' } }, required: ['do'] } },
-  { name: 'list_schedules', description: 'List schedules.', inputSchema: { type: 'object', properties: {} }, annotations: { readOnlyHint: true } },
-  { name: 'cancel_schedule', description: 'Cancel a schedule by id.', inputSchema: { type: 'object', properties: { id: str('Schedule id') }, required: ['id'] } },
-  { name: 'get_dashboard', description: "Get today's overview: main goal, today's tasks, inbox count, minutes focused, upcoming calendar events and what the dashboard is showing.", inputSchema: { type: 'object', properties: {} }, annotations: { readOnlyHint: true } },
-  { name: 'list_tasks', description: 'List tasks. list = today | inbox | done | all (default today).', inputSchema: { type: 'object', properties: { list: str('Which list', { enum: ['today', 'inbox', 'done', 'all'] }) } }, annotations: { readOnlyHint: true } },
-  { name: 'add_tasks', description: "Add one or more tasks. They appear on the dashboard immediately. Use list 'today' for things to do today, 'inbox' for later.", inputSchema: { type: 'object', properties: { tasks: { type: 'array', items: { type: 'object', properties: { title: str('Task text'), list: str('today or inbox', { enum: ['today', 'inbox'] }) }, required: ['title'] } } }, required: ['tasks'] } },
-  { name: 'update_task', description: 'Edit a task: rename it, move it between today and inbox, or mark it done/undone. `task` is the task id or its title.', inputSchema: { type: 'object', properties: { task: str('Task id or title'), title: str('New title'), list: str('today or inbox', { enum: ['today', 'inbox'] }), done: { type: 'boolean' } }, required: ['task'] } },
-  { name: 'complete_task', description: 'Mark a task done. `task` is the task id or its title.', inputSchema: { type: 'object', properties: { task: str('Task id or title') }, required: ['task'] } },
-  { name: 'delete_task', description: 'Delete a task. `task` is the task id or its title.', inputSchema: { type: 'object', properties: { task: str('Task id or title') }, required: ['task'] }, annotations: { destructiveHint: true } },
-  { name: 'clear_completed', description: 'Remove all completed tasks.', inputSchema: { type: 'object', properties: {} }, annotations: { destructiveHint: true } },
-  { name: 'set_main_goal', description: "Set today's main goal (the big line under the greeting).", inputSchema: { type: 'object', properties: { text: str('The goal') }, required: ['text'] } },
-  { name: 'complete_main_goal', description: "Mark today's main goal done (or not done with done=false).", inputSchema: { type: 'object', properties: { done: { type: 'boolean' } } } },
-  { name: 'get_calendar', description: 'Upcoming calendar events from the connected calendars.', inputSchema: { type: 'object', properties: { days: { type: 'number', description: 'How many days ahead (default 7)' } } }, annotations: { readOnlyHint: true } },
-  { name: 'start_focus', description: 'Start a focus session on the dashboard: switches to focus mode and starts the timer.', inputSchema: { type: 'object', properties: { minutes: { type: 'number', description: 'Session length (default from settings, usually 25)' }, intent: str('What the user will focus on'), sound: str('Optional soundscape', { enum: SCENES }) } } },
-  { name: 'stop_focus', description: 'End focus mode on the dashboard.', inputSchema: { type: 'object', properties: {} } },
-  { name: 'play_sound', description: 'Play a soundscape on the dashboard.', inputSchema: { type: 'object', properties: { scene: str('Soundscape', { enum: SCENES }) }, required: ['scene'] } },
-  { name: 'stop_sound', description: 'Stop the soundscape.', inputSchema: { type: 'object', properties: {} } },
-  { name: 'play_spotify', description: "Play music from the user's Spotify on the dashboard: one of their playlists by name, 'liked songs', or anything to search for (e.g. 'lofi focus').", inputSchema: { type: 'object', properties: { query: str('Playlist name, album or search terms') }, required: ['query'] } },
-  { name: 'stop_spotify', description: 'Stop or pause Spotify on the dashboard.', inputSchema: { type: 'object', properties: {} } },
-  { name: 'set_metric', description: 'Create or update a metric tile on the dashboard (top right), e.g. MRR, weight, steps, open PRs. Matched by label.', inputSchema: { type: 'object', properties: { label: str('Metric name'), value: str('Current value'), unit: str('Optional unit, e.g. %, k, kg') }, required: ['label', 'value'] } },
-  { name: 'add_countdown', description: 'Add a countdown tile to an important date.', inputSchema: { type: 'object', properties: { title: str('What it is'), date: str('ISO date or date-time') }, required: ['title', 'date'] } },
-  { name: 'add_note', description: 'Save a note to the dashboard Notes (top left). The first line is its title.', inputSchema: { type: 'object', properties: { text: str('Note text') }, required: ['text'] } },
-  { name: 'list_notes', description: "Read the user's dashboard notes.", inputSchema: { type: 'object', properties: {} }, annotations: { readOnlyHint: true } },
-  { name: 'next_photo', description: 'Switch the background to the next photo.', inputSchema: { type: 'object', properties: {} } },
-  { name: 'show_message', description: 'Show a short, calm message at the top of the dashboard (a nudge, reminder or encouragement).', inputSchema: { type: 'object', properties: { text: str('Message, under 120 characters') }, required: ['text'] } },
-  { name: 'show_today_board', description: "Open (or close) the full-screen board of today's tasks.", inputSchema: { type: 'object', properties: { open: { type: 'boolean' } } } },
-];
-
-function displayAgent(clientName = '') {
-  const s = sourceFor(clientName);
-  if (/^(openai|chatgpt|claude)/i.test(clientName) || /mcp/i.test(clientName)) return { chatgpt: 'ChatGPT', claude: 'Claude', friday: 'Friday' }[s] || clientName;
-  return clientName || 'Agent';
-}
-
-function sourceFor(clientName = '') {
-  const n = clientName.toLowerCase();
-  if (n.includes('openai') || n.includes('chatgpt')) return 'chatgpt';
-  if (n.includes('friday')) return 'friday';
-  if (n.includes('claude')) return 'claude';
-  return 'ai';
-}
-
-async function callTool(name, a = {}, source = 'ai', client = '') {
-  const agent = displayAgent(client);
-  const text = (v) => (typeof v === 'string' ? v : JSON.stringify(v, null, 2));
-  switch (name) {
-    case 'get_dashboard': return text(await summary());
-    case 'get_guide': return GUIDE;
-    case 'put_card': {
-      const { card, created } = canvas.putCard(state, a.card, agent);
-      commit();
-      const shown = clients.size ? 'It is on screen now.' : 'No tab is open; the user will see it on their next new tab.';
-      return `${created ? 'Placed' : 'Updated'} card "${card.title || card.id}" (id ${card.id}, ${card.place}). ${shown}`;
-    }
-    case 'remove_card': { const ok = canvas.removeCard(state, a.id); if (ok) commit(); return ok ? `Removed card ${a.id}.` : `No card with id ${a.id}.`; }
-    case 'list_cards': return text(state.cards.filter((c) => !a.mine || c.agent === agent));
-    case 'get_events': { const ev = canvas.takeEvents(state, { agent: a.all ? undefined : agent, peek: !!a.peek }); if (!a.peek && ev.length) commit(); return ev.length ? text(ev) : 'No new events.'; }
-    case 'schedule': { const s = canvas.addSchedule(state, { at: a.at, cron: a.cron, do: a.do, name: a.name }, agent); commit(); return `Scheduled ${s.name || s.do.type} (id ${s.id}). Next run ${new Date(s.nextRun).toLocaleString()}.`; }
-    case 'list_schedules': return text(state.schedules);
-    case 'cancel_schedule': { const ok = canvas.cancelSchedule(state, a.id); if (ok) commit(); return ok ? 'Cancelled.' : `No schedule with id ${a.id}.`; }
-    case 'list_tasks': {
-      const list = a.list || 'today';
-      const tasks = state.tasks.filter((t) => (list === 'all' ? true : list === 'done' ? t.done : t.list === list && !t.done));
-      return text(tasks.map(({ id, title, done, list: l, source: s }) => ({ id, title, done, list: l, source: s })));
-    }
-    case 'add_tasks': {
-      const added = (a.tasks || []).map((t) => ops.addTask({ title: t.title, list: t.list, source }));
-      commit();
-      return `Added ${added.length} task${added.length === 1 ? '' : 's'}: ${added.map((t) => `"${t.title}"`).join(', ')}.`;
-    }
-    case 'update_task': { const t = ops.updateTask({ id: a.task, title: a.title, list: a.list, done: a.done }); commit(); return `Updated "${t.title}".`; }
-    case 'complete_task': { const t = ops.updateTask({ id: a.task, done: true }); commit(); return `Marked "${t.title}" done.`; }
-    case 'delete_task': { const t = ops.deleteTask({ id: a.task }); commit(); return `Deleted "${t.title}".`; }
-    case 'clear_completed': { const n = ops.clearCompleted(); commit(); return `Cleared ${n} completed task${n === 1 ? '' : 's'}.`; }
-    case 'set_main_goal': { ops.setGoal({ text: a.text }); commit(); return `Today's main goal is now "${a.text}".`; }
-    case 'complete_main_goal': { const g = ops.goalDone({ done: a.done ?? true }); commit(); return g.done ? `Main goal "${g.text}" marked done.` : `Main goal "${g.text}" marked not done.`; }
-    case 'get_calendar': {
-      const events = (await calendarEvents(a.days || 7)).filter((e) => e.end > Date.now());
-      if (!state.calendarSources.length) return 'No calendar is connected. Add an iCal link in the dashboard: Settings > Calendar.';
-      return text(events.map((e) => ({ title: e.title, start: new Date(e.start).toISOString(), end: new Date(e.end).toISOString(), allDay: e.allDay, location: e.location || undefined, link: e.link || undefined, calendar: e.calendar })));
-    }
-    case 'start_focus': return command({ type: 'focus.start', minutes: a.minutes, intent: a.intent, sound: a.sound });
-    case 'stop_focus': return command({ type: 'focus.stop' });
-    case 'play_sound': return command({ type: 'sound.play', scene: a.scene });
-    case 'stop_sound': return command({ type: 'sound.stop' });
-    case 'play_spotify': return command({ type: 'spotify.play', query: a.query });
-    case 'stop_spotify': return command({ type: 'spotify.stop' });
-    case 'set_metric': {
-      const metrics = state.widgets.metrics;
-      const m = metrics.find((x) => x.label.toLowerCase() === String(a.label).toLowerCase());
-      if (m) Object.assign(m, { value: String(a.value), unit: a.unit ?? m.unit, updatedAt: Date.now() });
-      else metrics.push({ id: uid(), label: String(a.label), value: String(a.value), unit: a.unit || '', updatedAt: Date.now() });
-      commit();
-      return `${a.label} is now ${a.value}${a.unit || ''}.`;
-    }
-    case 'add_countdown': {
-      if (Number.isNaN(new Date(a.date).getTime())) throw new Error('date is not a valid date');
-      state.widgets.countdowns.push({ id: uid(), title: String(a.title), date: a.date });
-      commit();
-      return `Counting down to ${a.title}.`;
-    }
-    case 'add_note': { state.notes.push({ id: uid(), text: String(a.text), updatedAt: Date.now(), source }); commit(); return 'Note saved.'; }
-    case 'list_notes': return text(state.notes.map(({ text: t, updatedAt }) => ({ text: t, updated: new Date(updatedAt).toISOString() })));
-    case 'next_photo': return command({ type: 'photo.next' });
-    case 'show_message': return command({ type: 'notify', text: String(a.text || '').slice(0, 160), source });
-    case 'show_today_board': return command({ type: 'board', open: a.open ?? true });
-    default: throw new Error(`Unknown tool ${name}`);
-  }
-}
-
 const sessions = new Map(); // Mcp-Session-Id -> client name
-
-async function handleRpc(msg, session) {
-  const { id, method, params = {} } = msg;
-  const reply = (result) => ({ jsonrpc: '2.0', id, result });
-  const fail = (code, message) => ({ jsonrpc: '2.0', id, error: { code, message } });
-  if (method?.startsWith('notifications/')) return null;
-  try {
-    switch (method) {
-      case 'initialize': {
-        session.client = params.clientInfo?.name || '';
-        return reply({
-          protocolVersion: params.protocolVersion || '2025-06-18',
-          capabilities: { tools: { listChanged: false }, resources: {} },
-          serverInfo: { name: 'golden-hour', title: 'Golden Hour dashboard', version: VERSION },
-          instructions: "Golden Hour is the user's new-tab dashboard, and you can put anything they need on it: cards (text, lists, stats, charts, or your own HTML UI using its design kit), questions with buttons, tasks, a main goal and schedules. Call get_guide once to learn the formats and design system, and get_dashboard to see what's there. Keep it calm: few cards, short words, and clean up what you add.",
-        });
-      }
-      case 'ping': return reply({});
-      case 'tools/list': return reply({ tools: TOOLS });
-      case 'tools/call': {
-        try {
-          const out = await callTool(params.name, params.arguments || {}, sourceFor(session.client), session.client);
-          return reply({ content: [{ type: 'text', text: out }] });
-        } catch (e) {
-          return reply({ content: [{ type: 'text', text: e.message }], isError: true });
-        }
-      }
-      case 'resources/list': return reply({ resources: [
-        { uri: 'golden-hour://guide', name: 'Agent guide', mimeType: 'text/markdown', description: 'How to use the dashboard, card formats, events, schedules' },
-        { uri: 'golden-hour://design-kit.css', name: 'Design kit', mimeType: 'text/css', description: 'CSS tokens and classes for HTML cards' },
-      ] });
-      case 'resources/read': {
-        const body = { 'golden-hour://guide': ['text/markdown', GUIDE], 'golden-hour://design-kit.css': ['text/css', KIT] }[params.uri];
-        if (!body) return fail(-32602, `Unknown resource ${params.uri}`);
-        return reply({ contents: [{ uri: params.uri, mimeType: body[0], text: body[1] }] });
-      }
-      case 'prompts/list': return reply({ prompts: [] });
-      default: return fail(-32601, `Method not found: ${method}`);
-    }
-  } catch (e) {
-    return fail(-32603, e.message);
-  }
-}
-
-async function handleRpcBody(body, session) {
-  if (Array.isArray(body)) {
-    const out = (await Promise.all(body.map((m) => handleRpc(m, session)))).filter(Boolean);
-    return out.length ? out : null;
-  }
-  return handleRpc(body, session);
-}
 
 // ---------------------------------------------------------------- HTTP
 const ALLOWED_ORIGIN = /^(chrome-extension:\/\/[a-p]{32}|https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?)$/;
@@ -511,7 +235,7 @@ async function route(req, res) {
     const body = await readBody(req);
     let sid = req.headers['mcp-session-id'];
     if (!sid || !sessions.has(sid)) { sid = crypto.randomUUID(); sessions.set(sid, { client: '' }); }
-    const out = await handleRpcBody(body, sessions.get(sid));
+    const out = await handleRpcBody(body, sessions.get(sid), ctx());
     if (!out) return send(res, 202, null, { 'Mcp-Session-Id': sid });
     return send(res, 200, out, { 'Mcp-Session-Id': sid });
   }
@@ -533,38 +257,38 @@ async function route(req, res) {
     if (!TOOLS.some((t) => t.name === toolCall[1])) return send(res, 404, { error: `No tool named ${toolCall[1]}` });
     const agentName = String(req.headers['x-agent'] || body.agent || 'Agent').slice(0, 40);
     try {
-      return send(res, 200, { result: await callTool(toolCall[1], body, sourceFor(agentName), agentName) });
+      return send(res, 200, { result: await callTool(toolCall[1], body, { ...ctx(), agent: displayAgent(agentName), source: sourceFor(agentName) }) });
     } catch (e) {
       return send(res, 400, { error: e.message });
     }
   }
-  if (key === 'GET /api/state') return send(res, 200, publicState());
+  if (key === 'GET /api/state') return send(res, 200, publicState(state));
   if (key === 'PUT /api/state') {
     // Dashboard pushes its local copy after working offline; newest wins.
     if ((body.updatedAt || 0) > state.updatedAt) {
       state = { ...state, tasks: body.tasks || [], goal: body.goal || state.goal, focusLog: body.focusLog || state.focusLog, focusSessions: body.focusSessions || state.focusSessions, widgets: body.widgets || state.widgets, notes: body.notes || state.notes };
       commit();
     }
-    return send(res, 200, publicState());
+    return send(res, 200, publicState(state));
   }
   if (key === 'POST /api/ops') {
-    for (const op of [].concat(body.ops || body.op || [])) applyClientOp(op);
+    for (const op of [].concat(body.ops || body.op || [])) applyClientOp(state, op, { timeZone: localTimeZone() });
     commit();
     return send(res, 200, { ok: true, updatedAt: state.updatedAt });
   }
   if (key === 'POST /api/presence') { presence = { ...body, at: Date.now() }; return send(res, 204, null); }
-  if (key === 'GET /api/summary') return send(res, 200, await summary());
+  if (key === 'GET /api/summary') return send(res, 200, await summary(ctx()));
   if (key === 'GET /api/tasks') {
     const list = url.searchParams.get('list') || 'all';
     return send(res, 200, state.tasks.filter((t) => (list === 'all' ? true : list === 'done' ? t.done : t.list === list && !t.done)));
   }
-  if (key === 'POST /api/tasks') { const t = ops.addTask({ title: body.title, list: body.list, source: src }); commit(); return send(res, 201, t); }
+  if (key === 'POST /api/tasks') { const t = ops.addTask(state, { title: body.title, list: body.list, source: src }); commit(); return send(res, 201, t); }
   const tm = p.match(/^\/api\/tasks\/(.+)$/);
-  if (tm && req.method === 'PATCH') { const t = ops.updateTask({ id: decodeURIComponent(tm[1]), ...body }); commit(); return send(res, 200, t); }
-  if (tm && req.method === 'DELETE') { const t = ops.deleteTask({ id: decodeURIComponent(tm[1]) }); commit(); return send(res, 200, t); }
+  if (tm && req.method === 'PATCH') { const t = ops.updateTask(state, { id: decodeURIComponent(tm[1]), ...body }); commit(); return send(res, 200, t); }
+  if (tm && req.method === 'DELETE') { const t = ops.deleteTask(state, { id: decodeURIComponent(tm[1]) }); commit(); return send(res, 200, t); }
   if (key === 'PUT /api/goal') {
-    if (body.text != null) ops.setGoal({ text: body.text });
-    if (body.done != null) ops.goalDone({ done: body.done });
+    if (body.text != null) ops.setGoal(state, { text: body.text }, localTimeZone());
+    if (body.done != null) ops.goalDone(state, { done: body.done }, localTimeZone());
     commit();
     return send(res, 200, state.goal);
   }
@@ -579,7 +303,7 @@ async function route(req, res) {
   if (key === 'GET /api/calendar/events') return send(res, 200, { events: await calendarEvents(Number(url.searchParams.get('days') || 7), url.searchParams.has('refresh')) });
   if (key === 'GET /api/stream') {
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
-    res.write(`event: state\ndata: ${JSON.stringify(publicState())}\n\n`);
+    res.write(`event: state\ndata: ${JSON.stringify(publicState(state))}\n\n`);
     clients.add(res);
     req.on('close', () => clients.delete(res));
     return undefined;
@@ -636,7 +360,7 @@ function startStdio(server) {
     try { msg = JSON.parse(line); } catch { return; }
     let out;
     if (server) {
-      out = await handleRpcBody(msg, session);
+      out = await handleRpcBody(msg, session, ctx());
     } else {
       // Another bridge already owns the port: forward to it so there is one source of truth.
       const r = await fetch(`http://127.0.0.1:${PORT}/mcp`, {
@@ -653,17 +377,18 @@ function startStdio(server) {
 
 // Schedules and card expiry
 setInterval(() => {
-  const expired = canvas.pruneExpired(state);
-  const ran = canvas.runDue(state, (s) => {
+  const c = ctx();
+  const expired = canvas.pruneExpired(c.state);
+  const ran = canvas.runDue(c.state, (s) => {
     const d = s.do;
-    if (d.type === 'card') canvas.putCard(state, d.card, s.agent);
-    else if (d.type === 'task') ops.addTask({ title: d.title, list: d.list, source: 'ai' });
+    if (d.type === 'card') canvas.putCard(c.state, d.card, s.agent);
+    else if (d.type === 'task') ops.addTask(c.state, { title: d.title, list: d.list, source: 'ai' });
     else if (d.type === 'message') {
-      if (clients.size) command({ type: 'notify', text: String(d.text).slice(0, 160) });
-      else canvas.putCard(state, { id: `msg-${s.id}`, title: s.name || 'Reminder', kind: 'text', text: String(d.text), ttlMinutes: 720 }, s.agent);
+      if (c.tabsOpen()) c.command({ type: 'notify', text: String(d.text).slice(0, 160) });
+      else canvas.putCard(c.state, { id: `msg-${s.id}`, title: s.name || 'Reminder', kind: 'text', text: String(d.text), ttlMinutes: 720 }, s.agent);
     }
-  });
-  if (expired || ran) commit();
+  }, c.timeZone);
+  if (expired || ran) c.commit();
 }, 20_000);
 
 const server = await startHttp();
