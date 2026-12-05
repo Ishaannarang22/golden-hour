@@ -48,7 +48,9 @@ A calm new-tab dashboard for Chrome, built around vivid photography of Californi
 
 ## Connecting AI assistants
 
-**Start with [CONNECTING.md](CONNECTING.md)**: how any agent connects over MCP or plain HTTP, how to host the bridge, and the options for the Chrome Web Store, open source and a hosted service. Agents read [bridge/AGENT_GUIDE.md](bridge/AGENT_GUIDE.md) (also served at `/api/guide`) to learn the tools and design system.
+**The easy way is the hosted plugin.** In Settings > Connections, sign in with Google, then add `https://golden.ishaannarang.xyz/mcp` as a custom connector in Claude or in ChatGPT developer mode. Your tasks, goal and cards sync through your account, so assistants work even when your Mac is asleep, and schedules run in the cloud. It never receives your calendar links or Spotify sign-in. The website, privacy policy, terms and support page are at https://golden.ishaannarang.xyz.
+
+**Advanced: the local bridge.** [CONNECTING.md](CONNECTING.md) covers how any agent connects over MCP or plain HTTP, and how to host the bridge yourself. Only one sync runs at a time: the bridge or the cloud. Agents read [bridge/AGENT_GUIDE.md](bridge/AGENT_GUIDE.md) (also served at `/api/guide`) to learn the tools and design system.
 
 Agents can place **cards** anywhere on the dashboard (text, lists, stats, progress, charts, or their own sandboxed HTML UI using the design kit), ask questions with buttons and read the answers, and **schedule** cards, messages and tasks with cron. You manage all of it in Settings > Agents.
 
@@ -168,7 +170,15 @@ extension/            Chrome extension (also served by the bridge at http://loca
 setup/Setup.command   sets everything up on another Mac (npm run mac-setup)
 bridge/status.html    status page at /status
 bridge/server.mjs     REST + live updates + MCP, no dependencies
-core/canvas.mjs       agent cards, events, schedules (cron)
+core/                 shared by the bridge and the cloud, no node: or cloudflare: imports
+  canvas.mjs          agent cards, events, schedules (cron)
+  dashboard.mjs       state, ops, the tool list (TOOLS) and what each tool does
+  mcp.mjs             MCP request handling and server instructions
+  ids.mjs, time.mjs   ids from crypto.getRandomValues, date helpers
+cloud/src/            Cloudflare Worker: OAuth, the UserDash Durable Object, sync, limits
+cloud/scripts/smoke.mjs  end-to-end check of the Worker (npm run smoke)
+extension/js/cloud.js    sync with the cloud over a WebSocket
+extension/js/remote.js   commands and presence shared by the bridge and the cloud
 bridge/AGENT_GUIDE.md what agents read: tools, card formats, design system
 extension/card.html   sandboxed frame for agent HTML cards
 extension/css/kit.css design kit for agent UI
@@ -182,7 +192,8 @@ scripts/package.mjs   tests, then zips the committed extension/ for the Web Stor
 docs/MAP.md           map of every screen, control, module, event and route
 store/LISTING.md      Web Store listing copy and permission justifications
 store/PUBLISHING.md   first upload, moving each Mac over, and updates
-cloud/public/        website, privacy policy, terms and support pages
+store/DIRECTORIES.md  listing copy and checklist for the Claude and OpenAI directories
+cloud/public/         website, privacy policy, terms and support pages
 ```
 
 ## Tests
@@ -203,6 +214,63 @@ Publish it as an unlisted item so every Mac installs it from one link and update
 2. Upload the zip in the Chrome Web Store developer dashboard and paste the copy, screenshots and permission justifications from `store/LISTING.md`.
 3. Privacy policy URL for the listing: https://golden.ishaannarang.xyz/privacy (served from `cloud/public/privacy.html`).
 
+## Cloud service
+
+The hosted plugin at https://golden.ishaannarang.xyz is a Cloudflare Worker with one Durable Object per Google user. It does what the local bridge does, but it is always on: the extension keeps a WebSocket open to sync tasks, goal, cards and notes, and Claude or ChatGPT call the same tools over MCP at `/mcp`. Sign-in uses Google with the scopes `openid email profile` only.
+
+Where things live:
+
+- `core/`: the dashboard logic and MCP handling, shared with the bridge.
+- `cloud/src/`: the Worker. `index.mjs` routes, `auth.mjs` and `consent.html.mjs` handle sign-in and the connector consent page, `user-dash.mjs` is the Durable Object, and `sync.mjs`, `storage.mjs`, `merge.mjs` and `limits.mjs` support it.
+- `cloud/public/`: the website, privacy policy, terms and support pages, plus the icon.
+
+### Develop locally
+
+```bash
+cd cloud
+npm install
+npx wrangler dev
+```
+
+Create `cloud/.dev.vars` (git-ignored) with exactly these lines. The Google values are placeholders, because the smoke test never signs in with Google:
+
+```
+PUBLIC_ORIGIN=http://localhost:8787
+EXTENSION_IDS=abcdefghijklmnopabcdefghijklmnop
+GOOGLE_CLIENT_ID=dev-google-client-id
+GOOGLE_CLIENT_SECRET=dev-google-client-secret
+```
+
+With `wrangler dev` running, `npm run smoke` in `cloud/` checks sign-in sessions, sync, MCP, limits and account deletion end to end.
+
+### Deploy
+
+These steps are yours to run, from `cloud/`:
+
+1. Make sure the Cloudflare zone for `ishaannarang.xyz` is active. `wrangler.jsonc` serves the Worker at `golden.ishaannarang.xyz`.
+2. In Google Cloud Console, create an OAuth consent screen and a Web OAuth client. The redirect URI is `https://golden.ishaannarang.xyz/callback` and the scopes are `openid email profile`.
+3. Store the client's secrets: `npx wrangler secret put GOOGLE_CLIENT_ID`, then `npx wrangler secret put GOOGLE_CLIENT_SECRET`.
+4. Create the OAuth store: `npx wrangler kv namespace create OAUTH_KV`, and put the id it prints in `wrangler.jsonc` under `kv_namespaces`.
+5. `npx wrangler deploy`.
+6. `npm run smoke -- https://golden.ishaannarang.xyz` runs the public checks against production.
+
+`EXTENSION_IDS` in `wrangler.jsonc` lists the extension ids allowed to sign in, comma-separated. It starts with the pinned dev id `moebefmmgjkahejhjffdgnbofgidegpp`.
+
+### Release order
+
+The privacy page is the extension's privacy policy, and it promises to be updated before any data change. So publish in this order:
+
+1. Deploy the Worker, so the pages go live.
+2. Upload an extension build that includes sign-in to the Chrome Web Store.
+3. After the first store upload, add the store's extension id to `EXTENSION_IDS` (comma-separated, keeping the dev id) and deploy again.
+4. Replace the `#` store link on the home page (`cloud/public/index.html`).
+
+[store/DIRECTORIES.md](store/DIRECTORIES.md) has the same checklist plus the directory listings.
+
+### Limits
+
+Each user has 5 MB of dashboard data (5,000,000 bytes of JSON), 120 MCP calls a minute and 600 sync messages a minute. The server remembers the last 500 op ids, so a resend after a dropped connection is never applied twice.
+
 ## Run it
 
 1. In Chrome, open `chrome://extensions`, turn on Developer mode, click "Load unpacked" and choose the `extension` folder. Open a new tab.
@@ -213,3 +281,12 @@ node bridge/server.mjs
 ```
 
 3. Optional: with the bridge running, open http://127.0.0.1:7788 in any browser for a full-screen dashboard, for example on a second monitor.
+
+### Updating an existing unpacked install
+
+The extension now has a pinned dev id, `moebefmmgjkahejhjffdgnbofgidegpp`, set by the `key` in `extension/manifest.json`. If you already loaded the unpacked extension, it gets a new id after you pull, so its local data and settings do not carry over. To keep them:
+
+1. Before pulling, go to Settings > Data > Export.
+2. Pull, then reload the extension in `chrome://extensions`.
+3. Go to Settings > Data > Import and choose the file.
+4. If you use Spotify, add `https://moebefmmgjkahejhjffdgnbofgidegpp.chromiumapp.org/spotify` to the Redirect URIs of your Spotify app.
