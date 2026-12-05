@@ -248,26 +248,82 @@ test('consent page, Allow, then the mcp callback completes authorization with th
   assert.equal(early.status, 400);
 });
 
-test('mcp callback after Allow calls completeAuthorization with userId === sub', async () => {
-  const env = fakeEnv();
+// Consent page, then Allow. Returns the state, the Allow response and the cookie nonce it set.
+async function allowMcp(env) {
   const html = await (await call(env, '/authorize?response_type=code&client_id=client-1')).text();
   const state = html.match(/name="state" value="([^"]+)"/)[1];
   const allow = await call(env, '/authorize', form({ state, decision: 'allow' }));
+  const nonce = /^__Host-gh-auth=([^;]+);/.exec(allow.headers.get('Set-Cookie') || '')?.[1];
+  return { state, allow, nonce };
+}
+const withCookie = (cookie) => ({ headers: { Cookie: cookie } });
+
+test('Allow sets the binding cookie with Secure, HttpOnly, SameSite=Lax, Path=/ and Max-Age=600', async () => {
+  const env = fakeEnv();
+  const { state, allow, nonce } = await allowMcp(env);
   assert.equal(allow.status, 302);
   const google = new URL(allow.headers.get('Location'));
   assert.equal(google.origin, 'https://accounts.google.com');
   assert.equal(google.searchParams.get('state'), state);
+  assert.match(nonce, /^[A-Za-z0-9_-]{43}$/);
+  const attrs = allow.headers.get('Set-Cookie').split(';').slice(1).map((a) => a.trim());
+  assert.deepEqual(attrs.sort(), ['HttpOnly', 'Max-Age=600', 'Path=/', 'SameSite=Lax', 'Secure']);
+  const stored = JSON.parse(env.OAUTH_KV.map.get(`gh-auth:${state}`));
+  assert.equal(stored.cookieHash, await hashToken(nonce), 'only the hash is stored');
+  assert.ok(!JSON.stringify(stored).includes(nonce));
+});
 
+test('mcp callback without the cookie gives 400', async () => {
+  const env = fakeEnv();
+  const { state } = await allowMcp(env);
   const r = await call(env, `/callback?state=${state}&code=gcode`);
+  assert.equal(r.status, 400);
+  assert.match(r.headers.get('Set-Cookie'), /^__Host-gh-auth=;.*Max-Age=0/);
+  assert.ok(!env.calls.some((c) => c[0] === 'completeAuthorization' || c[0] === 'setAccount'));
+  assert.equal(googleCalls.length, 0, 'Google is not even asked');
+});
+
+test('mcp callback with the wrong cookie gives 400', async () => {
+  const env = fakeEnv();
+  const { state, nonce } = await allowMcp(env);
+  const other = await allowMcp(env); // another authorization: a real nonce, but not this state's
+  assert.notEqual(other.nonce, nonce);
+  const r = await call(env, `/callback?state=${state}&code=gcode`, withCookie(`__Host-gh-auth=${other.nonce}`));
+  assert.equal(r.status, 400);
+  assert.equal((await call(env, `/callback?state=${state}&code=gcode`, withCookie(`__Host-gh-auth=${nonce}`))).status, 400, 'the state was used up');
+  assert.ok(!env.calls.some((c) => c[0] === 'completeAuthorization'));
+});
+
+test('mcp callback with the right cookie calls completeAuthorization with userId === sub', async () => {
+  const env = fakeEnv();
+  const { state, nonce } = await allowMcp(env);
+  const r = await call(env, `/callback?state=${state}&code=gcode`, withCookie(`theme=dark; __Host-gh-auth=${nonce}; x=1`));
   assert.equal(r.status, 302);
   assert.equal(r.headers.get('Location'), 'https://claude.ai/api/mcp/auth_callback?code=c1&state=client-state');
+  assert.match(r.headers.get('Set-Cookie'), /^__Host-gh-auth=;.*Max-Age=0/, 'the cookie is cleared');
   const [, opts] = env.calls.find((c) => c[0] === 'completeAuthorization');
   assert.equal(opts.userId, '1001');
   assert.deepEqual(opts.props, { sub: '1001', email: 'ann@example.com', clientName: 'Claude <3' });
   assert.deepEqual(opts.scope, ['dashboard']);
   assert.deepEqual(opts.metadata, { label: 'Claude <3' });
   assert.equal(opts.request.clientId, 'client-1');
-  assert.equal((await call(env, `/callback?state=${state}&code=gcode`)).status, 400, 'single use');
+  assert.equal((await call(env, `/callback?state=${state}&code=gcode`, withCookie(`__Host-gh-auth=${nonce}`))).status, 400, 'single use');
+});
+
+test('mcp callback declined at Google, with the cookie, goes back to the client', async () => {
+  const env = fakeEnv();
+  const { state, nonce } = await allowMcp(env);
+  const r = await call(env, `/callback?state=${state}&error=access_denied`, withCookie(`__Host-gh-auth=${nonce}`));
+  assert.equal(r.status, 302);
+  assert.equal(new URL(r.headers.get('Location')).searchParams.get('error'), 'access_denied');
+});
+
+test('the ext callback needs no cookie and sets none', async () => {
+  const env = fakeEnv();
+  const state = await startExtSignIn(env);
+  const r = await call(env, `/callback?state=${state}&code=gcode`);
+  assert.equal(r.status, 302);
+  assert.equal(r.headers.get('Set-Cookie'), null);
 });
 
 test('consent Cancel redirects to the client with access_denied and the original state', async () => {

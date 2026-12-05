@@ -6,7 +6,7 @@
 // Node tests can drive it with a fake env.
 //
 // OAUTH_KV keys of ours (the provider's own keys use other prefixes):
-//   gh-auth:<state>              {kind:'mcp', req, clientName, approved?} or {kind:'ext', ext}, 10 minutes, single use
+//   gh-auth:<state>              {kind:'mcp', req, clientName, cookieHash?} or {kind:'ext', ext}, 10 minutes, single use
 //   gh-sess:<sha256 of token>    {sub, email, name, createdAt}, an extension session
 //   gh-user-sess:<sub>:<sha256>  "1", so every session of a user can be found
 import {
@@ -24,6 +24,13 @@ const GOOGLE_USERINFO = 'https://openidconnect.googleapis.com/v1/userinfo';
 const CORS_PATHS = new Set(['/auth/session', '/auth/signout', '/account']);
 
 const EXPIRED = 'This sign-in link has expired or was already used. Start again from the app.';
+
+// Binds an MCP client's Google step to the browser that clicked Allow: Allow sets a random nonce in
+// this cookie and keeps its hash with the state; /callback needs the same nonce. A Google link
+// forwarded to someone else arrives without it.
+const AUTH_COOKIE = '__Host-gh-auth';
+const SET_AUTH_COOKIE = (nonce) => `${AUTH_COOKIE}=${nonce}; Secure; HttpOnly; SameSite=Lax; Path=/; Max-Age=${STATE_TTL}`;
+const CLEAR_AUTH_COOKIE = `${AUTH_COOKIE}=; Secure; HttpOnly; SameSite=Lax; Path=/; Max-Age=0`;
 
 // ------------------------------------------------------------ small helpers
 
@@ -44,6 +51,19 @@ function redirect(location) {
   return new Response(null, { status: 302, headers: { Location: location, 'Cache-Control': 'no-store' } });
 }
 const notFound = () => json({ error: 'Not found' }, 404);
+
+function cookie(request, name) {
+  for (const part of (request.headers.get('Cookie') || '').split(';')) {
+    const i = part.indexOf('=');
+    if (i > 0 && part.slice(0, i).trim() === name) return part.slice(i + 1).trim();
+  }
+  return null;
+}
+function withHeader(response, name, value) {
+  const out = new Response(response.body, response);
+  out.headers.append(name, value);
+  return out;
+}
 
 async function kvJson(env, key) {
   const raw = await env.OAUTH_KV.get(key);
@@ -130,7 +150,7 @@ export async function handleDefault(request, env, ctx) {
   if (path === '/authorize' && method === 'GET') return authorizePage(request, env);
   if (path === '/authorize' && method === 'POST') return authorizeDecision(request, env);
   if (path === '/auth/extension' && method === 'GET') return extensionSignIn(url, env);
-  if (path === '/callback' && method === 'GET') return callback(url, env);
+  if (path === '/callback' && method === 'GET') return callback(request, url, env);
   if (path === '/sync' && method === 'GET') return sync(request, env);
   return notFound();
 }
@@ -176,9 +196,11 @@ async function authorizeDecision(request, env) {
     await env.OAUTH_KV.delete(AUTH + state);
     return redirect(clientErrorRedirect(rec.req, 'access_denied'));
   }
-  // The callback finishes only states that were allowed here.
-  await kvPutState(env, state, { ...rec, approved: true });
-  return googleRedirect(env, state);
+  // The callback finishes only states allowed here, in this browser. Allow pressed twice
+  // replaces the nonce, and the cookie with it.
+  const nonce = randomToken();
+  await kvPutState(env, state, { ...rec, cookieHash: await hashToken(nonce) });
+  return withHeader(googleRedirect(env, state), 'Set-Cookie', SET_AUTH_COOKIE(nonce));
 }
 
 // GET /auth/extension?ext=<id>: the extension's chrome.identity.launchWebAuthFlow starts here.
@@ -220,50 +242,62 @@ async function googleAccount(env, code) {
 }
 
 // GET /callback: Google sends the user back here.
-async function callback(url, env) {
+async function callback(request, url, env) {
   const rec = await takeState(env, url.searchParams.get('state'));
-  if (!rec) return text(EXPIRED, 400);
-  if (rec.kind === 'mcp' && !rec.approved) return text(EXPIRED, 400);
-  if (rec.kind === 'ext' && !allowedExtension(rec.ext, extensionIds(env.EXTENSION_IDS))) return text(EXPIRED, 400);
-  if (rec.kind !== 'mcp' && rec.kind !== 'ext') return text(EXPIRED, 400);
+  if (rec?.kind === 'mcp') return withHeader(await mcpCallback(request, url, env, rec), 'Set-Cookie', CLEAR_AUTH_COOKIE);
+  if (rec?.kind === 'ext') return extCallback(url, env, rec);
+  return text(EXPIRED, 400);
+}
 
-  const code = url.searchParams.get('code');
-  if (url.searchParams.get('error') || !code) {
-    // Declined or failed at Google.
-    if (rec.kind === 'mcp') return redirect(clientErrorRedirect(rec.req, 'access_denied'));
-    return redirect(extensionRedirect(rec.ext, { error: 'access_denied' }));
+async function mcpCallback(request, url, env, rec) {
+  // Hashes are compared, so the comparison leaks nothing about the nonce.
+  const nonce = cookie(request, AUTH_COOKIE);
+  if (!rec.cookieHash || !nonce || (await hashToken(nonce)) !== rec.cookieHash) return text(EXPIRED, 400);
+  const out = await googleSignIn(url, env);
+  if (out.declined) return redirect(clientErrorRedirect(rec.req, 'access_denied'));
+  if (out.response) return out.response;
+  const { account } = out;
+  let done;
+  try {
+    done = await env.OAUTH_PROVIDER.completeAuthorization({
+      request: rec.req,
+      userId: account.sub,
+      metadata: { label: rec.clientName },
+      scope: rec.req.scope,
+      props: { sub: account.sub, email: account.email, clientName: rec.clientName },
+    });
+  } catch (e) {
+    return providerError(e);
   }
+  return redirect(done.redirectTo);
+}
 
+async function extCallback(url, env, rec) {
+  if (!allowedExtension(rec.ext, extensionIds(env.EXTENSION_IDS))) return text(EXPIRED, 400);
+  const out = await googleSignIn(url, env);
+  if (out.declined) return redirect(extensionRedirect(rec.ext, { error: 'access_denied' }));
+  if (out.response) return out.response;
+  const { account } = out;
+  const token = await mintSession(env, account);
+  return redirect(extensionRedirect(rec.ext, { token, email: account.email, sub: account.sub, name: account.name }));
+}
+
+// The Google half of /callback: {account} after setAccount, {declined} when the user declined or
+// Google sent an error, or {response} to answer with.
+async function googleSignIn(url, env) {
+  const code = url.searchParams.get('code');
+  if (url.searchParams.get('error') || !code) return { declined: true };
   let google;
   try {
     google = await googleAccount(env, code);
   } catch (e) {
     console.error('Google sign-in failed:', e.message);
-    return text('Google sign-in did not finish. Try again.', 502);
+    return { response: text('Google sign-in did not finish. Try again.', 502) };
   }
-  if (!google.emailVerified) return text('Golden Hour needs a Google account with a verified email address.', 403);
-
+  if (!google.emailVerified) return { response: text('Golden Hour needs a Google account with a verified email address.', 403) };
   const account = { sub: google.sub, email: google.email, name: google.name };
   await env.USER_DASH.getByName(userDashName(account)).setAccount(account);
-
-  if (rec.kind === 'mcp') {
-    let done;
-    try {
-      done = await env.OAUTH_PROVIDER.completeAuthorization({
-        request: rec.req,
-        userId: account.sub,
-        metadata: { label: rec.clientName },
-        scope: rec.req.scope,
-        props: { sub: account.sub, email: account.email, clientName: rec.clientName },
-      });
-    } catch (e) {
-      return providerError(e);
-    }
-    return redirect(done.redirectTo);
-  }
-
-  const token = await mintSession(env, account);
-  return redirect(extensionRedirect(rec.ext, { token, email: account.email, sub: account.sub, name: account.name }));
+  return { account };
 }
 
 // GET /sync: the extension's WebSocket, handed to the user's Durable Object.
