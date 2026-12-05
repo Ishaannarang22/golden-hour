@@ -1,0 +1,66 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createState } from '../../core/dashboard.mjs';
+import { createStore, MAX_BYTES } from '../../cloud/src/storage.mjs';
+
+function fakeStorage() {
+  const map = new Map();
+  const log = { puts: [], deletes: [] };
+  return {
+    map, log,
+    async get(key) { return map.has(key) ? structuredClone(map.get(key)) : undefined; },
+    async put(key, value) { log.puts.push(key); map.set(key, structuredClone(value)); },
+    async delete(keys) {
+      for (const k of [].concat(keys)) { log.deletes.push(k); map.delete(k); }
+    },
+    async list({ prefix = '' } = {}) {
+      const out = new Map();
+      for (const [k, v] of map) if (k.startsWith(prefix)) out.set(k, structuredClone(v));
+      return out;
+    },
+  };
+}
+
+function sample() {
+  const s = createState();
+  s.tasks = [{ id: 't1', text: 'Walk', done: false }];
+  s.cards = [{ id: 'c1', title: 'One' }, { id: 'c2', title: 'Two' }, { id: 'c3', title: 'Three' }];
+  s.updatedAt = 42;
+  return s;
+}
+
+test('storage: a fresh account loads the default state', async () => {
+  const store = createStore(fakeStorage());
+  assert.deepEqual(await store.load(), createState());
+});
+
+test('storage: save then a fresh store loads an equal state', async () => {
+  const st = fakeStorage();
+  await createStore(st).save(sample());
+  assert.deepEqual(await createStore(st).load(), sample());
+});
+
+test('storage: changing one card writes exactly one card key, removing deletes it', async () => {
+  const st = fakeStorage();
+  const store = createStore(st);
+  await store.save(sample());
+  const s = await store.load();
+  st.log.puts.length = 0;
+  s.cards[1].title = 'Changed';
+  await store.save(s);
+  assert.deepEqual(st.log.puts.filter((k) => k.startsWith('card:')), ['card:c2']);
+  s.cards = s.cards.filter((c) => c.id !== 'c1');
+  await store.save(s);
+  assert.ok(!st.map.has('card:c1'));
+  assert.deepEqual((await createStore(st).load()).cards.map((c) => c.id), ['c2', 'c3']);
+});
+
+test('storage: over the size cap throws a clear error and keeps the old copy', async () => {
+  const st = fakeStorage();
+  const store = createStore(st);
+  await store.save(sample());
+  const big = sample();
+  big.cards.push({ id: 'huge', title: 'x'.repeat(MAX_BYTES) });
+  await assert.rejects(store.save(big), /over 5 MB/);
+  assert.deepEqual(await createStore(st).load(), sample());
+});
