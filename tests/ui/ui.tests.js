@@ -794,7 +794,7 @@ export const TESTS = [
     expect(q.map((o) => o.type).join() === 'note.add,note.update,note.update,widgets.set', `queue ${q.map((o) => o.type).join()}`);
     expect(q[1].id === 'n1' && q[1].text === 'Draft 50' && q[2].id === 'n2' && q[3].items[0].id === 'c2', 'only the newest of each is kept');
     // One op past the cap: the queue goes and a merge carries the local data.
-    localStorage.setItem('gh.cloudQueue', JSON.stringify(Array.from({ length: 2000 }, (_, i) => ({ type: 'focus.session', day: '2026-12-01', opId: `fill${i}`, at: 1 }))));
+    localStorage.setItem('gh.cloudQueue', JSON.stringify(Array.from({ length: 2000 }, (_, i) => ({ type: 'focus.session', day: '2026-12-01', opId: `fill${i}`, at: 1, sub: 'test-sub' }))));
     await addTask('One too many');
     await until(() => localStorage.getItem('gh.cloudPendingMode') === 'merge' && !cloudQueue().length, 'switched to a merge');
     const ws = await until(() => w.__ghSockets[1], 'a fresh socket for the merge');
@@ -804,7 +804,7 @@ export const TESTS = [
     // During a pending replace (another account), an overflow keeps the replace.
     (await modules('cloud')).connect('replace');
     await until(() => w.__ghSockets[2], 'a socket for the replace');
-    localStorage.setItem('gh.cloudQueue', JSON.stringify(Array.from({ length: 2000 }, (_, i) => ({ type: 'focus.session', day: '2026-12-01', opId: `fill${i}`, at: 1 }))));
+    localStorage.setItem('gh.cloudQueue', JSON.stringify(Array.from({ length: 2000 }, (_, i) => ({ type: 'focus.session', day: '2026-12-01', opId: `fill${i}`, at: 1, sub: 'test-sub' }))));
     await addTask('Past the cap again');
     await until(() => !cloudQueue().length, 'queue let go');
     expect(localStorage.getItem('gh.cloudPendingMode') === 'replace', `still a replace, got ${localStorage.getItem('gh.cloudPendingMode')}`);
@@ -860,7 +860,7 @@ export const TESTS = [
     await loadWithCloud();
     const ws = await until(() => w.__ghSockets[0], 'a socket');
     const store = await modules('store');
-    localStorage.setItem('gh.cloudQueue', JSON.stringify(Array.from({ length: 1200 }, (_, i) => ({ type: 'focus.session', day: '2026-12-01', opId: `op${i}`, at: 1 }))));
+    localStorage.setItem('gh.cloudQueue', JSON.stringify(Array.from({ length: 1200 }, (_, i) => ({ type: 'focus.session', day: '2026-12-01', opId: `op${i}`, at: 1, sub: 'test-sub' }))));
     ws.open();
     const batches = () => ws.sent.filter((m) => m.t === 'ops');
     const sent = () => batches().flatMap((m) => m.ops.map((o) => o.opId));
@@ -876,6 +876,42 @@ export const TESTS = [
     ws.serverSend({ t: 'ack', opIds: sent().slice(1100) });
     await until(() => !cloudQueue().length, 'all acked');
     store.saveSettings({ cloud: { enabled: false, lastSub: '' } });
+  }],
+
+  ['Cloud: a tab follows another tab signing in as someone else, and sends each account only its own ops', async () => {
+    await loadWithCloud({ lastSub: 'test-sub' });
+    const a = await until(() => w.__ghSockets[0], 'a socket for account A');
+    a.open();
+    await addTask('Made as A');
+    const madeAsA = await until(() => cloudQueue().find((o) => o.task?.title === 'Made as A'), 'queued as A');
+    expect(madeAsA.sub === 'test-sub', `op tagged ${madeAsA.sub}`);
+    // Another tab signs in as B: this one hears of it (a storage event here, chrome.storage in the
+    // extension), closes A's socket and connects as B.
+    localStorage.setItem('gh-cloud-session', JSON.stringify({ token: 'tok-b', email: 'b@example.com', sub: 'sub-b', name: 'B' }));
+    const b = await until(() => w.__ghSockets[1], 'a socket for account B');
+    expect(a.readyState === 3, 'A closed');
+    expect(JSON.stringify(b.protocols) === '["golden-hour","token.tok-b"]', `protocols ${JSON.stringify(b.protocols)}`);
+    b.open();
+    await until(() => b.sent.some((m) => m.t === 'hello'), 'hello as B');
+    await addTask('Made as B');
+    const toB = await until(() => b.sent.find((m) => m.t === 'ops'), 'ops to B');
+    expect(toB.ops.every((o) => o.sub === 'sub-b') && toB.ops.some((o) => o.task?.title === 'Made as B'), `B got ${JSON.stringify(toB.ops.map((o) => [o.sub, o.task?.title]))}`);
+    expect(!b.sent.some((m) => m.t === 'ops' && m.ops.some((o) => o.sub !== 'sub-b')), 'A\'s op never goes to B');
+    expect(cloudQueue().some((o) => o.opId === madeAsA.opId), 'A\'s op stays queued for A');
+    // B's session ends with a 4001 while yet another session is saved: this tab keeps the saved one
+    // and connects with it instead of signing it out. (Set through the frame, so it hears nothing.)
+    w.localStorage.setItem('gh-cloud-session', JSON.stringify({ token: 'tok-c', email: 'b@example.com', sub: 'sub-b', name: 'B' }));
+    b.serverClose(4001);
+    const c = await until(() => w.__ghSockets[2], 'a socket with the saved session');
+    expect(JSON.stringify(c.protocols) === '["golden-hour","token.tok-c"]', `protocols ${JSON.stringify(c.protocols)}`);
+    expect(savedSession()?.token === 'tok-c', 'the saved session is kept');
+    // Signed out in another tab: this one closes its socket and stays signed out.
+    localStorage.removeItem('gh-cloud-session');
+    const cloud = await modules('cloud');
+    await until(() => c.readyState === 3 && cloud.cloudStatus() === 'signed-out', 'stopped after a sign-out elsewhere');
+    await sleep(2500);
+    expect(w.__ghSockets.length === 3, 'no reconnect');
+    (await modules('store')).saveSettings({ cloud: { enabled: false, lastSub: '' } });
   }],
 
   ['Settings: account card signed out offers Google sign-in', async () => {

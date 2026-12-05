@@ -4,6 +4,10 @@
 // dashboard back as `state`, and commands from an assistant arrive as `command`.
 // Signed out, or with cloud sync off, this opens no socket and makes no request.
 //
+// Every tab shares the queue, so each op carries the Google account (`sub`) it was made under, and
+// a socket only sends the ops of the account it was opened for. Every tab also follows the saved
+// session: when another tab signs out or in, this one closes its socket and starts again with it.
+//
 // The protocol is in cloud/src/sync.mjs. Errors come as {t:'error', code, re}, where `re` is the
 // type of the message refused; this file acts on `code` and `re`, never on the message text.
 import { settings, data, replaceData, on, emit } from './store.js';
@@ -45,6 +49,7 @@ let session = null;
 let sessionLoaded = false;
 let early = [];          // ops made before the session was read
 let ws = null;
+let wsSession = null;    // the session the socket was opened with
 let mode = 'replay';
 let wait = FIRST_WAIT;
 let retryTimer = null;
@@ -91,6 +96,8 @@ function read(key, fallback) {
   try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; }
 }
 const readQueue = () => { const q = read(QUEUE_KEY, []); return Array.isArray(q) ? q : []; };
+// The queued ops of one account, in order.
+const queueFor = (sub) => readQueue().filter((op) => sub && op.sub === sub);
 function writeQueue(q) {
   try {
     if (q.length) localStorage.setItem(QUEUE_KEY, JSON.stringify(q));
@@ -134,15 +141,19 @@ function send(msg) {
 // any older op with the same key, so typing in a note offline keeps one update, not hundreds.
 // task.order lists only the tasks of one view (Today or Inbox) and moves them to the front, keeping
 // the rest in place, so only a later order of the same set of tasks replaces it.
+// Only ops of the same account replace each other.
 function supersedes(op) {
-  switch (op?.type) {
-    case 'note.update': return `note:${op.id}`;
-    case 'widgets.set': return `widgets:${op.kind}`;
-    case 'task.order': return Array.isArray(op.ids) ? `order:${[...op.ids].sort().join()}` : null;
-    case 'goal.set': case 'goal.clear': return 'goal';
-    case 'top.done': return `top:${op.id}`;
-    default: return null;
-  }
+  const key = (() => {
+    switch (op?.type) {
+      case 'note.update': return `note:${op.id}`;
+      case 'widgets.set': return `widgets:${op.kind}`;
+      case 'task.order': return Array.isArray(op.ids) ? `order:${[...op.ids].sort().join()}` : null;
+      case 'goal.set': case 'goal.clear': return 'goal';
+      case 'top.done': return `top:${op.id}`;
+      default: return null;
+    }
+  })();
+  return key && `${op.sub}|${key}`;
 }
 
 function enqueue(op) {
@@ -164,12 +175,13 @@ function overflow() {
   if (ws) restart();
 }
 
-// Sends queued ops that aren't on their way yet, keeping at most MAX_IN_FLIGHT unacked.
+// Sends queued ops that aren't on their way yet, keeping at most MAX_IN_FLIGHT unacked. Only the
+// ops of the account the socket was opened for: never another account's.
 function pump() {
   if (!live() || resendTimer) return;
   const room = MAX_IN_FLIGHT - inFlight.size;
   if (room <= 0) return;
-  const next = readQueue().filter((op) => !inFlight.has(op.opId)).slice(0, room);
+  const next = queueFor(wsSession?.sub).filter((op) => !inFlight.has(op.opId)).slice(0, room);
   for (let i = 0; i < next.length; i += OPS_PER_MESSAGE) {
     const batch = next.slice(i, i + OPS_PER_MESSAGE);
     if (!send({ t: 'ops', ops: batch })) return;
@@ -237,9 +249,43 @@ export async function setCloudSession(next) {
   }
 }
 
-async function signOut() {
+// The server ended the session this socket was opened with (4001, or a 401 on /auth/session).
+// Clear it only if it is still the saved one: another tab may have signed in since, and this tab
+// must never sign that session out. Otherwise follow the saved session.
+async function sessionEnded(token) {
+  const saved = await cloudSession();
+  if (saved?.token && saved.token !== token) return followSession(saved);
+  if (session?.token && session.token !== token) return;   // this tab already moved on
   await setCloudSession(null);
   setStatus('signed-out');
+}
+
+// The saved session changed (another tab signed in or out, or this one did): close the socket and
+// start again with the new session, or stay stopped without one.
+function followSession(next) {
+  const token = next?.token || null;
+  if (sessionLoaded && token === (session?.token || null)) return;
+  session = token ? next : null;
+  sessionLoaded = true;
+  // A sign-in elsewhere may have left a merge or a replace for every tab to finish.
+  const pending = localStorage.getItem(MODE_KEY);
+  mode = PENDING_MODES.includes(pending) ? pending : 'replay';
+  if (session) return restart();
+  stop();
+  setStatus(enabled() ? 'signed-out' : 'off');
+}
+
+function watchSession() {
+  if (chromeStore && chrome.storage.onChanged) {
+    chrome.storage.onChanged.addListener(safe((changes, area) => {
+      if (area === 'local' && SESSION_KEY in changes) followSession(changes[SESSION_KEY].newValue);
+    }));
+  } else {
+    addEventListener('storage', safe((e) => {
+      if (e.key !== SESSION_LOCAL_KEY && e.key !== null) return;   // null: storage was cleared
+      followSession(read(SESSION_LOCAL_KEY, null));
+    }));
+  }
 }
 
 // ---------------------------------------------------------------- the socket
@@ -258,14 +304,14 @@ async function start() {
   if (!sessionLoaded) {
     session = await cloudSession();
     sessionLoaded = true;
-    if (session?.token && enabled()) early.forEach(enqueue);
+    if (session?.sub && enabled()) early.forEach((op) => enqueue({ ...op, sub: session.sub }));
     early = [];
   }
   stop();
   if (!enabled()) return setStatus('off');
   if (!session?.token) return setStatus('signed-out');
   if (!navigator.onLine) return setStatus('offline');
-  open();
+  open(session);
 }
 
 function restart() {
@@ -274,17 +320,18 @@ function restart() {
   safe(start)();
 }
 
-function open() {
+function open(sess) {
   setStatus('connecting');
   let sock;
   try {
-    sock = new WebSocket(`${ORIGIN.replace('https', 'wss')}/sync`, ['golden-hour', `token.${session.token}`]);
+    sock = new WebSocket(`${ORIGIN.replace('https', 'wss')}/sync`, ['golden-hour', `token.${sess.token}`]);
   } catch (e) {
     warnOnce('could not connect', e);
     failed();
     return;
   }
   ws = sock;
+  wsSession = sess;
   let opened = false;
   sock.onopen = safe(() => {
     if (ws !== sock) return;
@@ -301,7 +348,7 @@ function open() {
     if (ws !== sock) return;
     ws = null;
     inFlight.clear();
-    if (e.code === REVOKED) return signOut();
+    if (e.code === REVOKED) return sessionEnded(sess.token);
     if (!opened) failures++;
     failed();
   });
@@ -355,7 +402,7 @@ async function checkSession() {
   if (!token) return;
   try {
     const r = await fetch(`${ORIGIN}/auth/session`, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(5000) });
-    if (r.status === 401 && session?.token === token) await signOut();
+    if (r.status === 401) await sessionEnded(token);
   } catch {
     // Unreachable: keep trying.
   }
@@ -412,7 +459,7 @@ function onState(state) {
     if (mode === 'merge' || mode === 'import') setMode('replay');
   }
   if (mode === 'merge' || mode === 'import') return;   // still to be answered
-  if (readQueue().length) return;   // the ack and the state after it bring the merged result
+  if (queueFor(wsSession?.sub).length) return;   // the ack and the state after it bring the merged result
   // Keep any local-only keys the server doesn't hold.
   replaceData({ ...data, ...state });
   if (mode === 'replace') setMode('replay');
@@ -449,8 +496,8 @@ function sendCalendar() {
 function onOp(op) {
   if (!enabled()) return;
   if (!sessionLoaded) { early.push(op); return; }
-  if (!session) return;
-  enqueue(op);
+  if (!session?.sub) return;
+  enqueue({ ...op, sub: session.sub });
   pump();
 }
 
@@ -485,6 +532,7 @@ export function initCloud() {
   for (const evt of ['timer', 'sound', 'photo', 'spotify-now']) on(evt, safe(sendPresence));
   setInterval(safe(sendPresence), 30_000);
   let wasEnabled = enabled();
+  watchSession();
   on('settings', safe(() => {
     if (enabled() === wasEnabled) return;
     wasEnabled = enabled();

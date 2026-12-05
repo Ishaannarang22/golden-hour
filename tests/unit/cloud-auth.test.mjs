@@ -79,7 +79,7 @@ test('consent page escapes the client name', () => {
 
 // ------------------------------------------------------------ handleDefault with a fake env
 
-function fakeKV() {
+function fakeKV(calls = []) {
   const map = new Map();
   return {
     map,
@@ -88,7 +88,7 @@ function fakeKV() {
       return type === 'json' && v != null ? JSON.parse(v) : v;
     },
     async put(key, value) { map.set(key, String(value)); },
-    async delete(key) { map.delete(key); },
+    async delete(key) { calls.push(['kvdelete', key]); map.delete(key); },
     async list({ prefix = '', cursor } = {}) {
       const names = [...map.keys()].filter((k) => k.startsWith(prefix)).sort();
       const start = cursor ? Number(cursor) : 0;
@@ -108,7 +108,7 @@ function fakeEnv({ dev = false } = {}) {
     EXTENSION_IDS: ` ${EXT} , other`,
     GOOGLE_CLIENT_ID: 'gid',
     GOOGLE_CLIENT_SECRET: 'gsecret',
-    OAUTH_KV: fakeKV(),
+    OAUTH_KV: fakeKV(calls),
     calls,
     OAUTH_PROVIDER: {
       async parseAuthRequest() { calls.push(['parseAuthRequest']); return { ...authReq }; },
@@ -128,8 +128,9 @@ function fakeEnv({ dev = false } = {}) {
         return {
           setAccount: async (acct) => { calls.push(['setAccount', name, acct]); },
           deleteEverything: async () => { calls.push(['deleteEverything', name]); },
+          closeSession: async (hash) => { calls.push(['closeSession', name, hash]); },
           mcp: async (body, opts) => { calls.push(['mcp', name, body, opts]); return body.method?.startsWith?.('notifications/') ? { json: null, status: 202, sessionId: 's9' } : { json: { jsonrpc: '2.0', id: body.id, result: {} }, status: 200, sessionId: opts.sessionId || 's1' }; },
-          fetch: async (req) => { calls.push(['dofetch', name, req.headers.get('Sec-WebSocket-Protocol')]); return new Response('forwarded', { status: 200 }); },
+          fetch: async (req) => { calls.push(['dofetch', name, req.headers.get('Sec-WebSocket-Protocol'), req.headers.get('X-Golden-Hour-Session')]); return new Response('forwarded', { status: 200 }); },
         };
       },
     },
@@ -401,9 +402,12 @@ test('/sync: wrong origin 403, bad or missing token 401, no upgrade 426, else fo
   assert.equal((await call(env, '/sync', { headers: plain })).status, 426);
   assert.ok(!env.calls.some((c) => c[0] === 'dofetch'));
 
-  const ok = await call(env, '/sync', { headers: wsHeaders(token) });
+  // A session header sent by the client is replaced with the hash of the token that opened the socket.
+  const ok = await call(env, '/sync', { headers: wsHeaders(token, { 'X-Golden-Hour-Session': 'forged' }) });
   assert.equal(await ok.text(), 'forwarded');
-  assert.equal(env.calls.find((c) => c[0] === 'dofetch')[1], 'google:1001');
+  const forwarded = env.calls.find((c) => c[0] === 'dofetch');
+  assert.equal(forwarded[1], 'google:1001');
+  assert.equal(forwarded[3], await hashToken(token));
 });
 
 test('/sync in dev accepts a missing Origin but not a wrong one', async () => {
@@ -426,9 +430,10 @@ test('signout deletes only this session', async () => {
   const keys = [...env.OAUTH_KV.map.keys()];
   assert.equal(keys.filter((k) => k.startsWith('gh-sess:')).length, 1);
   assert.equal(keys.filter((k) => k.startsWith('gh-user-sess:1001:')).length, 1);
+  assert.deepEqual(env.calls.filter((c) => c[0] === 'closeSession'), [['closeSession', 'google:1001', await hashToken(a)]], 'only its own tabs are closed');
 });
 
-test('DELETE /account wipes the DO, revokes every grant and removes only this user\'s sessions', async () => {
+test('DELETE /account ends the sessions, revokes every grant, then wipes the DO, for this user only', async () => {
   const env = fakeEnv();
   // Two sessions for Ann (sub 1001, grants listed under u1 in the fake), one for Bob.
   const tokens = [await signInExt(env), await signInExt(env), await signInExt(env)];
@@ -449,6 +454,16 @@ test('DELETE /account wipes the DO, revokes every grant and removes only this us
   assert.equal(r.headers.get('Access-Control-Allow-Origin'), `chrome-extension://${EXT}`);
   assert.deepEqual(env.calls.filter((c) => c[0] === 'deleteEverything'), [['deleteEverything', 'google:u1']]);
   assert.deepEqual(env.calls.filter((c) => c[0] === 'revokeGrant').map((c) => [c[1], c[2]]), [['g1', 'u1'], ['g2', 'u1'], ['g3', 'u1']]);
+
+  // Order: the caller's own session first (by its hash, not from a list), then the others with their
+  // tabs closed, then the grants, and the wipe last.
+  const hashes = await Promise.all(cat.map((t) => hashToken(t)));
+  const order = env.calls.filter((c) => ['kvdelete', 'closeSession', 'revokeGrant', 'deleteEverything'].includes(c[0]) && !String(c[1]).startsWith('gh-auth:'));
+  assert.deepEqual(order.slice(0, 3), [['kvdelete', `gh-sess:${hashes[0]}`], ['kvdelete', `gh-user-sess:u1:${hashes[0]}`], ['closeSession', 'google:u1', hashes[0]]]);
+  assert.deepEqual(new Set(order.filter((c) => c[0] === 'closeSession').map((c) => c[2])), new Set(hashes));
+  const firstRevoke = order.findIndex((c) => c[0] === 'revokeGrant');
+  assert.ok(order.slice(0, firstRevoke).filter((c) => c[0] === 'closeSession').length === 3, 'every session ends before the grants go');
+  assert.equal(order.at(-1)[0], 'deleteEverything', 'the wipe is last');
 
   const keys = [...env.OAUTH_KV.map.keys()];
   assert.equal(keys.filter((k) => k.startsWith('gh-user-sess:u1:')).length, 0);

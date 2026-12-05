@@ -11,7 +11,7 @@
 //   gh-user-sess:<sub>:<sha256>  "1", so every session of a user can be found
 import {
   allowedExtension, bearerToken, extensionFromOrigin, extensionIds, extensionRedirect, googleAuthUrl,
-  hashToken, parseSyncProtocols, randomToken, userDashName,
+  hashToken, parseSyncProtocols, randomToken, SESSION_HEADER, userDashName,
 } from './auth-utils.mjs';
 import { consentPage } from './consent.html.mjs';
 
@@ -307,7 +307,10 @@ async function sync(request, env) {
   const session = ok ? await readSession(env, token) : null;
   if (!session) return text('Sign in again', 401);
   if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') return text('Expected a WebSocket upgrade', 426);
-  return env.USER_DASH.getByName(userDashName(session.record)).fetch(request);
+  // The DO keeps the session's hash with the socket, so signing out can close it.
+  const headers = new Headers(request.headers);
+  headers.set(SESSION_HEADER, session.hash);
+  return env.USER_DASH.getByName(userDashName(session.record)).fetch(new Request(request, { headers }));
 }
 
 // ------------------------------------------------------------ extension endpoints, behind CORS
@@ -348,17 +351,30 @@ async function extensionRoute(request, env, path) {
 
   if (path === '/auth/session') return json({ email: record.email, sub: record.sub });
   if (path === '/auth/signout') {
-    await env.OAUTH_KV.delete(SESS + hash);
-    await env.OAUTH_KV.delete(`${USER_SESS}${record.sub}:${hash}`);
+    await endSession(env, record.sub, hash);
     return new Response(null, { status: 204 });
   }
-  await deleteAccount(env, record.sub);
+  await deleteAccount(env, record.sub, hash);
   return new Response(null, { status: 204 });
 }
 
-// Wipes the user's dashboard, disconnects every MCP client and signs out every extension.
-async function deleteAccount(env, sub) {
-  await env.USER_DASH.getByName(userDashName({ sub })).deleteEverything();
+// Deletes one extension session and closes its open tabs' sync with 4001.
+async function endSession(env, sub, hash) {
+  await env.OAUTH_KV.delete(SESS + hash);
+  await env.OAUTH_KV.delete(`${USER_SESS}${sub}:${hash}`);
+  await env.USER_DASH.getByName(userDashName({ sub })).closeSession(hash);
+}
+
+// Signs out every extension, disconnects every MCP client, then wipes the user's dashboard.
+// The wipe comes last, so a tab or an assistant still connected meanwhile can't write data back.
+// The caller's own session is ended by its hash first: KV's list may not show it yet.
+async function deleteAccount(env, sub, ownHash) {
+  await endSession(env, sub, ownHash);
+  const prefix = `${USER_SESS}${sub}:`;
+  for (const key of await listKeys(env, prefix)) {
+    const hash = key.slice(prefix.length);
+    if (hash !== ownHash) await endSession(env, sub, hash);
+  }
 
   const grantIds = [];
   let cursor;
@@ -369,11 +385,7 @@ async function deleteAccount(env, sub) {
   } while (cursor);
   for (const id of grantIds) await env.OAUTH_PROVIDER.revokeGrant(id, sub);
 
-  const prefix = `${USER_SESS}${sub}:`;
-  for (const key of await listKeys(env, prefix)) {
-    await env.OAUTH_KV.delete(SESS + key.slice(prefix.length));
-    await env.OAUTH_KV.delete(key);
-  }
+  await env.USER_DASH.getByName(userDashName({ sub })).deleteEverything();
 }
 
 // ------------------------------------------------------------ dev only (wrangler dev on localhost)

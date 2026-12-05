@@ -11,6 +11,7 @@ import { handleRpc } from '../../core/mcp.mjs';
 import { createStore } from './storage.mjs';
 import { handleSyncMessage, messageType, syncError } from './sync.mjs';
 import { createLimiter } from './limits.mjs';
+import { SESSION_HEADER } from './auth-utils.mjs';
 import GUIDE from '../../bridge/AGENT_GUIDE.md';
 import KIT from '../../extension/css/kit.css';
 
@@ -145,6 +146,15 @@ export class UserDash extends DurableObject {
     return reply;
   }
 
+  // Closes the sockets opened with one extension session (its token's hash), after a sign-out.
+  async closeSession(hash) {
+    if (!hash) return;
+    for (const ws of this.ctx.getWebSockets()) {
+      if (ws.deserializeAttachment()?.session !== hash) continue;
+      try { ws.close(4001, 'signed out'); } catch { /* already closed */ }
+    }
+  }
+
   async deleteEverything() {
     await this.ctx.storage.deleteAll();
     await this.ctx.storage.deleteAlarm();
@@ -165,6 +175,8 @@ export class UserDash extends DurableObject {
     }
     const { 0: client, 1: server } = new WebSocketPair();
     this.ctx.acceptWebSocket(server);
+    // Set by the Worker from the session that opened the socket (see closeSession).
+    server.serializeAttachment({ session: request.headers.get(SESSION_HEADER) || '' });
     server.send(JSON.stringify(stateMessage(this.state)));
     return new Response(null, { status: 101, webSocket: client, headers: { 'Sec-WebSocket-Protocol': PROTOCOL } });
   }

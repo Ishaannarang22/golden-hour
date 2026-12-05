@@ -1,6 +1,9 @@
 // Pure helpers for sign-in and sessions. No bindings, no imports: Node tests load this directly.
 
 export const SYNC_PROTOCOL = 'golden-hour';
+// The Worker tells the user's Durable Object which session opened a /sync socket in this header,
+// so signing out can close that session's sockets. Any copy a client sends is replaced.
+export const SESSION_HEADER = 'X-Golden-Hour-Session';
 const TOKEN_PREFIX = 'token.';
 const EXTENSION_ID = /^[a-p]{32}$/; // Chrome extension IDs are 32 letters from a to p
 
