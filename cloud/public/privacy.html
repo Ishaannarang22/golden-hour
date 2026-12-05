@@ -16,16 +16,16 @@
 <main>
 <h1>Privacy policy</h1>
 <p class="updated">Last updated: December 4, 2026</p>
-<p>Golden Hour is a new-tab page for Chrome. It has no analytics, no ads and no tracking. An account exists only if you choose to sign in in Settings, and signing in is optional. Without it, nothing goes to the developer.</p>
+<p>Golden Hour is a new-tab page for Chrome. It has no analytics, no ads and no tracking. An account exists only if you sign in with Google, in the extension's Settings or when you connect an assistant. Signing in is optional. Without it, nothing goes to the developer.</p>
 
 <h2>What stays on your device</h2>
 <p>Everything you type or set (your name, main goal, tasks, notes, quotes, mantras, links, settings, focus history, uploaded photos) is stored in your browser: in the extension's local storage and IndexedDB, with a copy in Chrome's extension storage as a backup. It stays there unless you sign in or turn on one of the connections below.</p>
 <p>Even if you sign in, these stay on your device and are not sent to the developer's service: your location, your photos, your settings, your private calendar (ICS) links and your Spotify sign-in.</p>
 
 <h2>If you sign in: what is stored on Cloudflare</h2>
-<p>Signing in with Google in Settings is your consent for the developer to receive the following. It is stored on Cloudflare, under your Google account, to sync your dashboard between your tabs and to let assistants you connect read and change it:</p>
+<p>Signing in with Google, in the extension's Settings or when you connect an assistant, is your consent for the developer to receive the following. It is stored on Cloudflare, under your Google account, to sync your dashboard between your tabs and to let assistants you connect read and change it:</p>
 <ul>
-<li>your Google name and email</li>
+<li>your Google name, email and account ID</li>
 <li>your time zone</li>
 <li>your tasks, main goal and notes</li>
 <li>your top three tasks and the ones you checked off</li>
@@ -33,17 +33,18 @@
 <li>your clocks, countdowns and metrics</li>
 <li>agent cards and your responses to them</li>
 <li>schedules (reminders and timed actions)</li>
-<li>a snapshot of the next 7 days of your calendar events, if you have added a calendar</li>
+<li>a snapshot of the next 7 days of your calendar events (title, time, location, event link and calendar name), if you have added a calendar</li>
+<li>a record, on items an assistant added, of which assistant added them</li>
 </ul>
 <p>Signing in asks Google only for the scopes <code>openid</code>, <code>email</code> and <code>profile</code>. It does not ask for your Google contacts, mail, files or calendar.</p>
 <p>While a tab is open and you are signed in, it also reports its focus timer, the sound that is playing and the title of the photo on screen, so an assistant can see them.</p>
-<p>Your data is not sold, not shared with advertisers and not used for anything except running Golden Hour for you.</p>
+<p>Data is kept until you delete it. Your data is not sold, not shared with advertisers and not used for anything except running Golden Hour for you.</p>
 
 <h2>Assistants you connect</h2>
-<p>When you add Golden Hour to an assistant such as Claude or ChatGPT, you sign in with Google and click Allow. That assistant can then read and change the items listed above. Your use of the assistant is under its own terms and privacy policy, and the developer does not control what it does with what it reads. You can remove the connector in the assistant at any time.</p>
+<p>When you add Golden Hour to an assistant such as Claude or ChatGPT, you sign in with Google and click Allow. That assistant can then read and change your tasks, goal, notes, top three, focus history, clocks, countdowns, metrics, cards and schedules. It can read, but not change, your time zone and calendar snapshot. Your use of the assistant is under its own terms and privacy policy, and the developer does not control what it does with what it reads. You can remove the connector in the assistant at any time.</p>
 
 <h2>Delete your data</h2>
-<p>Open Settings, then Connections, then <strong>Delete my cloud data</strong>. This removes everything stored on Cloudflare for your account and ends your sign-ins. You can also email <a href="mailto:ishaannarang22@gmail.com">ishaannarang22@gmail.com</a> and ask for it to be deleted. Data on your device is not affected; you can export or clear it from Settings.</p>
+<p>In the extension, open Settings, then Connections, then <strong>Delete my cloud data</strong>. This removes everything stored on Cloudflare for your account, ends your sign-ins and disconnects every assistant you connected. You can also email <a href="mailto:ishaannarang22@gmail.com">ishaannarang22@gmail.com</a> and ask for it to be deleted. Data on your device is not affected; you can export or clear it from Settings.</p>
 
 <h2>Services the page talks to</h2>
 <p>To show its content, Golden Hour requests data from these services. None of them receive your tasks, notes or name from the extension.</p>

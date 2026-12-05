@@ -604,7 +604,7 @@ Optional permissions, requested with `ensurePermission` (`extension/js/ui.js`, u
 
 Code that uses these checks for the API object (`chrome.topSites`, `chrome.bookmarks`) and falls back quietly when the permission is missing.
 
-Host permissions: the bridge on localhost and 127.0.0.1:7788, Open-Meteo forecast and geocoding, `calendar.google.com`, `outlook.office365.com`, `outlook.live.com`, `*.icloud.com` (direct ICS fetch), Spotify API and accounts. Images (Wikimedia, Google favicons, Spotify covers) and Google Fonts load as normal page resources. Permission justifications for the store are in `store/LISTING.md`; `PRIVACY.md` is the privacy policy.
+Host permissions: the bridge on localhost and 127.0.0.1:7788, Open-Meteo forecast and geocoding, `calendar.google.com`, `outlook.office365.com`, `outlook.live.com`, `*.icloud.com` (direct ICS fetch), Spotify API and accounts. Images (Wikimedia, Google favicons, Spotify covers) and Google Fonts load as normal page resources. Permission justifications for the store are in `store/LISTING.md`; `cloud/public/privacy.html` is the privacy policy.
 
 ### Service worker (`extension/sw.js`)
 
@@ -631,7 +631,7 @@ On the bridge page there is no `chrome.*`: no storage backup, bookmarks bar is s
 7. **Sync (if in `data`).** Pick op names like `<thing>.add`, `<thing>.update`. Handle them in `applyClientOp` in `bridge/server.mjs`, add the key to the initial `state` object, to `publicState()`, and to the `PUT /api/state` merge if offline edits should survive.
 8. **Agent control (optional).** Add a tool to `TOOLS` (name, description, `inputSchema`, `annotations`) and a `case` in `callTool` that changes `state` then calls `commit()`. For on-screen actions with no stored state, send `command({ type: '<thing>.do', ... })` and add the `case` to `runCommand` in `extension/js/bridge.js`. Add REST routes in `route` only if non-MCP clients need a specific shape (`POST /api/tools/<name>` already covers every tool), and update `openapi()` (including the `/api/commands` enum) if Custom GPTs should see it.
 9. **Shortcut (optional).** Add the key to `shortcuts` in `app.js` (or the module's own keydown listener, skipping inputs and modifiers) and to `HOTKEYS` in `settings.js`.
-10. **Chrome APIs.** Prefer `optional_permissions` in `extension/manifest.json`. Request with `ensurePermission(name)` from a click, or add the setting path to `NEEDS` in `settings.js` if a toggle turns it on. Guard calls with `typeof chrome !== 'undefined' && chrome.runtime?.id` (or check the API object) so the bridge page still works. Add the justification to `store/LISTING.md` and update `PRIVACY.md` if new data leaves the device.
+10. **Chrome APIs.** Prefer `optional_permissions` in `extension/manifest.json`. Request with `ensurePermission(name)` from a click, or add the setting path to `NEEDS` in `settings.js` if a toggle turns it on. Guard calls with `typeof chrome !== 'undefined' && chrome.runtime?.id` (or check the API object) so the bridge page still works. Add the justification to `store/LISTING.md` and update `cloud/public/privacy.html` if new data leaves the device.
 11. **Tests.** Add a unit test in `tests/unit/` for bridge or parser logic, and a UI step in `tests/ui/ui.tests.js` that clicks the new control. Add a fixture to `tests/ui/stubs.js` if it calls a new external API.
 12. **Docs.** Update `README.md` (screen table, shortcuts, tool list, project layout), `bridge/AGENT_GUIDE.md` (tool table, formats) if agents use it, `CONNECTING.md` if the connection surface changes, and this file.
 
@@ -666,7 +666,7 @@ Release:
 1. `npm run package` checks that every manifest icon exists and the description is 132 characters or less, runs `npm test` (skip with `--skip-tests`), then zips `extension/` to `dist/golden-hour-<version>.zip`.
 2. `store/LISTING.md` has the Web Store copy and permission justifications. Store images live in `store/` (`promo-440x280.png`, `screenshot-1-main.png` to `screenshot-5-settings.png`).
 3. `node tools/screenshots.mjs` rebuilds the 1280x800 screenshots with headless Chrome via `tools/screenshots/shot.html` and the test server. `tools/build_icons.swift` renders the icons and promo tile (macOS, `swiftc`). `tools/build_photos.py` rebuilds `extension/js/photos.js`.
-4. Host `PRIVACY.md` at a public URL for the listing.
+4. The privacy policy is served at https://golden.ishaannarang.xyz/privacy from `cloud/public/privacy.html`; use that URL for the listing.
 
 ## Known issues
 
