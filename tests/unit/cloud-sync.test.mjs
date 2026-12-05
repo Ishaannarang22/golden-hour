@@ -1,0 +1,208 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createState, ops } from '../../core/dashboard.mjs';
+import { handleSyncMessage } from '../../cloud/src/sync.mjs';
+import { mergeFirstSignIn } from '../../cloud/src/merge.mjs';
+import { createLimiter } from '../../cloud/src/limits.mjs';
+
+const ctx = { timeZone: 'UTC' };
+const task = (id, title, extra = {}) => ({ id, title, done: false, list: 'today', createdAt: 1, doneAt: null, source: 'me', ...extra });
+
+test('sync: queued ops from a second browser apply on top', () => {
+  const state = createState();
+  ops.addTask(state, { title: 'From the agent', source: 'ai', id: 'agent-1' });
+  const msg = {
+    t: 'ops',
+    ops: [
+      { opId: 'b-1', at: 1000, type: 'task.add', task: task('b-task', 'Offline task') },
+      { opId: 'b-2', at: 2000, type: 'task.update', id: 'b-task', patch: { done: true } },
+    ],
+  };
+  const out = handleSyncMessage(state, msg, ctx);
+  assert.equal(out.changed, true);
+  assert.equal(out.broadcastState, true);
+  assert.deepEqual(state.tasks.map((t) => t.id), ['agent-1', 'b-task']);
+  assert.equal(state.tasks[1].done, true);
+  assert.deepEqual(out.reply.map((r) => r.t), ['ack', 'state']);
+  assert.deepEqual(out.reply[0].opIds, ['b-1', 'b-2']);
+  assert.deepEqual(out.reply[1].state.tasks.map((t) => t.id), ['agent-1', 'b-task']);
+  assert.equal(out.reply[1].state.seenOps, undefined, 'state reply is the public state');
+});
+
+test('sync: the same op batch twice gives the same state and still acks', () => {
+  const state = createState();
+  const msg = { t: 'ops', ops: [{ opId: 'f-1', at: 1, type: 'focus.log', day: '2026-12-04', seconds: 600 }] };
+  handleSyncMessage(state, msg, ctx);
+  const after = structuredClone(state.focusLog);
+  const again = handleSyncMessage(state, structuredClone(msg), ctx);
+  assert.deepEqual(state.focusLog, after);
+  assert.equal(again.changed, false);
+  assert.equal(again.broadcastState, false);
+  assert.deepEqual(again.reply[0], { t: 'ack', opIds: ['f-1'] });
+  assert.equal(again.reply[1].t, 'state');
+});
+
+test('sync: an unknown op type is skipped but still acked', () => {
+  const state = createState();
+  const out = handleSyncMessage(state, { t: 'ops', ops: [
+    { opId: 'x-1', at: 1, type: 'mystery.op' },
+    { opId: 'x-2', at: 1, type: 'note.add', note: { id: 'n1', text: 'hi', updatedAt: 5 } },
+  ] }, ctx);
+  assert.deepEqual(out.reply[0].opIds, ['x-1', 'x-2']);
+  assert.deepEqual(state.notes.map((n) => n.id), ['n1']);
+  assert.equal(out.changed, true);
+});
+
+test('sync: a malformed ops array is treated as empty', () => {
+  const state = createState();
+  const out = handleSyncMessage(state, { t: 'ops', ops: 'nope' }, ctx);
+  assert.equal(out.changed, false);
+  assert.deepEqual(out.reply[0], { t: 'ack', opIds: [] });
+  assert.equal(out.reply[1].t, 'state');
+});
+
+test('sync: ops use the message time zone when present, else the context one', () => {
+  const state = createState();
+  // 2026-12-04T02:00Z is still Dec 3 in Los Angeles.
+  const at = Date.parse('2026-12-04T02:00:00Z');
+  handleSyncMessage(state, { t: 'ops', ops: [{ opId: 'g-1', at, type: 'goal.set', text: 'Ship' }] }, { timeZone: 'America/Los_Angeles' });
+  assert.equal(state.goal.date, '2026-12-03');
+  const out = handleSyncMessage(state, { t: 'ops', timeZone: 'UTC', ops: [{ opId: 'g-2', at, type: 'goal.set', text: 'Ship' }] }, { timeZone: 'America/Los_Angeles' });
+  assert.equal(state.goal.date, '2026-12-04');
+  assert.equal(out.timeZone, 'UTC');
+});
+
+test('sync: hello replay and replace change nothing and reply with the state', () => {
+  for (const mode of ['replay', 'replace']) {
+    const state = createState();
+    ops.addTask(state, { title: 'Cloud', id: 'c1' });
+    const before = structuredClone(state);
+    const out = handleSyncMessage(state, { t: 'hello', timeZone: 'Europe/London', mode, data: { tasks: [task('l1', 'Local')] } }, ctx);
+    assert.deepEqual(state, before);
+    assert.equal(out.changed, false);
+    assert.equal(out.broadcastState, false);
+    assert.equal(out.timeZone, 'Europe/London');
+    assert.equal(out.reply.length, 1);
+    assert.equal(out.reply[0].t, 'state');
+    assert.deepEqual(out.reply[0].state.tasks.map((t) => t.id), ['c1']);
+  }
+});
+
+test('sync: hello with a bad time zone falls back to UTC', () => {
+  const out = handleSyncMessage(createState(), { t: 'hello', timeZone: 'Not/AZone', mode: 'replay' }, ctx);
+  assert.equal(out.timeZone, 'UTC');
+});
+
+test('sync: hello merge merges the local data into the cloud state', () => {
+  const state = createState();
+  ops.addTask(state, { title: 'Cloud', id: 'c1' });
+  const out = handleSyncMessage(state, { t: 'hello', timeZone: 'UTC', mode: 'merge', data: { tasks: [task('l1', 'Local')] } }, ctx);
+  assert.equal(out.changed, true);
+  assert.equal(out.broadcastState, true);
+  assert.deepEqual(state.tasks.map((t) => t.id), ['c1', 'l1']);
+  assert.deepEqual(out.reply[0].state.tasks.map((t) => t.id), ['c1', 'l1']);
+});
+
+test('sync: import does not touch cards or schedules', () => {
+  const state = createState();
+  state.cards = [{ id: 'card-1', title: 'Agent card' }];
+  state.schedules = [{ id: 's1' }];
+  ops.addTask(state, { title: 'Old', id: 'old' });
+  const data = {
+    tasks: [task('new', 'Imported')],
+    notes: [{ id: 'n1', text: 'imported', updatedAt: 1 }],
+    focusLog: { '2026-12-01': 60 },
+    cards: [], schedules: [],
+  };
+  const out = handleSyncMessage(state, { t: 'import', data }, ctx);
+  assert.equal(out.changed, true);
+  assert.equal(out.broadcastState, true);
+  assert.deepEqual(state.tasks.map((t) => t.id), ['new']);
+  assert.deepEqual(state.notes.map((n) => n.id), ['n1']);
+  assert.deepEqual(state.focusLog, { '2026-12-01': 60 });
+  assert.deepEqual(state.cards, [{ id: 'card-1', title: 'Agent card' }]);
+  assert.deepEqual(state.schedules, [{ id: 's1' }]);
+  assert.deepEqual(out.reply.map((r) => r.t), ['state']);
+});
+
+test('sync: presence returns the time zone and presence, changing nothing', () => {
+  const state = createState();
+  const out = handleSyncMessage(state, { t: 'presence', focusMode: true, timer: { left: 60 }, sound: 'rain', photo: 'Big Sur', timeZone: 'Asia/Tokyo' }, ctx);
+  assert.equal(out.changed, false);
+  assert.equal(out.broadcastState, false);
+  assert.deepEqual(out.reply, []);
+  assert.equal(out.timeZone, 'Asia/Tokyo');
+  assert.equal(out.presence.focusMode, true);
+  assert.deepEqual(out.presence.timer, { left: 60 });
+  assert.equal(out.presence.sound, 'rain');
+  assert.equal(out.presence.photo, 'Big Sur');
+});
+
+test('sync: calendar returns the snapshot capped at 200 events', () => {
+  const events = Array.from({ length: 250 }, (_, i) => ({ title: `E${i}`, start: 0, end: 1, allDay: false, link: '', calendar: 'Work' }));
+  const out = handleSyncMessage(createState(), { t: 'calendar', at: 1234, events }, ctx);
+  assert.equal(out.changed, false);
+  assert.equal(out.broadcastState, false);
+  assert.equal(out.calendar.at, 1234);
+  assert.equal(out.calendar.events.length, 200);
+  assert.equal(out.calendar.events[0].title, 'E0');
+});
+
+test('sync: an unknown message type replies with an error', () => {
+  assert.deepEqual(handleSyncMessage(createState(), { t: 'bogus' }, ctx), { changed: false, reply: [{ t: 'error', message: 'Unknown message' }], broadcastState: false });
+});
+
+test('merge: keeps both sides, the larger focus per day and the cloud cards', () => {
+  const cloud = createState();
+  cloud.tasks = [task('shared', 'Cloud title'), task('c1', 'Cloud only')];
+  cloud.notes = [{ id: 'n1', text: 'cloud old', updatedAt: 1 }, { id: 'n2', text: 'cloud new', updatedAt: 9 }];
+  cloud.widgets = { clocks: [{ id: 'k1', zone: 'UTC' }], countdowns: [], metrics: [{ id: 'm1', value: '1' }] };
+  cloud.goal = { text: 'Cloud goal', date: '2026-12-03', done: false };
+  cloud.focusLog = { '2026-12-01': 100, '2026-12-02': 50 };
+  cloud.focusSessions = { '2026-12-01': 1 };
+  cloud.cards = [{ id: 'card-1' }];
+  cloud.schedules = [{ id: 's1' }];
+  cloud.events = [{ id: 'e1' }];
+
+  const local = {
+    tasks: [task('shared', 'Local title'), task('l1', 'Local only')],
+    notes: [{ id: 'n1', text: 'local new', updatedAt: 5 }, { id: 'n2', text: 'local old', updatedAt: 2 }, { id: 'n3', text: 'local', updatedAt: 1 }],
+    widgets: { clocks: [{ id: 'k1', zone: 'Asia/Tokyo' }, { id: 'k2', zone: 'Europe/Paris' }], countdowns: [{ id: 'cd1' }], metrics: [] },
+    goal: { text: 'Local goal', date: '2026-12-04', done: false },
+    focusLog: { '2026-12-01': 40, '2026-12-02': 80, '2026-12-03': 10 },
+    focusSessions: { '2026-12-01': 3 },
+    cards: [{ id: 'local-card' }],
+    schedules: [{ id: 'local-s' }],
+  };
+
+  const merged = mergeFirstSignIn(cloud, local);
+  assert.deepEqual(merged.tasks.map((t) => [t.id, t.title]), [['shared', 'Cloud title'], ['c1', 'Cloud only'], ['l1', 'Local only']]);
+  assert.deepEqual(merged.notes.map((n) => n.text), ['local new', 'cloud new', 'local']);
+  assert.deepEqual(merged.widgets.clocks, [{ id: 'k1', zone: 'UTC' }, { id: 'k2', zone: 'Europe/Paris' }]);
+  assert.deepEqual(merged.widgets.countdowns, [{ id: 'cd1' }]);
+  assert.deepEqual(merged.widgets.metrics, [{ id: 'm1', value: '1' }]);
+  assert.equal(merged.goal.text, 'Local goal');
+  assert.deepEqual(merged.focusLog, { '2026-12-01': 100, '2026-12-02': 80, '2026-12-03': 10 });
+  assert.deepEqual(merged.focusSessions, { '2026-12-01': 3 });
+  assert.deepEqual(merged.cards, [{ id: 'card-1' }]);
+  assert.deepEqual(merged.schedules, [{ id: 's1' }]);
+  assert.deepEqual(merged.events, [{ id: 'e1' }]);
+});
+
+test('merge: the cloud goal wins a tie, and a missing local side keeps the cloud', () => {
+  const cloud = createState();
+  cloud.goal = { text: 'Cloud', date: '2026-12-04', done: false };
+  assert.equal(mergeFirstSignIn(cloud, { goal: { text: 'Local', date: '2026-12-04', done: true } }).goal.text, 'Cloud');
+  const merged = mergeFirstSignIn(cloud, {});
+  assert.deepEqual(merged.goal, cloud.goal);
+  assert.deepEqual(merged.tasks, []);
+  assert.deepEqual(merged.widgets, { clocks: [], countdowns: [], metrics: [] });
+});
+
+test('limits: allows 120 calls, refuses the 121st, and allows again after 60 s', () => {
+  const limiter = createLimiter(120);
+  for (let i = 0; i < 120; i++) assert.equal(limiter.take(1000 + i), true, `call ${i + 1}`);
+  assert.equal(limiter.take(1500), false);
+  assert.equal(limiter.take(1000 + 59_999), false);
+  assert.equal(limiter.take(1000 + 60_000), true);
+});
