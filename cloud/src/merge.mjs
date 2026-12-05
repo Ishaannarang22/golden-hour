@@ -1,8 +1,10 @@
 // First sign-in merge: when both the browser and the cloud already have data.
 // Tasks, notes and widgets are unioned by id (the cloud copy wins, except a newer note),
 // the later main goal is kept, focus history takes the larger value per day,
-// and cards, schedules and events come from the cloud.
+// cards, schedules and events come from the cloud, and the top three keeps the cloud list with the
+// tab's checks applied (topChecks).
 // Data from a tab is checked first with cleanSynced, so a bad shape never reaches the state.
+import { ops } from '../../core/dashboard.mjs';
 
 export const WIDGET_KINDS = ['clocks', 'countdowns', 'metrics'];
 
@@ -35,7 +37,7 @@ function cleanGoal(v) {
   return { text: String(v.text ?? '').slice(0, 200), date: typeof v.date === 'string' ? v.date : '', done: !!v.done };
 }
 
-// The synced keys a tab may send (all but cards and schedules), each checked and copied.
+// The synced keys a tab may send (all but cards, schedules and top), each checked and copied.
 // A key that is missing or has the wrong shape is left out, so callers keep their own value.
 // widgets holds only the kinds that were valid.
 export function cleanSynced(data) {
@@ -51,6 +53,20 @@ export function cleanSynced(data) {
   const out = {};
   for (const [k, v] of Object.entries(parts)) if (v !== undefined) out[k] = v;
   return out;
+}
+
+// The agent owns the top three, so from a tab's copy only the checks count: [{id, done}].
+// Its items, at, source and finished are never taken.
+export function topChecks(data) {
+  const items = isRecord(data) && isRecord(data.top) && Array.isArray(data.top.items) ? data.top.items : [];
+  return items.filter((t) => hasId(t) && typeof t.done === 'boolean').map((t) => ({ id: t.id, done: t.done }));
+}
+
+// Applies checks to state.top through ops.topDone, in place. Returns whether any item changed.
+export function applyTopChecks(state, checks) {
+  const before = JSON.stringify(state.top.items);
+  for (const check of checks) ops.topDone(state, check);
+  return JSON.stringify(state.top.items) !== before;
 }
 
 function unionById(cloudItems, localItems = [], prefersLocal = () => false) {
@@ -81,6 +97,8 @@ export function mergeFirstSignIn(cloud, local) {
   const localWidgets = l.widgets || {};
   const widgets = {};
   for (const kind of WIDGET_KINDS) widgets[kind] = unionById(cloudWidgets[kind], localWidgets[kind]);
+  const checked = { top: structuredClone(cloud.top) };
+  applyTopChecks(checked, topChecks(local));
   return {
     ...cloud,
     tasks: unionById(cloud.tasks, l.tasks),
@@ -89,5 +107,6 @@ export function mergeFirstSignIn(cloud, local) {
     goal: laterGoal(cloud.goal, l.goal),
     focusLog: maxPerDay(cloud.focusLog, l.focusLog),
     focusSessions: maxPerDay(cloud.focusSessions, l.focusSessions),
+    top: checked.top,
   };
 }

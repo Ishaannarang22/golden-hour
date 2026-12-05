@@ -8,13 +8,17 @@ import { uid } from './ids.mjs';
 import { dayIn } from './time.mjs';
 
 // ---------------------------------------------------------------- state
-export const SYNCED_KEYS = ['tasks', 'goal', 'focusLog', 'focusSessions', 'widgets', 'notes', 'cards', 'schedules'];
+export const SYNCED_KEYS = ['tasks', 'goal', 'top', 'focusLog', 'focusSessions', 'widgets', 'notes', 'cards', 'schedules'];
 const MAX_SEEN_OPS = 500;
+const TOP_MEMORY_MS = 86_400_000;   // a finished top task stays checked if an agent sends it again within a day
+const MAX_FINISHED_TOP = 30;
 
 export function createState() {
   return {
     tasks: [],
     goal: { text: '', date: '', done: false },
+    // The agent owns the list; dashboards only check items off. finished never leaves the server.
+    top: { items: [], at: 0, source: '', finished: [] },
     focusLog: {},
     focusSessions: {},
     widgets: { clocks: [], countdowns: [], metrics: [] },
@@ -30,6 +34,7 @@ export function createState() {
 export function publicState(state) {
   const out = {};
   for (const k of SYNCED_KEYS) out[k] = state[k];
+  out.top = { items: state.top.items, at: state.top.at, source: state.top.source };
   out.updatedAt = state.updatedAt;
   return out;
 }
@@ -83,6 +88,28 @@ export const ops = {
     state.goal.done = !!done;
     return state.goal;
   },
+  // Replace the top three. A task you already checked off stays checked if it is sent again within a day.
+  setTop(state, { tasks, source = 'ai' }) {
+    const list = (Array.isArray(tasks) ? tasks : []).map((t) => ({ title: String(t?.title || '').trim().slice(0, 140), why: String(t?.why || '').trim().slice(0, 160) })).filter((t) => t.title);
+    if (!list.length || list.length > 3) throw new Error('Send one to three tasks, each with a title');
+    const same = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
+    const recent = state.top.finished.filter((f) => Date.now() - f.at < TOP_MEMORY_MS);
+    state.top = {
+      ...state.top, at: Date.now(), source,
+      items: list.map((t) => {
+        const was = state.top.items.find((x) => same(x.title, t.title));
+        return { id: was?.id || uid(), ...t, done: recent.some((f) => same(f.title, t.title)) };
+      }),
+    };
+    return state.top.items;
+  },
+  topDone(state, { id, done = true }) {
+    const t = state.top.items.find((x) => x.id === id);
+    if (!t || t.done === !!done) return;
+    t.done = !!done;
+    const others = state.top.finished.filter((f) => f.title !== t.title);
+    state.top.finished = (t.done ? [...others, { title: t.title, at: Date.now() }] : others).slice(-MAX_FINISHED_TOP);
+  },
   logFocus(state, { day, seconds }) {
     state.focusLog[day] = (state.focusLog[day] || 0) + Number(seconds || 0);
   },
@@ -100,6 +127,7 @@ export function applyClientOp(state, op, { timeZone }) {
     case 'goal.set': ops.setGoal(state, { text: op.text, at: op.at ?? Date.now() }, timeZone); break;
     case 'goal.done': if (state.goal.text) state.goal.done = !!op.done; break;
     case 'goal.clear': ops.setGoal(state, { text: '' }, timeZone); break;
+    case 'top.done': ops.topDone(state, { id: op.id, done: op.done }); break;
     case 'focus.log': ops.logFocus(state, op); break;
     case 'focus.session': state.focusSessions[op.day] = (state.focusSessions[op.day] || 0) + 1; break;
     case 'card.event': canvas.addEvent(state, { cardId: op.cardId, type: op.eventType, action: op.action, itemId: op.itemId, value: op.value }); break;
@@ -148,6 +176,8 @@ export async function summary(ctx) {
   return {
     date: today,
     mainGoal: goal ? { text: goal.text, done: goal.done } : null,
+    topThree: state.top.items.map(({ title, why, done }) => ({ title, why, done })),
+    finishedTopTasks: state.top.finished.map((f) => ({ title: f.title, at: new Date(f.at).toISOString() })),
     today: todayTasks.map(({ id, title, done, source }) => ({ id, title, done, source })),
     inboxCount: state.tasks.filter((t) => t.list === 'inbox' && !t.done).length,
     focusedToday: fmtMin(state.focusLog[today] || 0),
@@ -209,6 +239,7 @@ export const TOOLS = [
   { name: 'clear_completed', title: 'Clear completed tasks', description: 'Remove all completed tasks.', inputSchema: none, annotations: DESTROY },
   { name: 'set_main_goal', title: 'Set the main goal', description: "Set today's main goal (the big line under the greeting).", inputSchema: { type: 'object', properties: { text: str('The goal') }, required: ['text'] }, annotations: WRITE },
   { name: 'complete_main_goal', title: 'Complete the main goal', description: "Mark today's main goal done (or not done with done=false).", inputSchema: { type: 'object', properties: { done: { type: 'boolean' } } }, annotations: WRITE },
+  { name: 'set_top_tasks', title: 'Set the top three', description: "Replace the user's top three tasks in the center of the dashboard. Send up to three, most important first. Call get_dashboard first: finishedTopTasks lists what they already checked off.", inputSchema: { type: 'object', properties: { tasks: { type: 'array', minItems: 1, maxItems: 3, items: { type: 'object', properties: { title: str('The task, under 60 characters, starting with a verb'), why: str('Optional: the deadline or reason, under 80 characters') }, required: ['title'] } } }, required: ['tasks'] }, annotations: { ...WRITE, idempotentHint: true } },
   { name: 'get_calendar', title: 'Get calendar events', description: 'Upcoming calendar events from the connected calendars.', inputSchema: { type: 'object', properties: { days: { type: 'number', description: 'How many days ahead (default 7)' } } }, annotations: READ },
   { name: 'start_focus', title: 'Start a focus session', description: 'Start a focus session on the dashboard: switches to focus mode and starts the timer.', inputSchema: { type: 'object', properties: { minutes: { type: 'number', description: 'Session length (default from settings, usually 25)' }, intent: str('What the user will focus on'), sound: str('Optional soundscape', { enum: SCENES }) } }, annotations: WRITE },
   { name: 'stop_focus', title: 'Stop focus mode', description: 'End focus mode on the dashboard.', inputSchema: none, annotations: WRITE },
@@ -229,7 +260,7 @@ export const TOOLS = [
 // ---------------------------------------------------------------- who is calling
 export function sourceFor(clientName = '') {
   const n = clientName.toLowerCase();
-  if (n.includes('openai') || n.includes('chatgpt')) return 'chatgpt';
+  if (n.includes('openai') || n.includes('chatgpt') || n.includes('codex')) return 'chatgpt';
   if (n.includes('friday')) return 'friday';
   if (n.includes('claude')) return 'claude';
   return 'ai';
@@ -285,6 +316,12 @@ export async function callTool(name, a = {}, ctx) {
     case 'clear_completed': { const n = ops.clearCompleted(state); commit(); return `Cleared ${n} completed task${n === 1 ? '' : 's'}.`; }
     case 'set_main_goal': { ops.setGoal(state, { text: a.text }, timeZone); commit(); return `Today's main goal is now "${a.text}".`; }
     case 'complete_main_goal': { const g = ops.goalDone(state, { done: a.done ?? true }, timeZone); commit(); return g.done ? `Main goal "${g.text}" marked done.` : `Main goal "${g.text}" marked not done.`; }
+    case 'set_top_tasks': {
+      const items = ops.setTop(state, { tasks: a.tasks, source });
+      commit();
+      const done = items.filter((t) => t.done);
+      return `Top three set: ${items.map((t) => `"${t.title}"`).join(', ')}.${done.length ? ` Already checked off, so send replacements: ${done.map((t) => `"${t.title}"`).join(', ')}.` : ''}`;
+    }
     case 'get_calendar': {
       const days = a.days || 7;
       const { events, asOf } = await ctx.calendar(days);

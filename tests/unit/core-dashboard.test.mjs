@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { TOOLS, SYNCED_KEYS, applyClientOp, callTool, createState, displayAgent, publicState, runSchedule, sourceFor, summary } from '../../core/dashboard.mjs';
+import { TOOLS, SYNCED_KEYS, applyClientOp, callTool, createState, displayAgent, ops, publicState, runSchedule, sourceFor, summary } from '../../core/dashboard.mjs';
 import { dayIn } from '../../core/time.mjs';
 
 // An in-memory ctx like the bridge and the cloud build, with knobs for open tabs, presence and calendar.
@@ -162,13 +162,17 @@ test('createState, publicState and SYNCED_KEYS', () => {
   assert.deepEqual(s.events, []);
   assert.deepEqual(s.schedules, []);
   assert.deepEqual(s.seenOps, []);
-  assert.deepEqual(SYNCED_KEYS, ['tasks', 'goal', 'focusLog', 'focusSessions', 'widgets', 'notes', 'cards', 'schedules']);
+  assert.deepEqual(s.top, { items: [], at: 0, source: '', finished: [] });
+  assert.deepEqual(SYNCED_KEYS, ['tasks', 'goal', 'top', 'focusLog', 'focusSessions', 'widgets', 'notes', 'cards', 'schedules']);
   assert.deepEqual(Object.keys(publicState(s)).sort(), [...SYNCED_KEYS, 'updatedAt'].sort());
+  s.top.finished.push({ title: 'Done', at: 1 });
+  assert.deepEqual(publicState(s).top, { items: [], at: 0, source: '' }, 'the finished history stays on the server');
   assert.notEqual(createState().tasks, s.tasks);
 });
 
 test('sourceFor and displayAgent name the client', () => {
   assert.equal(sourceFor('openai-mcp'), 'chatgpt');
+  assert.equal(sourceFor('codex-mcp-client'), 'chatgpt');
   assert.equal(sourceFor('claude-ai'), 'claude');
   assert.equal(sourceFor('Friday'), 'friday');
   assert.equal(sourceFor('curl'), 'ai');
@@ -208,4 +212,108 @@ test('runSchedule places a card, adds a task, and sends or posts a message', () 
   assert.equal(unnamed.title, 'Reminder');
   assert.equal(none.sent.length, 0);
   assert.equal(none.commits, 0, 'runSchedule leaves the commit to the caller');
+});
+
+// ---------------------------------------------------------------- top three
+const titles = (...list) => list.map((title) => ({ title }));
+
+test('setTop takes one to three titled tasks, trims and caps them, and says so otherwise', () => {
+  const s = createState();
+  const error = /^Error: Send one to three tasks, each with a title$/;
+  assert.throws(() => ops.setTop(s, { tasks: [] }), error);
+  assert.throws(() => ops.setTop(s, { tasks: titles('A', 'B', 'C', 'D') }), error);
+  assert.throws(() => ops.setTop(s, { tasks: [{ title: '  ' }, { why: 'no title' }] }), error);
+  assert.throws(() => ops.setTop(s, { tasks: 'A' }), error);
+  assert.deepEqual(s.top.items, []);
+  // Blank titles are dropped before counting, so four entries with one blank is fine.
+  const items = ops.setTop(s, { tasks: [{ title: ` ${'t'.repeat(200)} `, why: 'w'.repeat(200) }, { title: '' }, { title: 'B' }, { title: 'C' }], source: 'claude' });
+  assert.equal(items.length, 3);
+  assert.equal(items[0].title.length, 140);
+  assert.equal(items[0].why.length, 160);
+  assert.equal(items[1].why, '');
+  assert.deepEqual(items.map((t) => t.done), [false, false, false]);
+  assert.equal(s.top.source, 'claude');
+  assert.ok(Date.now() - s.top.at < 1000);
+  assert.equal(ops.setTop(createState(), { tasks: titles('X') }).length, 1);
+  assert.equal(createState().top.source, '');
+  const d = createState();
+  ops.setTop(d, { tasks: titles('X') });
+  assert.equal(d.top.source, 'ai', 'source defaults to ai');
+});
+
+test('setTop keeps the id of a title that repeats, ignoring case and spaces', () => {
+  const s = createState();
+  const [a, b] = ops.setTop(s, { tasks: titles('Write the report', 'Call Sam') });
+  const next = ops.setTop(s, { tasks: titles('call sam ', 'New one', 'WRITE THE REPORT') });
+  assert.equal(next[0].id, b.id);
+  assert.equal(next[2].id, a.id);
+  assert.notEqual(next[1].id, a.id);
+  assert.notEqual(next[1].id, b.id);
+  assert.equal(next[0].title, 'call sam', 'the new wording shows');
+});
+
+test('topDone remembers finished titles, forgets unchecked ones and keeps the last 30', () => {
+  const s = createState();
+  const [a, b] = ops.setTop(s, { tasks: titles('A', 'B') });
+  ops.topDone(s, { id: a.id });
+  assert.equal(s.top.items[0].done, true, 'done defaults to true');
+  assert.deepEqual(s.top.finished.map((f) => f.title), ['A']);
+  ops.topDone(s, { id: a.id, done: true });
+  assert.equal(s.top.finished.length, 1, 'checking twice adds it once');
+  ops.topDone(s, { id: b.id, done: true });
+  ops.topDone(s, { id: a.id, done: false });
+  assert.equal(s.top.items[0].done, false);
+  assert.deepEqual(s.top.finished.map((f) => f.title), ['B']);
+  ops.topDone(s, { id: 'missing', done: true });
+  assert.deepEqual(s.top.finished.map((f) => f.title), ['B']);
+  for (let i = 0; i < 40; i++) {
+    const [t] = ops.setTop(s, { tasks: titles(`T${i}`) });
+    ops.topDone(s, { id: t.id, done: true });
+  }
+  assert.equal(s.top.finished.length, 30);
+  assert.equal(s.top.finished[0].title, 'T10');
+  assert.equal(s.top.finished.at(-1).title, 'T39');
+});
+
+test('a task checked off within a day stays checked when sent again, older ones do not', () => {
+  const s = createState();
+  const [a] = ops.setTop(s, { tasks: titles('Pay rent', 'Old') });
+  ops.topDone(s, { id: a.id, done: true });
+  s.top.finished.push({ title: 'Old', at: Date.now() - 86_400_001 });
+  const next = ops.setTop(s, { tasks: titles('pay rent', 'Old', 'Fresh') });
+  assert.deepEqual(next.map((t) => [t.title, t.done]), [['pay rent', true], ['Old', false], ['Fresh', false]]);
+});
+
+test('top.done through applyClientOp, once per opId', () => {
+  const s = createState();
+  const [a] = ops.setTop(s, { tasks: titles('A') });
+  const tz = { timeZone: 'UTC' };
+  assert.equal(applyClientOp(s, { type: 'top.done', id: a.id, done: true, opId: 'td1' }, tz), true);
+  assert.equal(s.top.items[0].done, true);
+  assert.deepEqual(s.top.finished.map((f) => f.title), ['A']);
+  applyClientOp(s, { type: 'top.done', id: a.id, done: false, opId: 'td2' }, tz);
+  assert.equal(s.top.items[0].done, false);
+  assert.equal(applyClientOp(s, { type: 'top.done', id: a.id, done: true, opId: 'td2' }, tz), false);
+  assert.equal(s.top.items[0].done, false);
+});
+
+test('set_top_tasks keeps main\'s schema, hints and wording, and the summary shows the top three', async () => {
+  const tool = TOOLS.find((t) => t.name === 'set_top_tasks');
+  assert.ok(tool.title);
+  assert.deepEqual(tool.annotations, { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false });
+  assert.equal(tool.description, "Replace the user's top three tasks in the center of the dashboard. Send up to three, most important first. Call get_dashboard first: finishedTopTasks lists what they already checked off.");
+  assert.deepEqual(tool.inputSchema, { type: 'object', properties: { tasks: { type: 'array', minItems: 1, maxItems: 3, items: { type: 'object', properties: { title: { type: 'string', description: 'The task, under 60 characters, starting with a verb' }, why: { type: 'string', description: 'Optional: the deadline or reason, under 80 characters' } }, required: ['title'] } } }, required: ['tasks'] });
+
+  const c = ctx({ source: 'chatgpt' });
+  assert.equal(await callTool('set_top_tasks', { tasks: [{ title: 'A', why: 'Due 5pm' }, { title: 'B' }] }, c), 'Top three set: "A", "B".');
+  assert.equal(c.commits, 1);
+  assert.equal(c.state.top.source, 'chatgpt');
+  ops.topDone(c.state, { id: c.state.top.items[0].id, done: true });
+  const dash = JSON.parse(await callTool('get_dashboard', {}, c));
+  assert.deepEqual(dash.topThree, [{ title: 'A', why: 'Due 5pm', done: true }, { title: 'B', why: '', done: false }]);
+  assert.equal(dash.finishedTopTasks.length, 1);
+  assert.equal(dash.finishedTopTasks[0].title, 'A');
+  assert.equal(dash.finishedTopTasks[0].at, new Date(c.state.top.finished[0].at).toISOString());
+  assert.equal(await callTool('set_top_tasks', { tasks: titles('a', 'C') }, c), 'Top three set: "a", "C". Already checked off, so send replacements: "a".');
+  await assert.rejects(callTool('set_top_tasks', { tasks: [] }, c), /Send one to three tasks, each with a title/);
 });

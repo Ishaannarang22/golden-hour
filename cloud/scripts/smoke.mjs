@@ -225,6 +225,22 @@ await step('an MCP add_tasks call is broadcast to the socket', async () => {
   check(task.source === 'claude', `the session's client was not used (source ${task.source})`);
 });
 
+await step('set_top_tasks reaches the tab; the tab can check items off but not replace the list', async () => {
+  const out = await tool(USER, 'set_top_tasks', { tasks: [{ title: 'Smoke top one', why: 'Today' }, { title: 'Smoke top two' }] }, sessionId);
+  check(out.text === 'Top three set: "Smoke top one", "Smoke top two".', out.text);
+  const set = await sock.waitFor((m) => m.t === 'state' && m.state.top?.items.length === 2, 'top three broadcast');
+  check(set.state.top.source === 'claude' && !('finished' in set.state.top), `top ${JSON.stringify(set.state.top)}`);
+  const [one] = set.state.top.items;
+  sock.send({ t: 'ops', ops: [{ opId: 'smoke-top-1', at: Date.now(), type: 'top.done', id: one.id, done: true }] });
+  await sock.waitFor((m) => m.t === 'state' && m.state.top.items[0].done, 'checked top three');
+  sock.drain();
+  sock.send({ t: 'import', data: { top: { items: [{ id: 'forged', title: 'Forged', done: true }], finished: [{ title: 'Forged', at: Date.now() }] }, notes: [] } });
+  const after = await sock.waitFor((m) => m.t === 'state' && Array.isArray(m.state.notes) && m.state.notes.length === 0, 'state after import');
+  check(after.state.top.items.map((t) => t.title).join() === 'Smoke top one,Smoke top two', `top after import ${JSON.stringify(after.state.top.items)}`);
+  const dash = JSON.parse((await tool(USER, 'get_dashboard', {}, sessionId)).text);
+  check(dash.finishedTopTasks.map((f) => f.title).join() === 'Smoke top one', `finished ${JSON.stringify(dash.finishedTopTasks)}`);
+});
+
 await step('MCP answers bad JSON with -32700 and a non-string method without a 500', async () => {
   const bad = await fetch(`${BASE}/__dev/${USER}/mcp`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{nope' });
   check(bad.status === 400, `bad JSON answered ${bad.status}`);

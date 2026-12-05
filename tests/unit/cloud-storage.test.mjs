@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createState } from '../../core/dashboard.mjs';
+import { createState, ops } from '../../core/dashboard.mjs';
 import { createStore, MAX_BYTES } from '../../cloud/src/storage.mjs';
 
 function fakeStorage() {
@@ -76,4 +76,20 @@ test('storage: removing more than 128 cards in one save deletes them in chunks',
   await store.save(s);
   assert.equal((await createStore(st).load()).cards.length, 5);
   assert.equal([...st.map.keys()].filter((k) => k.startsWith('card:')).length, 5);
+});
+
+test('storage: the top three and its finished history live in the doc and survive a reload', async () => {
+  const st = fakeStorage();
+  const s = sample();
+  ops.setTop(s, { tasks: [{ title: 'A', why: 'Today' }, { title: 'B' }], source: 'claude' });
+  ops.topDone(s, { id: s.top.items[0].id, done: true });
+  await createStore(st).save(s);
+  assert.deepEqual(st.map.get('doc').top, s.top);
+  const loaded = await createStore(st).load();
+  assert.deepEqual(loaded.top, s.top);
+  assert.deepEqual(loaded.top.finished.map((f) => f.title), ['A']);
+  // A doc saved before the top three existed loads with an empty one.
+  const { top, ...old } = st.map.get('doc');
+  st.map.set('doc', old);
+  assert.deepEqual((await createStore(st).load()).top, createState().top);
 });

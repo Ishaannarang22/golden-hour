@@ -281,3 +281,66 @@ test('merge: malformed local data is ignored key by key', () => {
   local.notes[3].text = 'changed after merge';
   assert.equal(merged.notes[1].text, 'local', 'merged local values are copied');
 });
+
+// ---------------------------------------------------------------- top three: the agent owns the list, tabs only check items off
+function withTop() {
+  const state = createState();
+  ops.setTop(state, { tasks: [{ title: 'Server A' }, { title: 'Server B' }], source: 'claude' });
+  return state;
+}
+const forgedTop = (state) => ({
+  items: [{ ...state.top.items[1], done: true }, { id: 'forged', title: 'Forged', why: '', done: false }],
+  at: 1, source: 'me',
+  finished: [{ title: 'Server A', at: Date.now() }, { title: 'Injected', at: Date.now() }],
+});
+
+test('sync: an import keeps the server top three but applies its checks, and ignores finished', () => {
+  const state = withTop();
+  const before = structuredClone(state.top);
+  const out = handleSyncMessage(state, { t: 'import', data: { tasks: [task('t1', 'Imported')], top: forgedTop(state) } }, ctx);
+  assert.equal(out.changed, true);
+  assert.deepEqual(state.top.items.map((t) => [t.id, t.title, t.done]), [[before.items[0].id, 'Server A', false], [before.items[1].id, 'Server B', true]]);
+  assert.equal(state.top.source, 'claude');
+  assert.equal(state.top.at, before.at);
+  assert.deepEqual(state.top.finished.map((f) => f.title), ['Server B'], 'only the real check is remembered');
+  assert.deepEqual(out.reply[0].state.top, { items: state.top.items, at: before.at, source: 'claude' });
+  assert.equal(out.reply[0].state.top.finished, undefined);
+  assert.deepEqual(state.tasks.map((t) => t.id), ['t1']);
+});
+
+test('sync: an import of only top checks counts, an import of a forged list alone changes nothing', () => {
+  const state = withTop();
+  const checks = handleSyncMessage(state, { t: 'import', data: { top: { items: [{ id: state.top.items[0].id, done: true }] } } }, ctx);
+  assert.equal(checks.changed, true);
+  assert.equal(state.top.items[0].done, true);
+  const before = structuredClone(state);
+  for (const top of [{ items: [{ id: 'forged', title: 'Forged', done: true }], finished: [{ title: 'x', at: 1 }] }, { items: 'x' }, 'x', { items: [null, 5, { id: state.top.items[1].id, done: 'yes' }] }]) {
+    const out = handleSyncMessage(state, { t: 'import', data: { top } }, ctx);
+    assert.equal(out.changed, false, JSON.stringify(top));
+    assert.equal(out.reply[0].t, 'error');
+    assert.deepEqual(state, before);
+  }
+});
+
+test('merge: first sign-in keeps the cloud top three and applies the local checks only', () => {
+  const cloud = withTop();
+  const before = structuredClone(cloud.top);
+  const merged = mergeFirstSignIn(cloud, { top: forgedTop(cloud) });
+  assert.deepEqual(merged.top.items.map((t) => [t.title, t.done]), [['Server A', false], ['Server B', true]]);
+  assert.deepEqual(merged.top.finished.map((f) => f.title), ['Server B']);
+  assert.equal(merged.top.source, 'claude');
+  assert.deepEqual(cloud.top, before, 'the cloud copy passed in is not changed');
+  assert.deepEqual(mergeFirstSignIn(cloud, {}).top, before);
+  const viaHello = withTop();
+  handleSyncMessage(viaHello, { t: 'hello', mode: 'merge', data: { top: { items: [{ id: viaHello.top.items[0].id, done: true }], finished: [{ title: 'Injected', at: 1 }] } } }, ctx);
+  assert.equal(viaHello.top.items[0].done, true);
+  assert.deepEqual(viaHello.top.finished.map((f) => f.title), ['Server A']);
+});
+
+test('sync: a top.done op checks a top task off', () => {
+  const state = withTop();
+  const out = handleSyncMessage(state, { t: 'ops', ops: [{ opId: 'td-1', at: 1, type: 'top.done', id: state.top.items[0].id, done: true }] }, ctx);
+  assert.equal(out.changed, true);
+  assert.equal(state.top.items[0].done, true);
+  assert.deepEqual(state.top.finished.map((f) => f.title), ['Server A']);
+});

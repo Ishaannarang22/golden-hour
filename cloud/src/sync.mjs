@@ -8,7 +8,7 @@
 //   calendar        the tab's calendar snapshot (calendar messages), stored apart from state
 import { applyClientOp, publicState } from '../../core/dashboard.mjs';
 import { safeZone } from '../../core/time.mjs';
-import { cleanSynced, mergeFirstSignIn } from './merge.mjs';
+import { applyTopChecks, cleanSynced, mergeFirstSignIn, topChecks } from './merge.mjs';
 
 const MAX_CALENDAR_EVENTS = 200;
 
@@ -77,8 +77,10 @@ export function handleSyncMessage(state, msg, ctx) {
     }
     case 'import': {
       // Replaces the synced keys except cards and schedules. A key with a bad shape keeps its value.
+      // The top three keeps the server list: only the tab's checks are applied.
       const { widgets, ...rest } = cleanSynced(msg.data);
-      if (!widgets && !Object.keys(rest).length) return { ...out, reply: [{ t: 'error', message: 'Nothing to import' }] };
+      const checked = applyTopChecks(state, topChecks(msg.data));
+      if (!widgets && !Object.keys(rest).length && !checked) return { ...out, reply: [{ t: 'error', message: 'Nothing to import' }] };
       Object.assign(state, rest);
       if (widgets) state.widgets = { ...state.widgets, ...widgets };
       Object.assign(out, touched(state));
