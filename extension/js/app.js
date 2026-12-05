@@ -13,6 +13,7 @@ import { initCalendar } from './calendar.js';
 import { initSettings, openSettings } from './settings.js';
 import { initBoard, toggleBoard } from './board.js';
 import { initBridge } from './bridge.js';
+import { initCloud } from './cloud.js';
 import { completeRedirect } from './spotify.js';
 import { initWidgets } from './widgets.js';
 import { initBelow } from './below.js';
@@ -78,6 +79,7 @@ async function start() {
   initCards();
   initBoard();
   initBridge();
+  initCloud();
   applyVisibility();
   on('settings', applyVisibility);
   shortcuts();

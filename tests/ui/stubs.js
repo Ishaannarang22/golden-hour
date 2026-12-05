@@ -50,14 +50,71 @@
     [/geocoding-api\.open-meteo\.com\/v1\/reverse/, () => ({ results: [{ name: 'San Francisco' }] })],
     [/geocoding-api\.open-meteo\.com\/v1\/search/, () => ({ results: [{ name: 'Kyoto', admin1: 'Kyoto', country: 'Japan', timezone: 'Asia/Tokyo', latitude: 35, longitude: 135.7 }] })],
   ];
+  // The hosted service. Every request to it is recorded, so a test can prove none happen when the
+  // cloud is off. /auth/session answers with window.__ghSessionStatus (200 unless a test changes it).
+  const CLOUD = 'https://golden.ishaannarang.xyz';
+  window.__ghCloudFetches = [];
+  window.__ghSessionStatus = 200;
   const realFetch = window.fetch.bind(window);
   window.fetch = (input, init) => {
     const url = String(input?.url || input);
+    if (url.startsWith(CLOUD)) {
+      window.__ghCloudFetches.push(url);
+      const status = url.startsWith(`${CLOUD}/auth/session`) ? window.__ghSessionStatus : 404;
+      const body = status === 200 ? { email: 'test@example.com', sub: 'test-sub' } : { error: 'unauthorized' };
+      return Promise.resolve(new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } }));
+    }
     const hit = fixtures.find(([re]) => re.test(url));
     const body = hit?.[1]();
     if (hit) return Promise.resolve(new Response(typeof body === 'string' ? body : JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } }));
     return realFetch(input, init);
   };
+
+  // A fake WebSocket for the hosted service, driven by the test: open(), serverSend(obj) and
+  // serverClose(code). Every socket is kept in window.__ghSockets, with the parsed messages the
+  // dashboard sent in `sent`. Other URLs get a real WebSocket.
+  window.__ghSockets = [];
+  const RealSocket = window.WebSocket;
+  class FakeSocket extends EventTarget {
+    constructor(url, protocols) {
+      super();
+      this.url = url;
+      this.protocols = protocols;
+      this.protocol = '';
+      this.readyState = 0;
+      this.sent = [];
+      window.__ghSockets.push(this);
+    }
+    fire(ev) {
+      this.dispatchEvent(ev);
+      this[`on${ev.type}`]?.(ev);
+    }
+    send(text) {
+      if (this.readyState !== 1) throw new DOMException('Still in CONNECTING state.', 'InvalidStateError');
+      this.sent.push(JSON.parse(text));
+    }
+    close(code = 1000, reason = '') {
+      if (this.readyState >= 2) return;
+      this.readyState = 3;
+      setTimeout(() => this.fire(new CloseEvent('close', { code, reason, wasClean: true })), 0);
+    }
+    open() {
+      this.readyState = 1;
+      this.protocol = 'golden-hour';
+      this.fire(new Event('open'));
+    }
+    serverSend(obj) {
+      this.fire(new MessageEvent('message', { data: typeof obj === 'string' ? obj : JSON.stringify(obj) }));
+    }
+    serverClose(code = 1006) {
+      this.readyState = 3;
+      this.fire(new CloseEvent('close', { code, wasClean: code !== 1006 }));
+    }
+  }
+  window.WebSocket = function WebSocket(url, protocols) {
+    return String(url).startsWith('wss://golden.ishaannarang.xyz') ? new FakeSocket(url, protocols) : new RealSocket(url, protocols);
+  };
+  Object.assign(window.WebSocket, { CONNECTING: 0, OPEN: 1, CLOSING: 2, CLOSED: 3 });
 
   // Test-only offline switch: photos fail to load and navigator.onLine reports false.
   window.__ghOffline = false;

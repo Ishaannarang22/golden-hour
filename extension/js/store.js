@@ -38,6 +38,7 @@ export const DEFAULT_SETTINGS = {
   weather: { units: 'f', place: null },   // place: {name, lat, lon} or null for auto
   calendar: { sources: [] },               // [{name, url}]
   bridge: { url: 'http://localhost:7788', token: '', enabled: false },
+  cloud: { enabled: false, lastSub: '' },  // the sign-in session itself is kept apart (cloud.js), never here
   agents: { allowHtml: true, hidden: [] },
   links: [
     { title: 'Gmail', url: 'https://mail.google.com' },
@@ -134,13 +135,14 @@ export function replaceData(next, { silent = false } = {}) {
   if (!silent) emit('data', data);
 }
 
-// Local change: mutate, stamp, persist, notify. `op` describes the change for the bridge.
+// Local change: mutate, stamp, persist, notify. `op` describes the change for the bridge and the
+// cloud; each one gets an id (so a server applies it once) and the time it was made.
 export function mutate(fn, op) {
   fn(data);
   data.updatedAt = Date.now();
   write('data', data);
   emit('data', data);
-  if (op) emit('op', op);
+  if (op) emit('op', { ...op, opId: uid(), at: Date.now() });
 }
 
 // The page served by the bridge (http/https) connects to its own origin by default.

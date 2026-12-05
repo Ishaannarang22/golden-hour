@@ -52,6 +52,27 @@ async function load() {
   d = frame.contentDocument;
 }
 
+// Cloud sync: the sign-in session lives in localStorage under the test page, settings switch it on.
+const SESSION = { token: 'test-token', email: 'test@example.com', sub: 'test-sub', name: 'Test' };
+const cloudQueue = () => JSON.parse(localStorage.getItem('gh.cloudQueue') || '[]');
+async function loadWithCloud({ enabled = true, session = SESSION } = {}) {
+  const saved = JSON.parse(localStorage.getItem('gh.settings') || '{}');
+  saved.cloud = { enabled, lastSub: '' };
+  localStorage.setItem('gh.settings', JSON.stringify(saved));
+  if (session) localStorage.setItem('gh-cloud-session', JSON.stringify(session));
+  else localStorage.removeItem('gh-cloud-session');
+  localStorage.removeItem('gh.cloudQueue');
+  await load();
+}
+async function addTask(title) {
+  click(await until(() => $('[data-widget="todo"] .tile'), 'tasks button'));
+  const pop = await until(() => $('.tasks-pop.open'), 'tasks panel');
+  click(byText('.list-switch .chip', 'Today', pop));
+  type($('.new-task input', pop), title);
+  await until(() => byText('.task', title, pop), `task ${title}`);
+  closeAll();
+}
+
 export const TESTS = [
   ['Onboarding asks for a name and greets you', async () => {
     localStorage.clear();
@@ -522,6 +543,119 @@ export const TESTS = [
     saveSettings({ show: { ...settings.show, agenda: false } });
     emit('calendar-sources');
     await until(() => $('.agenda').classList.contains('off'), 'hidden when switched off');
+  }],
+
+  ['Cloud: signed out or switched off, nothing goes to the server', async () => {
+    // Switched off with a session saved, then switched on with no session.
+    for (const setup of [{ enabled: false }, { enabled: true, session: null }]) {
+      await loadWithCloud(setup);
+      const store = await modules('store');
+      const cloud = await modules('cloud');
+      await addTask(`Private ${setup.enabled ? 'on' : 'off'}`);
+      store.emit('local-import');
+      store.emit('timer', {});
+      store.emit('events', [{ title: 'Dentist', start: Date.now() + 3600_000, end: Date.now() + 7200_000 }]);
+      w.dispatchEvent(new w.Event('online'));
+      await sleep(2500);
+      expect(cloud.cloudStatus() === (setup.enabled ? 'signed-out' : 'off'), `status ${cloud.cloudStatus()}`);
+      expect(!w.__ghSockets.length, `no socket opened (saw ${w.__ghSockets.length})`);
+      expect(!w.__ghCloudFetches.length, `no request made (saw ${w.__ghCloudFetches.join(', ')})`);
+      expect(!cloudQueue().length, 'nothing queued');
+    }
+  }],
+
+  ['Cloud: connects, says hello, replays queued ops in order', async () => {
+    await loadWithCloud();
+    let ws = await until(() => w.__ghSockets[0], 'a socket to the cloud');
+    expect(ws.url === 'wss://golden.ishaannarang.xyz/sync', `url ${ws.url}`);
+    expect(JSON.stringify(ws.protocols) === '["golden-hour","token.test-token"]', `protocols ${JSON.stringify(ws.protocols)}`);
+    await addTask('Queued first');
+    await until(() => cloudQueue().length === 1, 'op queued while the socket is not open');
+    // The queue survives a reload.
+    await load();
+    ws = await until(() => w.__ghSockets[0], 'a socket after the reload');
+    await addTask('Queued second');
+    await until(() => cloudQueue().length === 2, 'second op queued');
+    const store = await modules('store');
+    const cloud = await modules('cloud');
+    expect(cloud.cloudStatus() === 'connecting', `status ${cloud.cloudStatus()}`);
+    ws.open();
+    await until(() => ws.sent.length >= 2, 'hello and ops');
+    const [hello, batch] = ws.sent;
+    expect(hello.t === 'hello' && hello.mode === 'replay' && hello.timeZone && !('data' in hello), `hello ${JSON.stringify(hello)}`);
+    expect(batch.t === 'ops' && batch.ops.map((o) => o.task?.title).join() === 'Queued first,Queued second', `ops in order, got ${JSON.stringify(batch)}`);
+    expect(batch.ops.every((o) => o.type === 'task.add' && o.opId && typeof o.at === 'number'), 'each op has an opId and a time');
+    expect(cloud.cloudStatus() === 'connected', `status ${cloud.cloudStatus()}`);
+    // A state that arrives before the ack would undo the queued tasks, so it waits.
+    ws.serverSend({ t: 'state', state: { ...store.data, tasks: [] } });
+    expect(store.data.tasks.some((t) => t.title === 'Queued second'), 'state held back while ops are queued');
+    ws.serverSend({ t: 'ack', opIds: batch.ops.map((o) => o.opId) });
+    await until(() => !cloudQueue().length, 'queue empty after the ack');
+    // Once connected, a change goes out at once.
+    await addTask('Sent at once');
+    await until(() => ws.sent.at(-1).t === 'ops' && ws.sent.at(-1).ops[0].task?.title === 'Sent at once', 'op sent at once');
+    ws.serverSend({ t: 'ack', opIds: [ws.sent.at(-1).ops[0].opId] });
+    await until(() => !cloudQueue().length, 'queue empty again');
+  }],
+
+  ['Cloud: server state and commands update the open tab', async () => {
+    const ws = w.__ghSockets.at(-1);
+    const store = await modules('store');
+    const cloud = await modules('cloud');
+    const task = { id: 'cloud1', title: 'Added by Claude', done: false, list: 'today', createdAt: Date.now(), doneAt: null, source: 'claude' };
+    ws.serverSend({ t: 'state', state: { ...store.data, tasks: [...store.data.tasks, task] } });
+    click('[data-widget="todo"] .tile');
+    const pop = await until(() => $('.tasks-pop.open'), 'tasks panel');
+    await until(() => byText('.task', 'Added by Claude', pop), 'task from the server shows');
+    closeAll();
+    ws.serverSend({ t: 'command', command: { type: 'notify', text: 'Hi from Claude' } });
+    await until(() => byText('.toast', 'Hi from Claude'), 'toast from a command');
+    // Bad messages are ignored.
+    ws.serverSend('not json');
+    ws.serverSend({ t: 'mystery' });
+    ws.serverSend({ t: 'state', state: 'nope' });
+    expect(cloud.cloudStatus() === 'connected' && store.data.tasks.some((t) => t.id === 'cloud1'), 'still connected, state kept');
+    // Presence, the next 7 days of the calendar, and an imported backup go out.
+    store.emit('timer', {});
+    const now = Date.now();
+    store.emit('events', [
+      { id: 'x', title: 'Standup', start: now + 3600_000, end: now + 5400_000, allDay: false, location: 'Room 2', link: '', calendar: 'Work' },
+      { id: 'y', title: 'Far away', start: now + 10 * 86_400_000, end: now + 10 * 86_400_000 + 3600_000, allDay: false, location: '', link: '', calendar: 'Work' },
+    ]);
+    const presence = await until(() => ws.sent.find((m) => m.t === 'presence'), 'presence sent');
+    expect('focusMode' in presence && presence.timeZone, `presence ${JSON.stringify(presence)}`);
+    const cal = await until(() => ws.sent.find((m) => m.t === 'calendar'), 'calendar sent');
+    expect(cal.events.length === 1 && cal.events[0].title === 'Standup' && !('id' in cal.events[0]) && cal.at, `calendar ${JSON.stringify(cal)}`);
+    store.emit('local-import');
+    const imp = await until(() => ws.sent.find((m) => m.t === 'import'), 'import sent');
+    expect(imp.data.tasks.some((t) => t.id === 'cloud1') && !('settings' in imp.data), 'import carries the data');
+    ws.serverSend({ t: 'state', state: { ...store.data, tasks: [task] } });
+    await until(() => store.data.tasks.length === 1, 'import reply applied');
+  }],
+
+  ['Cloud: a revoked session signs out and the page keeps working', async () => {
+    let cloud = await modules('cloud');
+    let store = await modules('store');
+    const ws = w.__ghSockets.at(-1);
+    const sockets = w.__ghSockets.length;
+    ws.serverClose(4001);
+    await until(() => cloud.cloudStatus() === 'signed-out' && !localStorage.getItem('gh-cloud-session'), 'signed out, session cleared');
+    await addTask('Still works');
+    expect(store.data.tasks.some((t) => t.title === 'Still works') && store.data.tasks.some((t) => t.id === 'cloud1'), 'local data kept and still editable');
+    expect(!cloudQueue().length, 'nothing queued after signing out');
+    await sleep(2500);
+    expect(w.__ghSockets.length === sockets, 'no reconnect');
+    // Three failed connects, then /auth/session says 401: also signed out.
+    await loadWithCloud();
+    w.__ghSessionStatus = 401;
+    cloud = await modules('cloud');
+    store = await modules('store');
+    for (let i = 0; i < 3; i++) (await until(() => w.__ghSockets[i], `connect ${i + 1}`, 10_000)).serverClose(1006);
+    await until(() => cloud.cloudStatus() === 'signed-out' && !localStorage.getItem('gh-cloud-session'), 'signed out after a 401', 6000);
+    expect(w.__ghCloudFetches.some((u) => u === 'https://golden.ishaannarang.xyz/auth/session'), 'checked the session');
+    await sleep(2500);
+    expect(w.__ghSockets.length === 3, 'stopped trying');
+    store.saveSettings({ cloud: { enabled: false, lastSub: '' } });
   }],
 
   ['No uncaught errors during the whole run', async () => {
