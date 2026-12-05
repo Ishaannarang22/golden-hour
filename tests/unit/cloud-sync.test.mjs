@@ -149,7 +149,8 @@ test('sync: calendar returns the snapshot capped at 200 events', () => {
 });
 
 test('sync: an unknown message type replies with an error', () => {
-  assert.deepEqual(handleSyncMessage(createState(), { t: 'bogus' }, ctx), { changed: false, reply: [{ t: 'error', message: 'Unknown message' }], broadcastState: false });
+  assert.deepEqual(handleSyncMessage(createState(), { t: 'bogus' }, ctx), { changed: false, reply: [{ t: 'error', code: 'bad_message', message: 'Unknown message', re: 'bogus' }], broadcastState: false });
+  assert.deepEqual(handleSyncMessage(createState(), 'x', ctx).reply, [{ t: 'error', code: 'bad_message', message: 'Unknown message' }]);
 });
 
 test('merge: keeps both sides, the larger focus per day and the cloud cards', () => {
@@ -234,7 +235,7 @@ test('sync: a malformed import keeps the current value for each bad key', () => 
 
   const bad = handleSyncMessage(state, { t: 'import', data: { tasks: 'x', notes: null, widgets: null, focusLog: [1, 2], goal: 'nope' } }, ctx);
   assert.equal(bad.changed, false);
-  assert.equal(bad.reply[0].t, 'error');
+  assert.deepEqual(bad.reply[0], { t: 'error', code: 'nothing_to_import', message: 'Nothing to import', re: 'import' });
   assert.deepEqual(state, before);
 
   const data = {

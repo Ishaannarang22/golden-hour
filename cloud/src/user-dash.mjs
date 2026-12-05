@@ -9,7 +9,7 @@ import * as canvas from '../../core/canvas.mjs';
 import { createState, publicState, runSchedule } from '../../core/dashboard.mjs';
 import { handleRpc } from '../../core/mcp.mjs';
 import { createStore } from './storage.mjs';
-import { handleSyncMessage } from './sync.mjs';
+import { handleSyncMessage, messageType, syncError } from './sync.mjs';
 import { createLimiter } from './limits.mjs';
 import GUIDE from '../../bridge/AGENT_GUIDE.md';
 import KIT from '../../extension/css/kit.css';
@@ -171,13 +171,18 @@ export class UserDash extends DurableObject {
 
   async webSocketMessage(ws, raw) {
     const send = (msg) => { try { ws.send(JSON.stringify(msg)); } catch { /* closing */ } };
-    if (!this.syncLimiter.take()) return send({ t: 'error', message: BUSY });
+    // Parsed first so every error can say which message it answers (`re`); see sync.mjs.
     let msg;
+    let parsed = true;
     try {
       msg = JSON.parse(typeof raw === 'string' ? raw : new TextDecoder().decode(raw));
     } catch {
-      return send({ t: 'error', message: 'Messages must be JSON' });
+      parsed = false;
     }
+    const re = messageType(msg);
+    const fail = (code, message) => send(syncError(code, message, re));
+    if (!this.syncLimiter.take()) return fail('rate_limited', BUSY);
+    if (!parsed) return fail('bad_message', 'Messages must be JSON');
     const out = handleSyncMessage(this.state, msg, { timeZone: this.timeZone });
     if (out.timeZone && out.timeZone !== this.timeZone) {
       this.timeZone = out.timeZone;
@@ -187,7 +192,7 @@ export class UserDash extends DurableObject {
       try {
         ws.serializeAttachment({ ...ws.deserializeAttachment(), presence: out.presence });
       } catch {
-        return send({ t: 'error', message: 'Presence is too large' }); // attachments hold at most 2 KB
+        return fail('bad_message', 'Presence is too large'); // attachments hold at most 2 KB
       }
     }
     if (out.calendar) await this.ctx.storage.put('calendar', out.calendar);
@@ -195,7 +200,7 @@ export class UserDash extends DurableObject {
       try {
         await this.save();
       } catch (e) {
-        return send({ t: 'error', message: e.message });
+        return fail(e.code === 'over_cap' ? 'over_cap' : 'save_failed', e.message);
       }
     }
     for (const reply of out.reply) send(reply);

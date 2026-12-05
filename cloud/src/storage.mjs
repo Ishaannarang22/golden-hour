@@ -29,7 +29,7 @@ export function createStore(storage) {
 
   async function save(state) {
     const { cards = [], ...rest } = state;
-    if (JSON.stringify(state).length > MAX_BYTES) throw new Error(OVER_CAP);
+    if (JSON.stringify(state).length > MAX_BYTES) throw Object.assign(new Error(OVER_CAP), { code: 'over_cap' });
     const doc = { ...rest, cardIds: cards.map((c) => c.id) };
     const next = new Map();
     const changed = [];

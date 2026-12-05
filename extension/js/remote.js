@@ -32,7 +32,7 @@ export function presenceSnapshot() {
   return {
     focusMode: t.active,
     timer: t.active ? { phase: t.phase, running: t.running, minutesLeft: Math.ceil(t.left / 60_000) } : null,
-    sound: sound.playing() || (sp ? `Spotify: ${sp.track || sp.item.name}` : null),
+    sound: sound.playing() || (sp ? `Spotify: ${sp.track || sp.item?.name || 'playing'}` : null),
     photo: currentPhoto()?.title,
   };
 }

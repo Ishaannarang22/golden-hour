@@ -281,6 +281,33 @@ await step('a save over 5 MB is refused and nothing changes', async () => {
   check(!sock.pending().some((m) => m.t === 'state'), 'a refused save was broadcast');
 });
 
+await step('a sync save over 5 MB is refused with code over_cap and no ack', async () => {
+  const out = await tool(USER, 'add_note', { text: 'x'.repeat(4_900_000) }, sessionId);
+  check(!out.isError, `add_note answered: ${out.text.slice(0, 120)}`);
+  const big = await sock.waitFor((m) => m.t === 'state' && m.state.notes.some((n) => n.text.length > 4_000_000), 'big note broadcast', 15_000);
+  sock.drain();
+  const note = { id: 'smoke-cap', text: 'y'.repeat(200_000), updatedAt: Date.now() };
+  sock.send({ t: 'ops', ops: [{ opId: 'smoke-cap-1', at: Date.now(), type: 'note.add', note }] });
+  const answer = await sock.waitFor((m) => m.t === 'error' || m.t === 'ack', 'an answer to the ops');
+  check(answer.t === 'error' && answer.code === 'over_cap' && answer.re === 'ops', JSON.stringify(answer).slice(0, 200));
+  const id = big.state.notes.find((n) => n.text.length > 4_000_000).id;
+  sock.send({ t: 'ops', ops: [{ opId: 'smoke-cap-2', at: Date.now(), type: 'note.delete', id }] });
+  await sock.waitFor((m) => m.t === 'ack' && m.opIds.includes('smoke-cap-2'), 'ack for the cleanup');
+});
+
+await step('sync errors carry a code and the type they answer', async () => {
+  sock.drain();
+  sock.ws.send('{nope');
+  const bad = await sock.waitFor((m) => m.t === 'error', 'error for bad JSON');
+  check(bad.code === 'bad_message' && !('re' in bad), JSON.stringify(bad));
+  sock.send({ t: 'bogus' });
+  const odd = await sock.waitFor((m) => m.t === 'error', 'error for an unknown type');
+  check(odd.code === 'bad_message' && odd.re === 'bogus', JSON.stringify(odd));
+  sock.send({ t: 'import', data: {} });
+  const none = await sock.waitFor((m) => m.t === 'error', 'error for an empty import');
+  check(none.code === 'nothing_to_import' && none.re === 'import', JSON.stringify(none));
+});
+
 await step('deleting everything closes the socket with 4001 and ends the session', async () => {
   const r = await fetch(`${BASE}/account`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}`, Origin: DEV_EXT_ORIGIN } });
   check(r.status === 204, `delete answered ${r.status}`);
@@ -320,7 +347,7 @@ await step('sync messages over 600 a minute are refused', async () => {
   await s.opened;
   for (let i = 0; i < 601; i++) s.send({ t: 'presence', focusMode: false });
   const err = await s.waitFor((m) => m.t === 'error', 'error');
-  check(err.message === BUSY, `error was ${err.message}`);
+  check(err.code === 'rate_limited' && err.re === 'presence' && err.message === BUSY, `error was ${JSON.stringify(err)}`);
   await deleteUser(name);
   await s.closed();
 });

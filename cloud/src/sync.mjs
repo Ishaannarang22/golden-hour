@@ -6,6 +6,9 @@
 //   timeZone        the tab's time zone, when the message carried one
 //   presence        what the tab is showing (presence messages)
 //   calendar        the tab's calendar snapshot (calendar messages), stored apart from state
+// Errors are {t:'error', code, message, re}: `re` is the type of the message being answered, and
+// `code` is one of rate_limited, over_cap, save_failed, bad_message and nothing_to_import (the
+// first three come from user-dash.mjs). Tabs act on the code, never on the message text.
 import { applyClientOp, publicState } from '../../core/dashboard.mjs';
 import { safeZone } from '../../core/time.mjs';
 import { applyTopChecks, cleanSynced, mergeFirstSignIn, topChecks } from './merge.mjs';
@@ -13,6 +16,9 @@ import { applyTopChecks, cleanSynced, mergeFirstSignIn, topChecks } from './merg
 const MAX_CALENDAR_EVENTS = 200;
 
 const stateMessage = (state) => ({ t: 'state', state: publicState(state) });
+export const syncError = (code, message, re) => ({ t: 'error', code, message, ...(re ? { re } : {}) });
+// The type of a tab's message, for `re`: a short string or nothing.
+export const messageType = (msg) => (typeof msg?.t === 'string' ? msg.t.slice(0, 20) : undefined);
 const isObject = (v) => v != null && typeof v === 'object' && !Array.isArray(v);
 const text = (v, max) => (v == null ? '' : String(v).slice(0, max));
 const time = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : typeof v === 'string' && v ? v.slice(0, 40) : null);
@@ -55,7 +61,7 @@ function applyOps(state, list, timeZone) {
 
 export function handleSyncMessage(state, msg, ctx) {
   const out = { changed: false, reply: [], broadcastState: false };
-  if (!isObject(msg)) return { ...out, reply: [{ t: 'error', message: 'Unknown message' }] };
+  if (!isObject(msg)) return { ...out, reply: [syncError('bad_message', 'Unknown message')] };
   if (msg.timeZone) out.timeZone = safeZone(msg.timeZone);
   const timeZone = out.timeZone || ctx.timeZone;
 
@@ -80,7 +86,7 @@ export function handleSyncMessage(state, msg, ctx) {
       // The top three keeps the server list: only the tab's checks are applied.
       const { widgets, ...rest } = cleanSynced(msg.data);
       const checked = applyTopChecks(state, topChecks(msg.data));
-      if (!widgets && !Object.keys(rest).length && !checked) return { ...out, reply: [{ t: 'error', message: 'Nothing to import' }] };
+      if (!widgets && !Object.keys(rest).length && !checked) return { ...out, reply: [syncError('nothing_to_import', 'Nothing to import', 'import')] };
       Object.assign(state, rest);
       if (widgets) state.widgets = { ...state.widgets, ...widgets };
       Object.assign(out, touched(state));
@@ -99,6 +105,6 @@ export function handleSyncMessage(state, msg, ctx) {
       return out;
     }
     default:
-      return { changed: false, reply: [{ t: 'error', message: 'Unknown message' }], broadcastState: false };
+      return { changed: false, reply: [syncError('bad_message', 'Unknown message', messageType(msg))], broadcastState: false };
   }
 }

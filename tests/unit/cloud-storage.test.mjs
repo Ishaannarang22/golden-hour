@@ -62,7 +62,7 @@ test('storage: over the size cap throws a clear error and keeps the old copy', a
   await store.save(sample());
   const big = sample();
   big.cards.push({ id: 'huge', title: 'x'.repeat(MAX_BYTES) });
-  await assert.rejects(store.save(big), /over 5 MB/);
+  await assert.rejects(store.save(big), (e) => /over 5 MB/.test(e.message) && e.code === 'over_cap');
   assert.deepEqual(await createStore(st).load(), sample());
 });
 

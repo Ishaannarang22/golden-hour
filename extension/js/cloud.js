@@ -3,6 +3,9 @@
 // acks it, so changes made offline or before a reload still reach the cloud. The server sends the
 // dashboard back as `state`, and commands from an assistant arrive as `command`.
 // Signed out, or with cloud sync off, this opens no socket and makes no request.
+//
+// The protocol is in cloud/src/sync.mjs. Errors come as {t:'error', code, re}, where `re` is the
+// type of the message refused; this file acts on `code` and `re`, never on the message text.
 import { settings, data, replaceData, on, emit } from './store.js';
 import { runCommand, presenceSnapshot } from './remote.js';
 
@@ -11,21 +14,26 @@ export const ORIGIN = 'https://golden.ishaannarang.xyz';
 const SESSION_KEY = 'cloudSession';          // chrome.storage.local, kept out of settings and backups
 const SESSION_LOCAL_KEY = 'gh-cloud-session'; // localStorage, when chrome.storage is missing (tests)
 const QUEUE_KEY = 'gh.cloudQueue';
-const IMPORT_KEY = 'gh.cloudImport';          // set while an imported backup has not reached the cloud
-const MODE_KEY = 'gh.cloudPendingMode';       // a merge or replace whose reply has not arrived yet
-// The oldest ops are dropped past this many, so a long time offline can't fill localStorage.
+// A merge (first sign-in), replace (another account) or import (a restored backup) that the server
+// has not answered yet. It survives a reload, and states from the server wait until it is answered.
+const MODE_KEY = 'gh.cloudPendingMode';
+const PENDING_MODES = ['merge', 'replace', 'import'];
+// Past this many queued ops (or when localStorage is full) the queue is let go and the next
+// connect merges the local data instead: it already holds every change.
 const MAX_QUEUE = 2000;
+// The server remembers the last 500 op ids (core/dashboard.mjs). With no more than that unacked,
+// a replay after a dropped connection never applies an op twice.
+const MAX_IN_FLIGHT = 500;
 const OPS_PER_MESSAGE = 100;
 const FIRST_WAIT = 2000;
 const MAX_WAIT = 60_000;
 const FAILS_BEFORE_CHECK = 3;
-// Ops the server refuses ({t:'error'}, no ack) are sent again after 10 s, doubling up to a minute.
-// A rate limit is waited out. Anything else (a save over the 5 MB cap) won't pass on a retry, so
-// after 3 refused resends the queue is dropped and the tab takes the server's copy.
+// Refused ops or imports go again after 10 s, doubling up to a minute, for as long as it takes.
+// Only over_cap (the 5 MB limit) gives up: after 3 refused resends the queued ops are dropped
+// and the tab shows the server's copy.
 const FIRST_RESEND = 10_000;
 const MAX_RESEND = 60_000;
-const RESENDS_BEFORE_DROP = 3;
-const BUSY = /^Too many requests/;            // cloud/src/user-dash.mjs, the per-minute limit
+const OVER_CAP_RESENDS = 3;
 const REVOKED = 4001;
 const CALENDAR_DAYS = 7;
 const SYNCED = ['tasks', 'goal', 'top', 'focusLog', 'focusSessions', 'widgets', 'notes'];
@@ -38,14 +46,15 @@ let sessionLoaded = false;
 let early = [];          // ops made before the session was read
 let ws = null;
 let mode = 'replay';
-let resendTimer = null;
-let resendWait = FIRST_RESEND;
-let resends = 0;
 let wait = FIRST_WAIT;
 let retryTimer = null;
 let failures = 0;
 let skipStates = 0;      // states to pass over before the reply to a merge or an import
 let confirming = false;  // the next state is that reply
+const inFlight = new Set();   // ids of ops sent on this socket and not acked yet
+let resendTimer = null;
+let resendWait = FIRST_RESEND;
+let overCapRefusals = 0;
 let lastEvents = null;
 const warned = new Set();
 
@@ -57,6 +66,16 @@ function warnOnce(what, detail) {
   console.warn('Golden Hour cloud:', what, detail ?? '');
 }
 
+// Nothing here may throw into the page, or into the other listeners of the same event.
+const safe = (fn) => (...args) => {
+  try {
+    const r = fn(...args);
+    if (r && typeof r.catch === 'function') r.catch((e) => warnOnce('unexpected error', e));
+  } catch (e) {
+    warnOnce('unexpected error', e);
+  }
+};
+
 function setStatus(next) {
   if (status === next) return;
   status = next;
@@ -66,6 +85,7 @@ function setStatus(next) {
 const enabled = () => !!settings.cloud?.enabled;
 const timeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 const live = () => ws?.readyState === WebSocket.OPEN;
+const isRecord = (v) => v != null && typeof v === 'object' && !Array.isArray(v);
 
 function read(key, fallback) {
   try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; }
@@ -75,31 +95,21 @@ function writeQueue(q) {
   try {
     if (q.length) localStorage.setItem(QUEUE_KEY, JSON.stringify(q));
     else localStorage.removeItem(QUEUE_KEY);
+    return true;
   } catch (e) {
     warnOnce('could not save the queue', e);
+    return false;
   }
 }
-function enqueue(ops) {
-  const q = readQueue().concat(ops);
-  if (q.length > MAX_QUEUE) q.splice(0, q.length - MAX_QUEUE);
-  writeQueue(q);
-}
 
-// The mode survives a reload until the server answers, so a first sign-in merge always finishes.
 function setMode(next) {
   mode = next;
   try {
-    if (mode === 'replay') localStorage.removeItem(MODE_KEY);
-    else localStorage.setItem(MODE_KEY, mode);
+    if (PENDING_MODES.includes(mode)) localStorage.setItem(MODE_KEY, mode);
+    else localStorage.removeItem(MODE_KEY);
   } catch (e) {
     warnOnce('could not save the sync mode', e);
   }
-}
-
-const importPending = () => localStorage.getItem(IMPORT_KEY) === '1';
-function setImportPending(on) {
-  if (on) localStorage.setItem(IMPORT_KEY, '1');
-  else localStorage.removeItem(IMPORT_KEY);
 }
 
 function syncedData() {
@@ -119,8 +129,68 @@ function send(msg) {
   }
 }
 
-function sendOps(ops) {
-  for (let i = 0; i < ops.length; i += OPS_PER_MESSAGE) send({ t: 'ops', ops: ops.slice(i, i + OPS_PER_MESSAGE) });
+// ---------------------------------------------------------------- the queue
+// Ops where only the newest counts (see applyClientOp in core/dashboard.mjs). Queuing one removes
+// any older op with the same key, so typing in a note offline keeps one update, not hundreds.
+function supersedes(op) {
+  switch (op?.type) {
+    case 'note.update': return `note:${op.id}`;
+    case 'widgets.set': return `widgets:${op.kind}`;
+    case 'task.order': return 'order';
+    case 'goal.set': case 'goal.clear': return 'goal';
+    case 'top.done': return `top:${op.id}`;
+    default: return null;
+  }
+}
+
+function enqueue(op) {
+  const key = supersedes(op);
+  const q = key ? readQueue().filter((o) => supersedes(o) !== key) : readQueue();
+  q.push(op);
+  if (q.length > MAX_QUEUE || !writeQueue(q)) overflow();
+}
+
+// Too many changes to keep one by one, or no room to store them. The local data holds every one,
+// so let the queue go and merge the data into the cloud on a fresh connect.
+function overflow() {
+  warnOnce('too many changes to replay one by one, so they will be merged');
+  writeQueue([]);
+  inFlight.clear();
+  if (mode !== 'import') setMode('merge');   // an import already sends the whole data
+  if (ws) restart();
+}
+
+// Sends queued ops that aren't on their way yet, keeping at most MAX_IN_FLIGHT unacked.
+function pump() {
+  if (!live() || resendTimer) return;
+  const room = MAX_IN_FLIGHT - inFlight.size;
+  if (room <= 0) return;
+  const next = readQueue().filter((op) => !inFlight.has(op.opId)).slice(0, room);
+  for (let i = 0; i < next.length; i += OPS_PER_MESSAGE) {
+    const batch = next.slice(i, i + OPS_PER_MESSAGE);
+    if (!send({ t: 'ops', ops: batch })) return;
+    for (const op of batch) inFlight.add(op.opId);
+  }
+}
+
+function resetResend() {
+  clearTimeout(resendTimer);
+  resendTimer = null;
+  resendWait = FIRST_RESEND;
+  overCapRefusals = 0;
+}
+
+// After a refusal: send the import and the unacked ops again, later.
+function scheduleResend() {
+  if (resendTimer) return;
+  inFlight.clear();
+  resendTimer = setTimeout(safe(() => {
+    resendTimer = null;
+    if (!live()) return;                      // the next hello sends everything
+    if (mode === 'import' && !confirming) sendImport();
+    pump();
+  }), resendWait);
+  resendWait = Math.min(resendWait * 2, MAX_RESEND);
 }
 
 // ---------------------------------------------------------------- the session
@@ -170,6 +240,7 @@ function stop() {
   clearTimeout(retryTimer);
   retryTimer = null;
   resetResend();
+  inFlight.clear();
   const old = ws;
   ws = null;
   try { old?.close(1000); } catch { /* already closed */ }
@@ -180,7 +251,7 @@ async function start() {
   if (!sessionLoaded) {
     session = await cloudSession();
     sessionLoaded = true;
-    if (session?.token && enabled()) enqueue(early);
+    if (session?.token && enabled()) early.forEach(enqueue);
     early = [];
   }
   stop();
@@ -188,6 +259,12 @@ async function start() {
   if (!session?.token) return setStatus('signed-out');
   if (!navigator.onLine) return setStatus('offline');
   open();
+}
+
+function restart() {
+  failures = 0;
+  wait = FIRST_WAIT;
+  safe(start)();
 }
 
 function open() {
@@ -202,47 +279,51 @@ function open() {
   }
   ws = sock;
   let opened = false;
-  sock.onopen = () => {
+  sock.onopen = safe(() => {
     if (ws !== sock) return;
     opened = true;
     failures = 0;
     wait = FIRST_WAIT;
     setStatus('connected');
     hello();
-  };
-  sock.onmessage = (e) => {
+  });
+  sock.onmessage = safe((e) => {
     if (ws === sock) receive(e.data);
-  };
-  sock.onclose = (e) => {
+  });
+  sock.onclose = safe((e) => {
     if (ws !== sock) return;
     ws = null;
-    if (e.code === REVOKED) { signOut().catch((err) => warnOnce('unexpected error', err)); return; }
+    inFlight.clear();
+    if (e.code === REVOKED) return signOut();
     if (!opened) failures++;
     failed();
-  };
+  });
 }
 
-// The first messages on a new socket: hello, then an import still waiting, then the queue.
+function sendImport() {
+  if (send({ t: 'import', data: syncedData() })) confirming = true;
+}
+
+// The first messages on a new socket: hello, then a pending import, then the queue.
 function hello() {
   skipStates = 0;
   confirming = false;
+  inFlight.clear();
   resetResend();
-  const msg = { t: 'hello', mode, timeZone: timeZone() };
   if (mode === 'merge') {
-    // The data carries every queued change, so the queue (and any import) would count twice.
-    msg.data = syncedData();
+    // The data carries every queued change, so replaying the queue too would count them twice.
     writeQueue([]);
-    setImportPending(false);
+    send({ t: 'hello', mode: 'merge', timeZone: timeZone(), data: syncedData() });
     skipStates = 1;              // the state the server sends on connect, before the merge
     confirming = true;
+  } else {
+    send({ t: 'hello', mode: mode === 'replace' ? 'replace' : 'replay', timeZone: timeZone() });
+    if (mode === 'import') {
+      sendImport();
+      skipStates = 2;            // the state on connect and the reply to hello
+    }
   }
-  send(msg);
-  if (mode !== 'merge' && importPending()) {
-    send({ t: 'import', data: syncedData() });
-    skipStates = 2;              // the state on connect and the reply to hello
-    confirming = true;
-  }
-  sendOps(readQueue());
+  pump();
   sendPresence();
   sendCalendar();
 }
@@ -254,10 +335,10 @@ function failed() {
   if (!navigator.onLine) return;
   if (failures >= FAILS_BEFORE_CHECK) {
     failures = 0;
-    checkSession();
+    safe(checkSession)();
   }
   clearTimeout(retryTimer);
-  retryTimer = setTimeout(() => { start().catch((e) => warnOnce('unexpected error', e)); }, wait);
+  retryTimer = setTimeout(safe(start), wait);
   wait = Math.min(wait * 2, MAX_WAIT);
 }
 
@@ -277,71 +358,54 @@ async function checkSession() {
 function receive(raw) {
   let msg;
   try { msg = JSON.parse(raw); } catch { return warnOnce('ignored a message that is not JSON'); }
-  if (!msg || typeof msg !== 'object') return warnOnce('ignored a message that is not an object');
-  try {
-    switch (msg.t) {
-      case 'state': return onState(msg.state);
-      case 'ack': return onAck(msg.opIds);
-      case 'command': return msg.command && typeof msg.command === 'object' ? runCommand(msg.command) : warnOnce('ignored a command that is not an object');
-      case 'error': return onError(String(msg.message ?? ''));
-      default: return warnOnce('ignored a message of an unknown type', msg.t);
-    }
-  } catch (e) {
-    warnOnce('could not handle a message', e);
+  if (!isRecord(msg)) return warnOnce('ignored a message that is not an object');
+  switch (msg.t) {
+    case 'state': return onState(msg.state);
+    case 'ack': return onAck(msg.opIds);
+    case 'command': return isRecord(msg.command) ? runCommand(msg.command) : warnOnce('ignored a command that is not an object');
+    case 'error': return onError(msg);
+    default: return warnOnce('ignored a message of an unknown type', msg.t);
   }
 }
 
-// The server answers a message it can't take with {t:'error', message} and nothing else.
-function onError(message) {
-  warnOnce('the server sent an error', message);
-  if (confirming && mode === 'merge') {
-    // The merge did not happen. Keep the local data and try the merge again later.
+// Only an error that answers our hello, import or ops changes anything (`re` says which).
+function onError({ code, re, message }) {
+  warnOnce('the server refused a message', `${code}: ${message}`);
+  if (re === 'hello' && mode === 'merge' && confirming) {
+    // The merge did not happen. Keep the local data and try the merge again on a new socket.
     confirming = false;
     stop();
     failed();
-  } else if (confirming && importPending()) {
+  } else if (re === 'import' && mode === 'import') {
     confirming = false;
-    setImportPending(false);      // "Nothing to import"
-  } else if (readQueue().length) {
-    refused(message);
+    if (code === 'nothing_to_import') setMode('replay');
+    else scheduleResend();
+  } else if (re === 'ops') {
+    if (resendTimer) return;     // the other batches of the same send
+    if (code === 'over_cap' && ++overCapRefusals > OVER_CAP_RESENDS) dropForServerCopy();
+    else scheduleResend();
   }
 }
 
-function resetResend() {
-  clearTimeout(resendTimer);
-  resendTimer = null;
-  resendWait = FIRST_RESEND;
-  resends = 0;
-}
-
-function refused(message) {
-  if (resendTimer) return;        // already waiting: the other batches of the same send
-  const busy = BUSY.test(message);
-  if (!busy && resends >= RESENDS_BEFORE_DROP) {
-    warnOnce('the server keeps refusing changes, so they were dropped', message);
-    writeQueue([]);
-    resetResend();
-    send({ t: 'hello', mode: 'replay', timeZone: timeZone() });   // its reply is the server's copy
-    return;
-  }
-  if (!busy) resends++;
-  resendTimer = setTimeout(() => {
-    resendTimer = null;
-    sendOps(readQueue());
-  }, resendWait);
-  resendWait = Math.min(resendWait * 2, MAX_RESEND);
+// The cloud is full and these ops will never fit: show the server's copy instead of waiting forever.
+function dropForServerCopy() {
+  warnOnce('the cloud is over 5 MB, so changes it refused were dropped');
+  writeQueue([]);
+  resetResend();
+  inFlight.clear();
+  send({ t: 'hello', mode: 'replay', timeZone: timeZone() });   // its reply is the server's copy
 }
 
 function onState(state) {
-  if (!state || typeof state !== 'object' || Array.isArray(state)) return warnOnce('ignored a state');
+  if (!isRecord(state)) return warnOnce('ignored a state that is not an object');
   if (skipStates > 0) { skipStates--; return; }
   if (confirming) {
+    // The reply to a merge or import: the server has it. Any ops still queued are acked next.
     confirming = false;
-    if (mode === 'merge') setMode('replay');   // the server has merged; the ack and state after any queued ops follow
-    setImportPending(false);
+    if (mode === 'merge' || mode === 'import') setMode('replay');
   }
-  // Ops still on their way: the server's ack and the state after it bring the merged result.
-  if (readQueue().length || importPending()) return;
+  if (mode === 'merge' || mode === 'import') return;   // still to be answered
+  if (readQueue().length) return;   // the ack and the state after it bring the merged result
   // Keep any local-only keys the server doesn't hold.
   replaceData({ ...data, ...state });
   if (mode === 'replace') setMode('replay');
@@ -351,7 +415,9 @@ function onAck(opIds) {
   if (!Array.isArray(opIds) || !opIds.length) return;
   resetResend();
   const done = new Set(opIds);
+  for (const id of opIds) inFlight.delete(id);
   writeQueue(readQueue().filter((op) => !done.has(op.opId)));
+  pump();
 }
 
 // ---------------------------------------------------------------- what goes up
@@ -377,19 +443,20 @@ function onOp(op) {
   if (!enabled()) return;
   if (!sessionLoaded) { early.push(op); return; }
   if (!session) return;
-  enqueue([op]);
-  sendOps([op]);
+  enqueue(op);
+  pump();
 }
 
-// An imported backup replaces the cloud copy too. It supersedes anything still queued.
+// An imported backup replaces the cloud copy too. The local data is now the backup, so anything
+// still queued is part of it; the import stays pending (across reloads) until the server takes it.
 function onImport() {
   if (!enabled() || !session) return;
   writeQueue([]);
-  setImportPending(true);
-  if (live() && send({ t: 'import', data: syncedData() })) {
-    skipStates = 0;
-    confirming = true;
-  }
+  inFlight.clear();
+  setMode('import');
+  skipStates = 0;
+  confirming = false;
+  if (live() && !resendTimer) sendImport();
 }
 
 // ---------------------------------------------------------------- public
@@ -398,39 +465,28 @@ function onImport() {
 // so it finishes after a reload; otherwise initCloud replays the queue.
 export function connect(next = 'replay') {
   setMode(['replay', 'merge', 'replace'].includes(next) ? next : 'replay');
-  if (mode === 'replace') {
-    writeQueue([]);
-    setImportPending(false);
-  }
+  if (mode === 'replace') writeQueue([]);
   restart();
 }
 
-function restart() {
-  failures = 0;
-  wait = FIRST_WAIT;
-  start().catch((e) => warnOnce('unexpected error', e));
-}
-
 export function initCloud() {
-  // Replay, unless a merge or replace started before a reload is still waiting for its reply.
   const pending = localStorage.getItem(MODE_KEY);
-  mode = pending === 'merge' || pending === 'replace' ? pending : 'replay';
-  on('op', (op) => { try { onOp(op); } catch (e) { warnOnce('unexpected error', e); } });
-  on('local-import', () => { try { onImport(); } catch (e) { warnOnce('unexpected error', e); } });
-  on('events', (events) => { lastEvents = events; sendCalendar(); });
-  for (const evt of ['timer', 'sound', 'photo', 'spotify-now']) on(evt, sendPresence);
-  setInterval(sendPresence, 30_000);
+  mode = PENDING_MODES.includes(pending) ? pending : 'replay';
+  on('op', safe(onOp));
+  on('local-import', safe(onImport));
+  on('events', safe((events) => { lastEvents = events; sendCalendar(); }));
+  for (const evt of ['timer', 'sound', 'photo', 'spotify-now']) on(evt, safe(sendPresence));
+  setInterval(safe(sendPresence), 30_000);
   let wasEnabled = enabled();
-  on('settings', () => {
+  on('settings', safe(() => {
     if (enabled() === wasEnabled) return;
     wasEnabled = enabled();
-    if (wasEnabled) restart();      // keeps a pending merge or replace
+    if (wasEnabled) restart();      // keeps a pending merge, replace or import
     else { stop(); setStatus('off'); }
-  });
-  addEventListener('online', () => {
+  }));
+  addEventListener('online', safe(() => {
     if (!enabled() || !session || ws) return;
-    wait = FIRST_WAIT;
-    start().catch((e) => warnOnce('unexpected error', e));
-  });
-  start().catch((e) => warnOnce('unexpected error', e));
+    restart();
+  }));
+  restart();
 }

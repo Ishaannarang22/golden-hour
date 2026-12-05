@@ -61,7 +61,7 @@ async function loadWithCloud({ enabled = true, session = SESSION } = {}) {
   localStorage.setItem('gh.settings', JSON.stringify(saved));
   if (session) localStorage.setItem('gh-cloud-session', JSON.stringify(session));
   else localStorage.removeItem('gh-cloud-session');
-  ['gh.cloudQueue', 'gh.cloudPendingMode', 'gh.cloudImport'].forEach((k) => localStorage.removeItem(k));
+  ['gh.cloudQueue', 'gh.cloudPendingMode'].forEach((k) => localStorage.removeItem(k));
   await load();
 }
 async function addTask(title) {
@@ -682,34 +682,119 @@ export const TESTS = [
     expect(!localStorage.getItem('gh.cloudPendingMode'), 'pending merge cleared');
   }],
 
-  ['Cloud: refused ops are sent again, and dropped when they never pass', async () => {
+  ['Cloud: refused ops are sent again until they pass; only over_cap drops them', async () => {
     await loadWithCloud();
     const ws = await until(() => w.__ghSockets[0], 'a socket');
     const store = await modules('store');
     ws.open();
     const opsWith = (title) => ws.sent.filter((m) => m.t === 'ops' && m.ops.some((o) => o.task?.title === title));
-    // A rate limit: the same ops go again after 10 s, and an ack ends it.
-    await addTask('Refused once');
-    const [first] = await until(() => opsWith('Refused once').length === 1 && opsWith('Refused once'), 'ops sent');
-    ws.serverSend({ t: 'error', message: 'Too many requests. Try again in a minute.' });
+    const refuse = (code, re = 'ops') => ws.serverSend({ t: 'error', code, re, message: `Refused: ${code}` });
+    await addTask('Refused');
+    const [first] = await until(() => opsWith('Refused').length === 1 && opsWith('Refused'), 'ops sent');
+    // An error that answers another message (here presence) is not about the ops.
+    refuse('bad_message', 'presence');
+    await sleep(11_000);
+    expect(opsWith('Refused').length === 1, 'an error about presence resends nothing');
+    // A rate limit and failed saves: refused 4 times (more than over_cap is allowed), never dropped.
+    const codes = ['rate_limited', 'save_failed', 'save_failed', 'save_failed'];
+    for (let i = 0; i < codes.length; i++) {
+      await until(() => opsWith('Refused').length === i + 1, `send ${i + 1}`, 45_000);
+      refuse(codes[i]);
+    }
+    expect(opsWith('Refused').every((m) => m.ops[0].opId === first.ops[0].opId), 'the same op each time');
+    expect(cloudQueue().some((o) => o.task?.title === 'Refused'), 'still queued after 4 refusals');
     ws.serverSend({ t: 'state', state: { ...store.data, tasks: [] } });
-    expect(store.data.tasks.some((t) => t.title === 'Refused once'), 'state held while the op is unacked');
-    const again = await until(() => opsWith('Refused once')[1], 'resent after a wait', 15_000);
-    expect(again.ops[0].opId === first.ops[0].opId, 'same op, same id');
+    expect(store.data.tasks.some((t) => t.title === 'Refused'), 'state held while the op is unacked');
     ws.serverSend({ t: 'ack', opIds: [first.ops[0].opId] });
     await until(() => !cloudQueue().length, 'queue empty after the ack');
     // Over the 5 MB cap: refused, resent 3 times (10, 20, 40 s), then dropped for the server copy.
     await addTask('Too big');
     for (let i = 1; i <= 4; i++) {
-      await until(() => opsWith('Too big').length === i, `send ${i}`, 45_000);
-      ws.serverSend({ t: 'error', message: 'Your Golden Hour data is over 5 MB. Remove some cards or notes and try again.' });
+      await until(() => opsWith('Too big').length === i, `over-cap send ${i}`, 45_000);
+      refuse('over_cap');
     }
     expect(!cloudQueue().length, 'queue dropped');
     expect(ws.sent.at(-1).t === 'hello' && ws.sent.at(-1).mode === 'replay', 'asks for the server copy');
     ws.serverSend({ t: 'state', state: { ...store.data, tasks: store.data.tasks.filter((t) => t.title !== 'Too big') } });
     await until(() => !store.data.tasks.some((t) => t.title === 'Too big'), 'tab shows the server copy');
-    await sleep(12_000);
-    expect(opsWith('Too big').length === 4, 'no more resends');
+  }],
+
+  ['Cloud: an import survives a rate limit and a reload', async () => {
+    await loadWithCloud();
+    let ws = await until(() => w.__ghSockets[0], 'a socket');
+    let store = await modules('store');
+    ws.open();
+    const backup = { id: 'imp1', title: 'From the backup', done: false, list: 'today', createdAt: Date.now(), doneAt: null, source: 'me' };
+    store.replaceData({ ...store.data, tasks: [backup] });
+    store.emit('local-import');
+    await until(() => ws.sent.some((m) => m.t === 'import'), 'import sent');
+    expect(localStorage.getItem('gh.cloudPendingMode') === 'import', 'import remembered');
+    ws.serverSend({ t: 'error', code: 'rate_limited', re: 'import', message: 'Too many requests.' });
+    ws.serverSend({ t: 'state', state: { ...store.data, tasks: [] } });
+    expect(store.data.tasks.some((t) => t.id === 'imp1'), 'the backup stays while the import waits');
+    expect(localStorage.getItem('gh.cloudPendingMode') === 'import', 'still pending after a rate limit');
+    await load();
+    ws = await until(() => w.__ghSockets[0], 'a socket after the reload');
+    store = await modules('store');
+    ws.open();
+    await until(() => ws.sent.length >= 2, 'hello and import');
+    expect(ws.sent[0].t === 'hello' && ws.sent[0].mode === 'replay', `hello ${JSON.stringify(ws.sent[0])}`);
+    expect(ws.sent[1].t === 'import' && ws.sent[1].data.tasks.some((t) => t.id === 'imp1'), 'the import goes again');
+    ws.serverSend({ t: 'state', state: { ...store.data, tasks: [] } });   // on connect
+    ws.serverSend({ t: 'state', state: { ...store.data, tasks: [] } });   // reply to hello
+    expect(store.data.tasks.some((t) => t.id === 'imp1'), 'older states do not undo the backup');
+    ws.serverSend({ t: 'state', state: { ...store.data, tasks: [backup] } });
+    await until(() => !localStorage.getItem('gh.cloudPendingMode'), 'import answered');
+    // "Nothing to import" also ends it.
+    store.emit('local-import');
+    await until(() => ws.sent.filter((m) => m.t === 'import').length === 2, 'second import');
+    ws.serverSend({ t: 'error', code: 'nothing_to_import', re: 'import', message: 'Nothing to import' });
+    await until(() => !localStorage.getItem('gh.cloudPendingMode'), 'nothing to import ends it');
+  }],
+
+  ['Cloud: offline edits are coalesced, and too many switch to a merge', async () => {
+    await loadWithCloud();
+    await until(() => w.__ghSockets[0], 'a socket');
+    const store = await modules('store');
+    const note = { id: 'n1', text: 'Draft', updatedAt: Date.now() };
+    store.mutate((d) => { d.notes.push(note); }, { type: 'note.add', note });
+    for (let i = 1; i <= 50; i++) {
+      store.mutate((d) => { d.notes.find((n) => n.id === 'n1').text = `Draft ${i}`; }, { type: 'note.update', id: 'n1', text: `Draft ${i}` });
+    }
+    store.mutate(() => {}, { type: 'note.update', id: 'n2', text: 'Other note' });
+    for (let i = 0; i < 3; i++) store.mutate(() => {}, { type: 'widgets.set', kind: 'clocks', items: [{ id: `c${i}` }] });
+    const q = cloudQueue();
+    expect(q.map((o) => o.type).join() === 'note.add,note.update,note.update,widgets.set', `queue ${q.map((o) => o.type).join()}`);
+    expect(q[1].id === 'n1' && q[1].text === 'Draft 50' && q[2].id === 'n2' && q[3].items[0].id === 'c2', 'only the newest of each is kept');
+    // One op past the cap: the queue goes and a merge carries the local data.
+    localStorage.setItem('gh.cloudQueue', JSON.stringify(Array.from({ length: 2000 }, (_, i) => ({ type: 'focus.session', day: '2026-12-01', opId: `fill${i}`, at: 1 }))));
+    await addTask('One too many');
+    await until(() => localStorage.getItem('gh.cloudPendingMode') === 'merge' && !cloudQueue().length, 'switched to a merge');
+    const ws = await until(() => w.__ghSockets[1], 'a fresh socket for the merge');
+    ws.open();
+    const hello = await until(() => ws.sent[0], 'hello');
+    expect(hello.mode === 'merge' && hello.data.tasks.some((t) => t.title === 'One too many') && hello.data.notes.some((n) => n.text === 'Draft 50'), 'the merge carries every change');
+  }],
+
+  ['Cloud: at most 500 ops wait for an ack', async () => {
+    await loadWithCloud();
+    const ws = await until(() => w.__ghSockets[0], 'a socket');
+    const store = await modules('store');
+    localStorage.setItem('gh.cloudQueue', JSON.stringify(Array.from({ length: 1200 }, (_, i) => ({ type: 'focus.session', day: '2026-12-01', opId: `op${i}`, at: 1 }))));
+    ws.open();
+    const batches = () => ws.sent.filter((m) => m.t === 'ops');
+    const sent = () => batches().flatMap((m) => m.ops.map((o) => o.opId));
+    await until(() => sent().length === 500, '500 sent');
+    await sleep(100);
+    expect(sent().length === 500 && sent()[499] === 'op499' && batches().every((m) => m.ops.length <= 100), `sent ${sent().length}`);
+    ws.serverSend({ t: 'ack', opIds: sent().slice(0, 100) });
+    await until(() => sent().length === 600 && sent()[599] === 'op599', 'the next 100 after an ack of 100');
+    ws.serverSend({ t: 'ack', opIds: sent().slice(100) });
+    await until(() => sent().length === 1100, 'up to 500 more');
+    ws.serverSend({ t: 'ack', opIds: sent().slice(600) });
+    await until(() => sent().length === 1200, 'the rest');
+    ws.serverSend({ t: 'ack', opIds: sent().slice(1100) });
+    await until(() => !cloudQueue().length, 'all acked');
     store.saveSettings({ cloud: { enabled: false, lastSub: '' } });
   }],
 
