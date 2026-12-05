@@ -774,6 +774,59 @@ export const TESTS = [
     ws.open();
     const hello = await until(() => ws.sent[0], 'hello');
     expect(hello.mode === 'merge' && hello.data.tasks.some((t) => t.title === 'One too many') && hello.data.notes.some((n) => n.text === 'Draft 50'), 'the merge carries every change');
+    // During a pending replace (another account), an overflow keeps the replace.
+    (await modules('cloud')).connect('replace');
+    await until(() => w.__ghSockets[2], 'a socket for the replace');
+    localStorage.setItem('gh.cloudQueue', JSON.stringify(Array.from({ length: 2000 }, (_, i) => ({ type: 'focus.session', day: '2026-12-01', opId: `fill${i}`, at: 1 }))));
+    await addTask('Past the cap again');
+    await until(() => !cloudQueue().length, 'queue let go');
+    expect(localStorage.getItem('gh.cloudPendingMode') === 'replace', `still a replace, got ${localStorage.getItem('gh.cloudPendingMode')}`);
+  }],
+
+  ['Cloud: reordering Today and then Inbox offline sends both orders', async () => {
+    await loadWithCloud();
+    const first = await until(() => w.__ghSockets[0], 'a socket');
+    const store = await modules('store');
+    const cloud = await modules('cloud');
+    w.__ghOffline = true;
+    w.dispatchEvent(new w.Event('offline'));
+    first.serverClose(1006);
+    await until(() => cloud.cloudStatus() === 'offline', 'offline');
+    const task = (id, list) => ({ id, title: `Task ${id}`, done: false, list, createdAt: Date.now(), doneAt: null, source: 'me' });
+    store.replaceData({ ...store.data, tasks: [task('a', 'today'), task('b', 'today'), task('c', 'inbox'), task('d', 'inbox')] });
+    click(await until(() => $('[data-widget="todo"] .tile'), 'tasks button'));
+    const pop = await until(() => $('.tasks-pop.open'), 'tasks panel');
+    // Drag the last row of the list above the first.
+    const lastToTop = () => {
+      const rows = $$('.task', pop);
+      const [top, last] = [rows[0], rows.at(-1)];
+      last.dispatchEvent(new w.DragEvent('dragstart', { bubbles: true }));
+      top.dispatchEvent(new w.DragEvent('dragover', { bubbles: true, cancelable: true, clientY: top.getBoundingClientRect().top + 1 }));
+      last.dispatchEvent(new w.DragEvent('dragend', { bubbles: true }));
+    };
+    const ids = () => $$('.task', pop).map((el) => el.dataset.id).join();
+    click(byText('.list-switch .chip', 'Today', pop));
+    await until(() => ids() === 'a,b', 'Today list');
+    lastToTop();
+    await until(() => ids() === 'b,a', 'Today reordered');
+    click(byText('.list-switch .chip', 'Inbox', pop));
+    await until(() => ids() === 'c,d', 'Inbox list');
+    lastToTop();
+    await until(() => ids() === 'd,c', 'Inbox reordered');
+    click(byText('.list-switch .chip', 'Today', pop));
+    closeAll();
+    const orders = () => cloudQueue().filter((o) => o.type === 'task.order').map((o) => o.ids.join());
+    expect(orders().join('|') === 'b,a|d,c', `queued orders ${orders().join('|')}`);
+    expect(!w.__ghSockets[1], 'no socket while offline');
+    w.__ghOffline = false;
+    w.dispatchEvent(new w.Event('online'));
+    const ws = await until(() => w.__ghSockets[1], 'a socket once back online');
+    ws.open();
+    const batch = await until(() => ws.sent.find((m) => m.t === 'ops'), 'ops sent');
+    const sent = batch.ops.filter((o) => o.type === 'task.order').map((o) => o.ids.join());
+    expect(sent.join('|') === 'b,a|d,c', `both orders reach the server, got ${sent.join('|')}`);
+    ws.serverSend({ t: 'ack', opIds: batch.ops.map((o) => o.opId) });
+    await until(() => !cloudQueue().length, 'acked');
   }],
 
   ['Cloud: at most 500 ops wait for an ack', async () => {

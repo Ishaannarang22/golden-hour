@@ -132,11 +132,13 @@ function send(msg) {
 // ---------------------------------------------------------------- the queue
 // Ops where only the newest counts (see applyClientOp in core/dashboard.mjs). Queuing one removes
 // any older op with the same key, so typing in a note offline keeps one update, not hundreds.
+// task.order lists only the tasks of one view (Today or Inbox) and moves them to the front, keeping
+// the rest in place, so only a later order of the same set of tasks replaces it.
 function supersedes(op) {
   switch (op?.type) {
     case 'note.update': return `note:${op.id}`;
     case 'widgets.set': return `widgets:${op.kind}`;
-    case 'task.order': return 'order';
+    case 'task.order': return Array.isArray(op.ids) ? `order:${[...op.ids].sort().join()}` : null;
     case 'goal.set': case 'goal.clear': return 'goal';
     case 'top.done': return `top:${op.id}`;
     default: return null;
@@ -156,7 +158,9 @@ function overflow() {
   warnOnce('too many changes to replay one by one, so they will be merged');
   writeQueue([]);
   inFlight.clear();
-  if (mode !== 'import') setMode('merge');   // an import already sends the whole data
+  // An import already sends the whole data, and a replace takes the new account's copy: merging
+  // the previous account's data into it is what a replace must never do.
+  if (mode !== 'import' && mode !== 'replace') setMode('merge');
   if (ws) restart();
 }
 
