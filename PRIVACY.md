@@ -1,6 +1,6 @@
 # Golden Hour privacy policy
 
-Last updated: November 29, 2026
+Last updated: December 4, 2026
 
 Golden Hour is a new-tab page for Chrome. It has no accounts, no analytics, no ads and no tracking. The developer does not run a server that receives your data.
 
@@ -32,6 +32,19 @@ Location is used only to look up local weather. You can type a city instead and 
 
 The extension asks for some permissions only when you turn on the feature that needs them: bookmarks (bookmarks bar), top sites (Launchpad) and tabs (tab stash). Site blocking is granted at install, because Chrome does not let it be asked for later, but it only blocks the sites you list, during focus sessions you start with the blocker on. See the store listing for why each permission is needed.
 
-## Contact and changes
+## Your setup and other services
 
-Questions: use the support link on the Golden Hour page in the Chrome Web Store. If this policy changes, the date above changes with it.
+- The services listed above, Spotify, your calendar provider and any AI agent you connect are run by others under their own terms and privacy policies. The developer does not control them and is not responsible for how they handle your data.
+- A bridge runs on a computer or server you choose. You are responsible for keeping it and its access token safe, and for what the agents you connect to it do.
+- Golden Hour is provided as is, without warranty of any kind. To the extent the law allows, the developer is not liable for lost data or for any harm from using the extension. Export a backup from Settings > Data if your data matters to you.
+- Golden Hour is not directed at children under 13 and does not knowingly collect data from them.
+
+## Changes to this policy
+
+This policy describes what Golden Hour does today. Before any update changes what data the extension collects, where it is sent or how it is used, this policy will be updated first, and the date above will change with it. If a change means the developer would receive your data, the extension will ask for your consent before it starts.
+
+Golden Hour may later offer an optional hosted service, run by the developer, that agents can connect to instead of a bridge you run yourself. That service will have its own terms and privacy policy, and only people who sign up for it will use it. Nothing in this extension sends data to it unless you sign up and connect.
+
+## Contact
+
+Questions: use the support link on the Golden Hour page in the Chrome Web Store.
