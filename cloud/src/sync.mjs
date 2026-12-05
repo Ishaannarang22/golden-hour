@@ -6,15 +6,32 @@
 //   timeZone        the tab's time zone, when the message carried one
 //   presence        what the tab is showing (presence messages)
 //   calendar        the tab's calendar snapshot (calendar messages), stored apart from state
-import { SYNCED_KEYS, applyClientOp, publicState } from '../../core/dashboard.mjs';
+import { applyClientOp, publicState } from '../../core/dashboard.mjs';
 import { safeZone } from '../../core/time.mjs';
-import { mergeFirstSignIn } from './merge.mjs';
+import { cleanSynced, mergeFirstSignIn } from './merge.mjs';
 
 const MAX_CALENDAR_EVENTS = 200;
-const IMPORT_KEYS = SYNCED_KEYS.filter((k) => k !== 'cards' && k !== 'schedules');
 
 const stateMessage = (state) => ({ t: 'state', state: publicState(state) });
 const isObject = (v) => v != null && typeof v === 'object' && !Array.isArray(v);
+const text = (v, max) => (v == null ? '' : String(v).slice(0, max));
+const time = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : typeof v === 'string' && v ? v.slice(0, 40) : null);
+
+// Keep only the fields the server may hold, so nothing else a tab sends (an ICS link, say) is stored.
+function calendarEvent(e) {
+  const start = time(e.start);
+  const end = time(e.end);
+  if (start == null || end == null) return null;
+  return {
+    title: text(e.title, 300),
+    start,
+    end,
+    allDay: !!e.allDay,
+    location: text(e.location, 300),
+    link: text(e.link, 2000),
+    calendar: text(e.calendar, 300),
+  };
+}
 
 function touched(state) {
   state.updatedAt = Date.now();
@@ -59,8 +76,11 @@ export function handleSyncMessage(state, msg, ctx) {
       return out;
     }
     case 'import': {
-      if (!isObject(msg.data)) return { ...out, reply: [{ t: 'error', message: 'Nothing to import' }] };
-      for (const k of IMPORT_KEYS) if (msg.data[k] !== undefined) state[k] = msg.data[k];
+      // Replaces the synced keys except cards and schedules. A key with a bad shape keeps its value.
+      const { widgets, ...rest } = cleanSynced(msg.data);
+      if (!widgets && !Object.keys(rest).length) return { ...out, reply: [{ t: 'error', message: 'Nothing to import' }] };
+      Object.assign(state, rest);
+      if (widgets) state.widgets = { ...state.widgets, ...widgets };
       Object.assign(out, touched(state));
       out.reply.push(stateMessage(state));
       return out;
@@ -71,7 +91,8 @@ export function handleSyncMessage(state, msg, ctx) {
       return out;
     }
     case 'calendar': {
-      const events = Array.isArray(msg.events) ? msg.events.filter(isObject).slice(0, MAX_CALENDAR_EVENTS) : [];
+      const events = (Array.isArray(msg.events) ? msg.events : [])
+        .filter(isObject).map(calendarEvent).filter(Boolean).slice(0, MAX_CALENDAR_EVENTS);
       out.calendar = { at: Number.isFinite(msg.at) ? msg.at : Date.now(), events };
       return out;
     }

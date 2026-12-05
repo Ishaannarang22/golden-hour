@@ -206,3 +206,78 @@ test('limits: allows 120 calls, refuses the 121st, and allows again after 60 s',
   assert.equal(limiter.take(1000 + 59_999), false);
   assert.equal(limiter.take(1000 + 60_000), true);
 });
+
+test('sync: calendar keeps only the allowed event fields', () => {
+  const out = handleSyncMessage(createState(), { t: 'calendar', at: 1, events: [
+    { title: 'Standup', start: 1000, end: '2026-12-04T10:00:00Z', allDay: 0, location: 'Room 1', link: 'https://meet.example/x', calendar: 'Work',
+      url: 'https://calendar.example/private.ics', source: 'webcal://secret', description: 'notes' },
+    { title: 'No times' },
+    { title: 'x'.repeat(500), start: 1, end: 2, link: 'y'.repeat(3000) },
+  ] }, ctx);
+  assert.deepEqual(out.calendar.events[0], {
+    title: 'Standup', start: 1000, end: '2026-12-04T10:00:00Z', allDay: false, location: 'Room 1', link: 'https://meet.example/x', calendar: 'Work',
+  });
+  assert.equal(out.calendar.events.length, 2, 'an event without start and end is dropped');
+  assert.equal(out.calendar.events[1].title.length, 300);
+  assert.equal(out.calendar.events[1].link.length, 2000);
+  assert.equal(out.calendar.events[1].location, '');
+});
+
+test('sync: a malformed import keeps the current value for each bad key', () => {
+  const state = createState();
+  ops.addTask(state, { title: 'Keep me', id: 'keep' });
+  state.notes = [{ id: 'n0', text: 'old', updatedAt: 1 }];
+  state.focusLog = { '2026-12-01': 5 };
+  state.widgets.clocks = [{ id: 'k0' }];
+  state.goal = { text: 'Old goal', date: '2026-12-01', done: false };
+  const before = structuredClone(state);
+
+  const bad = handleSyncMessage(state, { t: 'import', data: { tasks: 'x', notes: null, widgets: null, focusLog: [1, 2], goal: 'nope' } }, ctx);
+  assert.equal(bad.changed, false);
+  assert.equal(bad.reply[0].t, 'error');
+  assert.deepEqual(state, before);
+
+  const data = {
+    tasks: [task('t1', 'Good'), 'junk', { title: 'no id' }, null],
+    notes: { not: 'an array' },
+    focusLog: { '2026-12-02': 30, '2026-12-03': 'lots', '2026-12-04': Infinity },
+    widgets: { clocks: 'x', countdowns: [{ id: 'cd1' }, 7], metrics: null },
+    goal: { text: 'New goal', date: '2026-12-04', done: 'yes', extra: 1 },
+  };
+  const out = handleSyncMessage(state, { t: 'import', data }, ctx);
+  assert.equal(out.changed, true);
+  assert.deepEqual(state.tasks.map((t) => t.id), ['t1']);
+  assert.deepEqual(state.notes, before.notes);
+  assert.deepEqual(state.focusLog, { '2026-12-02': 30 });
+  assert.deepEqual(state.widgets, { clocks: [{ id: 'k0' }], countdowns: [{ id: 'cd1' }], metrics: [] });
+  assert.deepEqual(state.goal, { text: 'New goal', date: '2026-12-04', done: true });
+  data.tasks[0].title = 'changed after import';
+  assert.equal(state.tasks[0].title, 'Good', 'imported values are copied');
+});
+
+test('merge: malformed local data is ignored key by key', () => {
+  const cloud = createState();
+  cloud.tasks = [task('c1', 'Cloud')];
+  cloud.notes = [{ id: 'n1', text: 'cloud', updatedAt: 1 }];
+  cloud.focusLog = { '2026-12-01': 10 };
+  cloud.widgets.clocks = [{ id: 'k1' }];
+  cloud.goal = { text: 'Cloud goal', date: '2026-12-01', done: false };
+  const local = {
+    tasks: 'x',
+    notes: [null, 'n', { text: 'no id' }, { id: 'n2', text: 'local', updatedAt: 2 }],
+    focusLog: { '2026-12-01': '999', '2026-12-02': 20 },
+    focusSessions: null,
+    widgets: { clocks: [5, { id: 'k2' }], countdowns: 'bad' },
+    goal: ['not', 'a goal'],
+  };
+  const merged = mergeFirstSignIn(cloud, local);
+  assert.deepEqual(merged.tasks.map((t) => t.id), ['c1']);
+  assert.deepEqual(merged.notes.map((n) => n.id), ['n1', 'n2']);
+  assert.deepEqual(merged.focusLog, { '2026-12-01': 10, '2026-12-02': 20 });
+  assert.deepEqual(merged.focusSessions, {});
+  assert.deepEqual(merged.widgets, { clocks: [{ id: 'k1' }, { id: 'k2' }], countdowns: [], metrics: [] });
+  assert.deepEqual(merged.goal, cloud.goal);
+  assert.deepEqual(mergeFirstSignIn(cloud, null).tasks, cloud.tasks);
+  local.notes[3].text = 'changed after merge';
+  assert.equal(merged.notes[1].text, 'local', 'merged local values are copied');
+});
