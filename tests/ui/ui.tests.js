@@ -794,7 +794,7 @@ export const TESTS = [
     expect(q.map((o) => o.type).join() === 'note.add,note.update,note.update,widgets.set', `queue ${q.map((o) => o.type).join()}`);
     expect(q[1].id === 'n1' && q[1].text === 'Draft 50' && q[2].id === 'n2' && q[3].items[0].id === 'c2', 'only the newest of each is kept');
     // One op past the cap: the queue goes and a merge carries the local data.
-    localStorage.setItem('gh.cloudQueue', JSON.stringify(Array.from({ length: 2000 }, (_, i) => ({ type: 'focus.session', day: '2026-12-01', opId: `fill${i}`, at: 1, sub: 'test-sub' }))));
+    localStorage.setItem('gh.cloudQueue', JSON.stringify(Array.from({ length: 5000 }, (_, i) => ({ type: 'focus.session', day: '2026-12-01', opId: `fill${i}`, at: 1, sub: 'test-sub' }))));
     await addTask('One too many');
     await until(() => localStorage.getItem('gh.cloudPendingMode') === 'merge' && !cloudQueue().length, 'switched to a merge');
     const ws = await until(() => w.__ghSockets[1], 'a fresh socket for the merge');
@@ -804,7 +804,7 @@ export const TESTS = [
     // During a pending replace (another account), an overflow keeps the replace.
     (await modules('cloud')).connect('replace');
     await until(() => w.__ghSockets[2], 'a socket for the replace');
-    localStorage.setItem('gh.cloudQueue', JSON.stringify(Array.from({ length: 2000 }, (_, i) => ({ type: 'focus.session', day: '2026-12-01', opId: `fill${i}`, at: 1, sub: 'test-sub' }))));
+    localStorage.setItem('gh.cloudQueue', JSON.stringify(Array.from({ length: 5000 }, (_, i) => ({ type: 'focus.session', day: '2026-12-01', opId: `fill${i}`, at: 1, sub: 'test-sub' }))));
     await addTask('Past the cap again');
     await until(() => !cloudQueue().length, 'queue let go');
     expect(localStorage.getItem('gh.cloudPendingMode') === 'replace', `still a replace, got ${localStorage.getItem('gh.cloudPendingMode')}`);
@@ -979,7 +979,7 @@ export const TESTS = [
     expect(store.settings.cloud.lastSub === 'sub-b' && savedSession()?.token === 'tok-b', 'now the other account');
   }],
 
-  ['Settings: signed in shows email, status and the MCP URL; sign out clears the session', async () => {
+  ['Settings: signed in shows email, status and the MCP URL; sign out keeps the queue for the same account', async () => {
     await loadWithCloud({ lastSub: 'test-sub' });
     const ws = await until(() => w.__ghSockets[0], 'a socket');
     const account = await openConnections();
@@ -1003,23 +1003,63 @@ export const TESTS = [
     await addTask('Waiting to sync');
     await until(() => cloudQueue().length === 1, 'queued');
     w.__ghOffline = false;
-    // Sign out: tells the server, clears the session and the queue; local data and lastSub stay.
+    // Sign out: tells the server and clears the session; local data, lastSub and the queue stay.
     click(byText('button', 'Sign out', account));
     const store = await modules('store');
     await until(() => !savedSession(), 'session cleared');
     expect(w.__ghCloudCalls.some((c) => c.method === 'POST' && c.path === '/auth/signout' && c.auth === 'Bearer test-token'), 'signed out on the server');
     expect(!store.settings.cloud.enabled && store.settings.cloud.lastSub === 'test-sub', `cloud ${JSON.stringify(store.settings.cloud)}`);
-    expect(!cloudQueue().length && !localStorage.getItem('gh.cloudPendingMode'), 'queue and pending mode cleared');
+    expect(cloudQueue().some((o) => o.task?.title === 'Waiting to sync') && !localStorage.getItem('gh.cloudPendingMode'), 'queue kept, nothing pending');
     expect(store.data.tasks.some((t) => t.title === 'Waiting to sync'), 'local data kept');
     await until(() => byText('button', 'Sign in with Google', cardTitled('Golden Hour account')), 'signed out card');
-    // Signing in again as the same account merges, so the edits made while signed out reach the cloud.
+    // Signed out, changes are still queued for the account, and nothing is sent.
+    const sockets = w.__ghSockets.length;
+    await addTask('Made while signed out');
+    const queued = await until(() => cloudQueue().find((o) => o.task?.title === 'Made while signed out'), 'queued while signed out');
+    expect(queued.sub === 'test-sub' && w.__ghSockets.length === sockets, 'queued for the account, no socket');
+    // Signing in again as the same account replays them all, in order.
     fakeIdentity().reply = back('token=tok-2&email=test%40example.com&sub=test-sub&name=Test');
     click(byText('button', 'Sign in with Google', await openConnections()));
     const ws2 = await until(() => w.__ghSockets[1], 'a socket after signing in again');
     ws2.open();
-    const hello = await until(() => ws2.sent[0], 'hello');
-    expect(hello.mode === 'merge' && hello.data.tasks.some((t) => t.title === 'Waiting to sync'), `hello ${JSON.stringify(hello).slice(0, 200)}`);
+    await until(() => ws2.sent.length >= 2, 'hello and ops');
+    const [hello, batch] = ws2.sent;
+    expect(hello.mode === 'replay' && !('data' in hello), `hello ${JSON.stringify(hello).slice(0, 200)}`);
+    const titles = batch.ops.map((o) => o.task?.title).filter(Boolean).join();
+    expect(batch.t === 'ops' && titles === 'Waiting to sync,Made while signed out', `replayed ${titles}`);
     store.saveSettings({ cloud: { enabled: false, lastSub: '' } });
+  }],
+
+  ['Settings: sync off, an edit, then on again: the edit replays', async () => {
+    await loadWithCloud({ lastSub: 'test-sub' });
+    (await until(() => w.__ghSockets[0], 'a socket')).open();
+    const cloudSwitch = () => $('input.switch', byText('label.row', 'Cloud sync', cardTitled('Golden Hour account')));
+    await openConnections();
+    click(cloudSwitch());
+    const cloud = await modules('cloud');
+    await until(() => cloud.cloudStatus() === 'off', 'sync off');
+    await addTask('Made with sync off');
+    await until(() => cloudQueue().some((o) => o.task?.title === 'Made with sync off' && o.sub === 'test-sub'), 'queued for the account');
+    expect(w.__ghSockets.length === 1, 'nothing sent while off');
+    await openConnections();
+    click(cloudSwitch());
+    const ws = await until(() => w.__ghSockets[1], 'a socket with sync back on');
+    ws.open();
+    await until(() => ws.sent.length >= 2, 'hello and ops');
+    expect(ws.sent[0].mode === 'replay' && ws.sent[1].ops.some((o) => o.task?.title === 'Made with sync off'), `sent ${JSON.stringify(ws.sent).slice(0, 200)}`);
+    // Too many changes while signed out: the next sign-in of the same account merges instead.
+    click(byText('button', 'Sign out', await openConnections()));
+    await until(() => !savedSession(), 'signed out');
+    localStorage.setItem('gh.cloudQueue', JSON.stringify(Array.from({ length: 5000 }, (_, i) => ({ type: 'focus.session', day: '2026-12-01', opId: `fill${i}`, at: 1, sub: 'test-sub' }))));
+    await addTask('Past the cap while signed out');
+    await until(() => localStorage.getItem('gh.cloudPendingMode') === 'merge' && !cloudQueue().length, 'a merge waits for the next sign-in');
+    fakeIdentity().reply = back('token=tok-3&email=test%40example.com&sub=test-sub&name=Test');
+    click(byText('button', 'Sign in with Google', await openConnections()));
+    const again = await until(() => w.__ghSockets[2], 'a socket after signing in');
+    again.open();
+    const hello = await until(() => again.sent[0], 'hello');
+    expect(hello.mode === 'merge' && hello.data.tasks.some((t) => t.title === 'Past the cap while signed out'), `hello ${JSON.stringify(hello).slice(0, 200)}`);
+    (await modules('store')).saveSettings({ cloud: { enabled: false, lastSub: '' } });
   }],
 
   ['Settings: turning on the local bridge turns the cloud off', async () => {
@@ -1046,15 +1086,16 @@ export const TESTS = [
     cloud = await modules('cloud');
     expect(!w.__ghSockets.length && cloud.cloudStatus() === 'off', 'no socket after a reload');
     expect(bridgeSwitch().checked, 'bridge still on');
-    // Turning the cloud back on turns the bridge off, and merges (changes made meanwhile were not queued).
+    // Turning the cloud back on turns the bridge off, and replays the changes queued meanwhile.
     await addTask('Made while the bridge was on');
     click($('input.switch', byText('label.row', 'Cloud sync', cardTitled('Golden Hour account'))));
     const ws2 = await until(() => w.__ghSockets[0], 'a socket');
     store = await modules('store');
     expect(store.settings.cloud.enabled && !store.bridgeConfig().enabled, 'cloud on, bridge off');
     ws2.open();
-    const hello = await until(() => ws2.sent[0], 'hello');
-    expect(hello.mode === 'merge' && hello.data.tasks.some((t) => t.title === 'Made while the bridge was on'), `hello ${JSON.stringify(hello).slice(0, 200)}`);
+    await until(() => ws2.sent.length >= 2, 'hello and ops');
+    const [hello, batch] = ws2.sent;
+    expect(hello.mode === 'replay' && batch.t === 'ops' && batch.ops.some((o) => o.task?.title === 'Made while the bridge was on'), `sent ${JSON.stringify(ws2.sent).slice(0, 200)}`);
     // Both switched on (say, from an old backup): the cloud runs and the bridge stays off.
     await loadWithCloud({ lastSub: 'test-sub', bridge: { enabled: true, optedOut: false } });
     await until(() => w.__ghSockets[0], 'the cloud connects');
@@ -1082,10 +1123,15 @@ export const TESTS = [
     await until(() => !savedSession(), 'session cleared');
     expect(w.__ghCloudCalls.some((c) => c.method === 'DELETE' && c.path === '/account' && c.auth === 'Bearer test-token'), 'DELETE /account with the token');
     const store = await modules('store');
+    await until(() => store.settings.cloud.lastSub === '', 'lastSub cleared');
     expect(!store.settings.cloud.enabled && !cloudQueue().length && !localStorage.getItem('gh.cloudPendingMode'), 'cloud off, queue cleared');
     expect(store.data.tasks.some((t) => t.title === 'Kept here'), 'local data kept');
     await until(() => byText('.toast', 'Your cloud data is deleted'), 'a short confirmation');
     await until(() => byText('button', 'Sign in with Google', cardTitled('Golden Hour account')), 'signed out card');
+    // The account is gone: nothing is queued for it now, and the next sign-in is a first one (merge).
+    await addTask('After the delete');
+    await sleep(100);
+    expect(!cloudQueue().length, 'nothing queued after the delete');
     store.saveSettings({ cloud: { enabled: false, lastSub: '' } });
   }],
 

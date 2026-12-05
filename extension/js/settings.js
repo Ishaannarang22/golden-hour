@@ -1,6 +1,6 @@
 // Settings panel: left navigation, cards of toggles and fields. Everything is customizable here.
 import { settings, saveSettings, data, replaceData, resetAll, emit, on, mutate, bridgeConfig } from './store.js';
-import { ORIGIN, cloudStatus, cloudSession, setCloudSession, connect } from './cloud.js';
+import { ORIGIN, cloudStatus, cloudSession, setCloudSession, signInCloud, connect, forgetQueue } from './cloud.js';
 import { SCENES } from './sounds.js';
 import { h, iconEl, setOpen, toast, toggleOpen, ensurePermission } from './ui.js';
 import { allPhotos, inRegion, photoHistory, showPhoto } from './background.js';
@@ -511,8 +511,8 @@ function signedIn(s) {
   const sync = h('input', { type: 'checkbox', class: 'switch', 'aria-label': 'Cloud sync' });
   sync.checked = !!settings.cloud.enabled;
   sync.addEventListener('change', () => {
-    // Changes made while sync was off were never queued, so merge them in rather than replay.
-    if (sync.checked) { connect('merge'); saveSettings(cloudOn); } else saveSettings({ cloud: { enabled: false } });
+    // Changes made while sync was off were queued for this account, so they replay now.
+    if (sync.checked) { connect('replay'); saveSettings(cloudOn); } else saveSettings({ cloud: { enabled: false } });
     render();
   });
   return [
@@ -547,24 +547,26 @@ async function signIn() {
   try { got = new URLSearchParams(new URL(reply).hash.slice(1)); } catch { got = new URLSearchParams(); }
   const s = { token: got.get('token') || '', email: got.get('email') || '', sub: got.get('sub') || '', name: got.get('name') || '' };
   if (!s.token || !s.sub) return toast('Sign-in did not finish. Please try again.');
-  // Another account than last time: its cloud copy replaces this browser's, if you say so. Otherwise
-  // merge, so nothing made here is lost. A queue is never replayed into an account: signing out clears it.
+  // The same account as last time replays the changes queued here while you were away. Another
+  // account's cloud copy replaces this browser's, if you say so, and the queue goes. The first
+  // sign-in here merges this browser's data into the account.
   let mode = 'merge';
-  if (settings.cloud.lastSub && settings.cloud.lastSub !== s.sub) {
+  if (settings.cloud.lastSub === s.sub) mode = 'replay';
+  else if (settings.cloud.lastSub) {
     if (!confirm(`Use ${s.email}'s Golden Hour here? The tasks and notes in this browser will be replaced.`)) {
       cloudRequest('POST', '/auth/signout', s.token);
       return;
     }
     mode = 'replace';
   }
-  await setCloudSession(s);
-  connect(mode);   // with sync already on this connects now; otherwise turning it on below does
+  await signInCloud(s, mode);   // with sync already on this connects now; otherwise turning it on below does
   saveSettings({ ...cloudOn, cloud: { enabled: true, lastSub: s.sub } });
   toast(`Signed in as ${s.email}`);
   render();
 }
 
-// Forget the session here and turn sync off. Local data and lastSub stay.
+// Forget the session here and turn sync off. Local data, lastSub and the queue stay, so the same
+// account's next sign-in replays the changes made meanwhile.
 async function endSession() {
   await setCloudSession(null);
   saveSettings({ cloud: { enabled: false } });
@@ -584,7 +586,10 @@ async function deleteCloudData(s) {
     return toast('Your sign-in has ended. Sign in again to delete your cloud data.');
   }
   if (!r?.ok) return toast("Your cloud data wasn't deleted. Please try again in a moment.");
+  // The account is gone: nothing queued for it may replay, and the next sign-in is a first one.
   await endSession();
+  forgetQueue();
+  saveSettings({ cloud: { lastSub: '' } });
   toast('Your cloud data is deleted. This browser keeps its copy.');
 }
 

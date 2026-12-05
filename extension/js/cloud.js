@@ -8,6 +8,10 @@
 // a socket only sends the ops of the account it was opened for. Every tab also follows the saved
 // session: when another tab signs out or in, this one closes its socket and starts again with it.
 //
+// Once an account has signed in here (settings.cloud.lastSub), changes are queued for it even with
+// cloud sync off or after signing out. They stay in this browser until the same account signs in
+// again, or sync is turned back on, and then replay. Signing in as another account drops them.
+//
 // The protocol is in cloud/src/sync.mjs. Errors come as {t:'error', code, re}, where `re` is the
 // type of the message refused; this file acts on `code` and `re`, never on the message text.
 import { settings, data, replaceData, on, emit } from './store.js';
@@ -23,8 +27,10 @@ const QUEUE_KEY = 'gh.cloudQueue';
 const MODE_KEY = 'gh.cloudPendingMode';
 const PENDING_MODES = ['merge', 'replace', 'import'];
 // Past this many queued ops (or when localStorage is full) the queue is let go and the next
-// connect merges the local data instead: it already holds every change.
-const MAX_QUEUE = 2000;
+// connect merges the local data instead: it already holds every change. A merge only adds what the
+// cloud lacks, though: a task deleted here comes back, and one completed or renamed here keeps its
+// cloud state. Coalescing (supersedes) keeps this rare: 5000 ops is about 1 MB of localStorage.
+const MAX_QUEUE = 5000;
 // The server remembers the last 500 op ids (core/dashboard.mjs). With no more than that unacked,
 // a replay after a dropped connection never applies an op twice.
 const MAX_IN_FLIGHT = 500;
@@ -98,6 +104,16 @@ function read(key, fallback) {
 const readQueue = () => { const q = read(QUEUE_KEY, []); return Array.isArray(q) ? q : []; };
 // The queued ops of one account, in order.
 const queueFor = (sub) => readQueue().filter((op) => sub && op.sub === sub);
+const dropQueueFor = (sub) => writeQueue(readQueue().filter((op) => op.sub !== sub));
+// What the server has yet to answer, as saved (another tab may have set it).
+function savedMode() {
+  try {
+    const m = localStorage.getItem(MODE_KEY);
+    return PENDING_MODES.includes(m) ? m : 'replay';
+  } catch {
+    return 'replay';
+  }
+}
 function writeQueue(q) {
   try {
     if (q.length) localStorage.setItem(QUEUE_KEY, JSON.stringify(q));
@@ -164,7 +180,8 @@ function enqueue(op) {
 }
 
 // Too many changes to keep one by one, or no room to store them. The local data holds every one,
-// so let the queue go and merge the data into the cloud on a fresh connect.
+// so let the queue go and merge the data into the cloud on a fresh connect (or on the next sign-in
+// of the same account).
 function overflow() {
   warnOnce('too many changes to replay one by one, so they will be merged');
   writeQueue([]);
@@ -223,9 +240,8 @@ export async function cloudSession() {
   }
 }
 
-// Saves the session (or clears it with null). Clearing it closes the socket and lets go of the queue
-// and any pending merge; local data stays. The queue then can't be replayed into the wrong account,
-// and the next sign-in merges the local data, so changes made meanwhile still reach the cloud.
+// Saves the session (or clears it with null). Clearing it closes the socket; the queue and any
+// pending merge or import stay in this browser for the same account's next sign-in.
 export async function setCloudSession(next) {
   session = next?.token ? next : null;
   sessionLoaded = true;
@@ -243,10 +259,14 @@ export async function setCloudSession(next) {
   }
   if (!session) {
     stop();
-    writeQueue([]);
-    setMode('replay');
     setStatus(enabled() ? 'signed-out' : 'off');
   }
+}
+
+// After "Delete my cloud data": the account is gone, so nothing queued for it may ever replay.
+export function forgetQueue() {
+  writeQueue([]);
+  setMode('replay');
 }
 
 // The server ended the session this socket was opened with (4001, or a 401 on /auth/session).
@@ -268,8 +288,7 @@ function followSession(next) {
   session = token ? next : null;
   sessionLoaded = true;
   // A sign-in elsewhere may have left a merge or a replace for every tab to finish.
-  const pending = localStorage.getItem(MODE_KEY);
-  mode = PENDING_MODES.includes(pending) ? pending : 'replay';
+  mode = savedMode();
   if (session) return restart();
   stop();
   setStatus(enabled() ? 'signed-out' : 'off');
@@ -299,14 +318,20 @@ function stop() {
   try { old?.close(1000); } catch { /* already closed */ }
 }
 
-async function start() {
-  if (!enabled()) { stop(); return setStatus('off'); }
+// Read even with sync off: changes are queued for the account then too.
+async function loadSession() {
+  const saved = await cloudSession();
   if (!sessionLoaded) {
-    session = await cloudSession();
+    session = saved?.token ? saved : null;
     sessionLoaded = true;
-    if (session?.sub && enabled()) early.forEach((op) => enqueue({ ...op, sub: session.sub }));
-    early = [];
   }
+  const ops = early;
+  early = [];
+  ops.forEach(queueOp);
+}
+
+async function start() {
+  if (!sessionLoaded) await loadSession();
   stop();
   if (!enabled()) return setStatus('off');
   if (!session?.token) return setStatus('signed-out');
@@ -366,7 +391,7 @@ function hello() {
   resetResend();
   if (mode === 'merge') {
     // The data carries every queued change, so replaying the queue too would count them twice.
-    writeQueue([]);
+    dropQueueFor(wsSession.sub);
     send({ t: 'hello', mode: 'merge', timeZone: timeZone(), data: syncedData() });
     skipStates = 1;              // the state the server sends on connect, before the merge
     confirming = true;
@@ -444,7 +469,7 @@ function onError({ code, re, message }) {
 // The cloud is full and these ops will never fit: show the server's copy instead of waiting forever.
 function dropForServerCopy() {
   warnOnce('the cloud is over 5 MB, so changes it refused were dropped');
-  writeQueue([]);
+  dropQueueFor(wsSession?.sub);
   resetResend();
   inFlight.clear();
   send({ t: 'hello', mode: 'replay', timeZone: timeZone() });   // its reply is the server's copy
@@ -493,19 +518,32 @@ function sendCalendar() {
   send({ t: 'calendar', at: now, events });
 }
 
-function onOp(op) {
-  if (!enabled()) return;
-  if (!sessionLoaded) { early.push(op); return; }
-  if (!session?.sub) return;
-  enqueue({ ...op, sub: session.sub });
+// The account a local change is queued for: the signed-in one while sync is on; otherwise the last
+// one signed in here, kept for its next sign-in. None before the first sign-in, so nothing is kept.
+function queueSub() {
+  if (session?.sub && (enabled() || settings.cloud?.lastSub)) return session.sub;
+  return settings.cloud?.lastSub || '';
+}
+
+function queueOp(op) {
+  const sub = queueSub();
+  if (!sub) return;
+  enqueue({ ...op, sub });
   pump();
 }
 
+function onOp(op) {
+  if (!sessionLoaded) { early.push(op); return; }
+  queueOp(op);
+}
+
 // An imported backup replaces the cloud copy too. The local data is now the backup, so anything
-// still queued is part of it; the import stays pending (across reloads) until the server takes it.
+// still queued is part of it; the import stays pending (across reloads, and until the same account
+// signs in again) until the server takes it.
 function onImport() {
-  if (!enabled() || !session) return;
-  writeQueue([]);
+  const sub = sessionLoaded && queueSub();
+  if (!sub) return;
+  dropQueueFor(sub);
   inFlight.clear();
   setMode('import');
   skipStates = 0;
@@ -514,18 +552,31 @@ function onImport() {
 }
 
 // ---------------------------------------------------------------- public
-// Connect now. Sign-in (settings.js) uses 'merge' (the same account, or the first in this browser)
-// or 'replace' (another account: the cloud copy wins). Either one is remembered until the server
-// answers it, so it finishes after a reload; otherwise initCloud replays the queue.
+// How the next connect starts. 'merge' (the first sign-in in this browser) sends the local data to
+// be merged in. 'replace' (another account) drops the queue and takes the cloud copy. 'replay' (the
+// same account again) sends the queue, and keeps a merge, replace or import still pending. A merge
+// or replace is remembered until the server answers it, so it finishes after a reload.
+function chooseMode(next) {
+  if (next === 'replace') writeQueue([]);
+  setMode(next === 'replace' || next === 'merge' ? next : savedMode());
+}
+
+// Connect now, with sync on (settings.js turns it back on with 'replay').
 export function connect(next = 'replay') {
-  setMode(['replay', 'merge', 'replace'].includes(next) ? next : 'replay');
-  if (mode === 'replace') writeQueue([]);
+  chooseMode(next);
+  restart();
+}
+
+// Sign-in (settings.js): the mode is saved before the session, so other tabs that follow the new
+// session start the same way.
+export async function signInCloud(next, how) {
+  chooseMode(how);
+  await setCloudSession(next);
   restart();
 }
 
 export function initCloud() {
-  const pending = localStorage.getItem(MODE_KEY);
-  mode = PENDING_MODES.includes(pending) ? pending : 'replay';
+  mode = savedMode();
   on('op', safe(onOp));
   on('local-import', safe(onImport));
   on('events', safe((events) => { lastEvents = events; sendCalendar(); }));
