@@ -1,7 +1,7 @@
 // Starts a real bridge on a spare port with a temporary data folder, then talks to it over HTTP and MCP.
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -50,6 +50,31 @@ test('tasks and goal through HTTP tools', async () => {
   assert.equal(dash.inboxCount, 1);
 });
 
+test('top three: an agent replaces them, checks made on the dashboard stick', async () => {
+  const set = (...titles) => tool('set_top_tasks', { tasks: titles.map((title) => ({ title })) }, 'codex-mcp-client');
+  const state = async () => (await (await fetch(`${BASE}/api/state`)).json()).top;
+  assert.equal((await set('A', 'B', 'C')).status, 200);
+  assert.equal((await set('A', 'B', 'C', 'D')).status, 400);
+  assert.equal((await set()).status, 400);
+  const first = await state();
+  assert.equal(first.source, 'chatgpt');
+  assert.equal(first.finished, undefined, 'the history stays on the bridge');
+  await fetch(`${BASE}/api/ops`, { method: 'POST', headers: json, body: JSON.stringify({ op: { type: 'top.done', id: first.items[0].id, done: true } }) });
+  const dash = JSON.parse((await tool('get_dashboard')).body.result);
+  assert.deepEqual(dash.topThree.map((t) => t.done), [true, false, false]);
+  assert.equal(dash.finishedTopTasks[0].title, 'A');
+  assert.match((await set('a', 'B', 'E')).body.result, /Already checked off, so send replacements: "a"/);
+  const next = await state();
+  assert.deepEqual(next.items.map((t) => [t.title, t.done]), [['a', true], ['B', false], ['E', false]]);
+  assert.equal(next.items[1].id, first.items[1].id, 'a kept task keeps its id');
+  // A dashboard that was offline sends an old list: its checks count, its list does not.
+  const offline = await (await fetch(`${BASE}/api/state`)).json();
+  offline.updatedAt = Date.now() + 1000;
+  offline.top.items = [{ ...next.items[1], done: true }, { id: 'old', title: 'Old', done: false }];
+  const merged = await (await fetch(`${BASE}/api/state`, { method: 'PUT', headers: json, body: JSON.stringify(offline) })).json();
+  assert.deepEqual(merged.top.items.map((t) => [t.title, t.done]), [['a', true], ['B', true], ['E', false]]);
+});
+
 test('cards, client events and get_events', async () => {
   await tool('put_card', { card: { id: 'q', title: 'Ok?', actions: [{ id: 'yes', label: 'Yes' }] } }, 'Bot');
   const ops = await fetch(`${BASE}/api/ops`, { method: 'POST', headers: json, body: JSON.stringify({ op: { type: 'card.event', cardId: 'q', eventType: 'action', action: 'yes' } }) });
@@ -88,4 +113,52 @@ test('security: foreign origins, proxied requests and path traversal are refused
   assert.equal((await fetch(`${BASE}/api/state`, { headers: { 'cf-connecting-ip': '1.2.3.4', Authorization: `Bearer ${token}` } })).status, 200);
   const trav = await fetch(`${BASE}/%2e%2e/bridge/server.mjs`);
   assert.notEqual(trav.status, 200);
+});
+
+test('agent key: only reads the dashboard and sets the top three', async () => {
+  const { agentKey } = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
+  const auth = { ...json, Authorization: `Bearer ${agentKey}`, 'x-forwarded-for': '1.2.3.4' };
+  const post = async (p, body = {}, headers = auth) => (await fetch(BASE + p, { method: 'POST', headers, body: JSON.stringify(body) })).status;
+  assert.equal(await post('/api/tools/get_dashboard'), 200);
+  assert.equal(await post('/api/tools/set_top_tasks', { tasks: [{ title: 'From my Dot' }] }), 200);
+  const status = await (await fetch(`${BASE}/api/status`)).json();
+  assert.ok(Date.now() - status.agentAt < 10_000 && status.top.items[0].title === 'From my Dot');
+  assert.equal((await fetch(`${BASE}/api/status`, { headers: auth })).status, 403);
+  assert.match(await (await fetch(`${BASE}/status`)).text(), /Golden Hour status/);
+  assert.equal(await post('/api/tools/list_notes'), 403);
+  assert.equal(await post('/api/ops', { op: { type: 'goal.clear' } }), 403);
+  assert.equal((await fetch(`${BASE}/api/state`, { headers: auth })).status, 403);
+  assert.equal(await post('/mcp', { jsonrpc: '2.0', id: 1, method: 'ping' }), 401);
+  assert.equal(await post('/api/tools/get_dashboard', {}, { ...auth, Origin: 'https://evil.example' }), 401, 'not from web pages');
+  assert.equal(await post('/api/tools/get_dashboard', {}, { ...auth, Authorization: 'Bearer wrong' }), 401);
+});
+
+test('public mode: local requests need the token too, and it stays on', async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'gh-public-'));
+  const port = PORT + 3000;
+  const env = { ...process.env, PORT: String(port), GOLDEN_HOUR_HOME: home };
+  const get = async (headers) => (await fetch(`http://127.0.0.1:${port}/api/state`, { headers })).status;
+  try {
+    for (const flags of [['--public'], []]) {
+      const p = spawn(process.execPath, ['bridge/server.mjs', ...flags], { env, stdio: 'ignore' });
+      try {
+        let status;
+        for (let i = 0; i < 50 && !status; i++) status = await get().catch(() => new Promise((r) => setTimeout(r, 100)));
+        assert.equal(status, 401);
+        const { token } = JSON.parse(fs.readFileSync(path.join(home, 'config.json'), 'utf8'));
+        assert.equal(await get({ Authorization: `Bearer ${token}` }), 200);
+      } finally {
+        p.kill();
+        await new Promise((r) => p.once('exit', r));
+      }
+    }
+    assert.equal(fs.statSync(path.join(home, 'config.json')).mode & 0o777, 0o600);
+    const run = (...a) => spawnSync(process.execPath, ['bridge/server.mjs', ...a], { env, encoding: 'utf8' });
+    const prompt = run('--dot', 'https://mini.example.ts.net/').stdout;
+    const { token, agentKey } = JSON.parse(fs.readFileSync(path.join(home, 'config.json'), 'utf8'));
+    assert.ok(prompt.includes('https://mini.example.ts.net/api/tools/set_top_tasks') && prompt.includes(agentKey) && !prompt.includes(token));
+    assert.equal(JSON.parse(fs.readFileSync(path.join(home, 'config.json'), 'utf8')).publicUrl, 'https://mini.example.ts.net');
+    assert.equal(fs.statSync(path.join(home, 'config.json')).mode & 0o777, 0o600);
+    assert.equal(run('--dot', 'http://mini.example').status, 1, 'needs https');
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
 });

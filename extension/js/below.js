@@ -1,11 +1,13 @@
-// Below the greeting: switch between your #1 goal, Search & Links, and Next events. Plus the Launchpad row.
+// Below the greeting: switch between your #1 goal, Top three, Search & Links, and Next events. Plus the Launchpad row.
 import { settings, saveSettings, on } from './store.js';
 import { h, iconEl } from './ui.js';
 import { upcomingEvents } from './calendar.js';
 import { openSettings } from './settings.js';
+import { buildTop } from './top.js';
 
-const MODES = [['goal', 'flag', 'Your #1 goal'], ['search', 'search', 'Search & Links'], ['events', 'calendar', 'Next events']];
+const MODES = [['goal', 'flag', 'Your #1 goal'], ['top', 'tasks', 'Top three'], ['search', 'search', 'Search & Links'], ['events', 'calendar', 'Next events']];
 let goalEl;
+let topEl;
 let searchEl;
 let eventsEl;
 let switcher;
@@ -45,6 +47,7 @@ function buildEvents() {
 function apply() {
   const mode = settings.below.mode;
   goalEl.hidden = mode !== 'goal';
+  topEl.hidden = mode !== 'top';
   searchEl.hidden = mode !== 'search';
   eventsEl.hidden = mode !== 'events';
   if (mode === 'search') buildSearch();
@@ -66,6 +69,7 @@ async function buildLaunchpad() {
 
 export function initBelow() {
   goalEl = document.getElementById('focus');
+  topEl = buildTop();
   searchEl = h('div', { class: 'below search-mode', hidden: true });
   eventsEl = h('div', { class: 'below events-mode', hidden: true });
   switcher = h('div', { class: 'below-switch' }, ...MODES.map(([mode, icon, label]) =>
@@ -73,7 +77,7 @@ export function initBelow() {
   const wrap = h('div', { class: 'below-wrap', 'data-widget': 'goal' });
   goalEl.replaceWith(wrap);
   goalEl.removeAttribute('data-widget');
-  wrap.append(switcher, goalEl, searchEl, eventsEl);
+  wrap.append(switcher, goalEl, topEl, searchEl, eventsEl);
   launchpad = h('div', { class: 'launchpad', hidden: true });
   document.getElementById('clock-wrap').after(launchpad);
   apply();

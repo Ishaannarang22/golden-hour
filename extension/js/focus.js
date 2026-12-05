@@ -261,7 +261,6 @@ export function initFocus({ topLeft, topRight }) {
       onclick: async (e) => {
         const btn = e.currentTarget;
         if (!hasChrome) return toast('Site blocking works when Golden Hour runs as the Chrome extension.');
-        if (!settings.focusMode.blockSites && !(await ensurePermission('declarativeNetRequest'))) return toast('Chrome permission is needed to block sites.');
         settings.focusMode.blockSites = !settings.focusMode.blockSites;
         saveSettings();
         btn.classList.toggle('pinned', settings.focusMode.blockSites);

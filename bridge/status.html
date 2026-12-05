@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Golden Hour status</title>
+  <style>
+    :root { color-scheme: dark; }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px; background: #1d221f; color: #fff; font: 15px/1.45 -apple-system, BlinkMacSystemFont, sans-serif; }
+    main { width: min(560px, 100%); }
+    h1 { margin: 0 0 18px; font: 700 28px/1.2 Georgia, serif; }
+    .row { display: grid; grid-template-columns: 12px 130px 1fr; align-items: baseline; gap: 12px; padding: 12px 0; border-top: 1px solid rgba(255, 255, 255, 0.12); }
+    .dot { width: 10px; height: 10px; border-radius: 50%; background: rgba(255, 255, 255, 0.3); }
+    .ok .dot { background: #7fe0a0; } .warn .dot { background: #f3c58f; } .bad .dot { background: #e68a8a; }
+    .row span:last-child { overflow-wrap: anywhere; }
+    ol { margin: 8px 0 0; padding-left: 22px; } li { margin: 4px 0; } li.done { text-decoration: line-through; opacity: 0.6; } small { opacity: 0.7; }
+    input { width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px solid rgba(255, 255, 255, 0.25); background: rgba(0, 0, 0, 0.25); color: inherit; font: inherit; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Golden Hour status</h1>
+    <form id="ask" hidden><input id="token" type="password" placeholder="Bridge token" aria-label="Bridge token" autocomplete="off"></form>
+    <div id="rows"></div>
+    <ol id="top"></ol>
+  </main>
+  <script>
+    const KEY = 'gh.statusToken';
+    // Setup opens this page with the token after #; keep it here and take it out of the address bar.
+    if (location.hash.length > 1) { localStorage.setItem(KEY, location.hash.slice(1)); history.replaceState(null, '', location.pathname); }
+    const $ = (id) => document.getElementById(id);
+    const el = (tag, text, cls = '') => Object.assign(document.createElement(tag), { textContent: text, className: cls });
+    const auth = () => (localStorage.getItem(KEY) ? { Authorization: `Bearer ${localStorage.getItem(KEY)}` } : {});
+    function ago(at) {
+      const m = Math.floor((Date.now() - at) / 60000);
+      return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.floor(m / 60)}h ago` : `${Math.floor(m / 1440)}d ago`;
+    }
+    function row(state, name, text) {
+      const r = el('div', '', `row ${state}`);
+      r.append(el('span', '', 'dot'), el('span', name), el('span', text));
+      return r;
+    }
+    async function reach(url) {
+      try { return (await fetch(`${url}/api/health`, { headers: auth(), signal: AbortSignal.timeout(6000) })).ok; } catch { return false; }
+    }
+    async function refresh() {
+      let r;
+      try { r = await fetch('/api/status', { headers: auth(), signal: AbortSignal.timeout(6000) }); } catch { r = null; }
+      $('ask').hidden = r?.status !== 401;
+      if (!r?.ok) { $('rows').replaceChildren(row('bad', 'Bridge', r?.status === 401 ? 'Running. Paste the token to see more.' : 'Not answering')); $('top').replaceChildren(); return; }
+      const s = await r.json();
+      const open = s.publicUrl ? await reach(s.publicUrl) : false;
+      const fresh = s.top.at && Date.now() - s.top.at < 90 * 60000;
+      $('rows').replaceChildren(
+        row('ok', 'Bridge', `Running since ${new Date(s.startedAt).toLocaleString()}`),
+        row(s.public ? 'ok' : s.publicUrl ? 'bad' : '', 'Token required', s.public ? 'On every request' : 'Only from outside this Mac'),
+        row(!s.publicUrl ? '' : open ? 'ok' : 'bad', 'Public address', !s.publicUrl ? 'Not set up' : `${s.publicUrl} ${open ? 'answers' : 'does not answer from here'}`),
+        row(s.dashboards ? 'ok' : '', 'Dashboards open', String(s.dashboards)),
+        row(s.agentAt ? 'ok' : '', 'Your Dot', s.agentAt ? `Last call ${ago(s.agentAt)}` : 'No call since the bridge started'),
+        row(fresh ? 'ok' : s.top.at ? 'warn' : '', 'Top three', s.top.at ? `Updated ${ago(s.top.at)}` : 'Not set yet'));
+      $('top').replaceChildren(...s.top.items.map((t) => { const li = el('li', t.title, t.done ? 'done' : ''); if (t.why) li.append(' ', el('small', t.why)); return li; }));
+    }
+    $('ask').addEventListener('submit', (e) => { e.preventDefault(); localStorage.setItem(KEY, $('token').value.trim()); $('token').value = ''; refresh(); });
+    refresh();
+    setInterval(() => { if (!document.hidden && document.activeElement !== $('token')) refresh(); }, 15000);
+  </script>
+</body>
+</html>

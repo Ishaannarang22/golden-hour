@@ -9,6 +9,9 @@ import { QUOTES } from './quotes.js';
 import { BUILTIN as MANTRA_LIST, history as mantraHistory, toggleFavorite as toggleMantraFav } from './mantras.js';
 import { FONTS } from './appearance.js';
 import { enter as startFocus } from './focus.js';
+import { cataStops } from './transit.js';
+import { resetPlacement } from './panel.js';
+import { matchStops } from './cata.js';
 
 const CATEGORIES = [
   ['parks', 'Parks'], ['waterfalls', 'Waterfalls'], ['greenery', 'Forests & greenery'], ['lakes', 'Mountains & lakes'],
@@ -33,7 +36,7 @@ function set(path, value) {
 }
 
 // Features that need an optional Chrome permission, asked for the first time they're switched on.
-const NEEDS = { 'linksOpts.bookmarksBar': 'bookmarks', 'linksOpts.topSitesFolder': 'topSites', 'below.launchpad': 'topSites', 'focusMode.blockSites': 'declarativeNetRequest' };
+const NEEDS = { 'linksOpts.bookmarksBar': 'bookmarks', 'linksOpts.topSitesFolder': 'topSites', 'below.launchpad': 'topSites' };
 
 function toggle(path, title, desc) {
   const input = h('input', { type: 'checkbox', class: 'switch', 'aria-label': title });
@@ -93,13 +96,14 @@ const SECTIONS = {
       toggle('show.links', 'Links'), toggle('show.focusButton', 'Focus button'), toggle('show.search', 'Search box'),
       toggle('show.sounds', 'Sounds'), toggle('show.focusStat', 'Focused today'), toggle('show.calendar', 'Next event'),
       toggle('show.weather', 'Weather'), toggle('show.greeting', 'Greeting'), toggle('show.goal', 'Main goal'),
-      toggle('show.quote', 'Quote'), toggle('show.todo', 'Tasks'), toggle('show.notes', 'Notes'), toggle('show.widgets', 'Clocks, countdowns & metrics')),
+      toggle('show.quote', 'Quote'), toggle('show.todo', 'Tasks'), toggle('show.notes', 'Notes'), toggle('show.widgets', 'Clocks, countdowns & metrics'),
+      toggle('show.transit', 'Bus times'), toggle('show.agenda', 'Calendar panel')),
     card('Center',
       seg('clockStyle', 'Clock', [['digital', 'Clock'], ['percent', 'Percent'], ['analog', 'Analog']]),
       text('name', 'Your name'),
       toggle('clock24', '24-hour clock'), toggle('showSeconds', 'Show seconds'), toggle('showAmPm', 'Show AM/PM')),
     card('Below the center',
-      seg('below.mode', 'Show', [['goal', 'Your #1 goal'], ['search', 'Search & Links'], ['events', 'Next events']]),
+      seg('below.mode', 'Show', [['goal', 'Your #1 goal'], ['top', 'Top three'], ['search', 'Search & Links'], ['events', 'Next events']]),
       toggle('below.launchpad', 'Launchpad', 'A row of sites under the clock'),
       seg('below.launchpadSource', 'Launchpad shows', [['top', 'Most visited'], ['links', 'My links']])),
     card('Search',
@@ -160,6 +164,12 @@ const SECTIONS = {
       h('div', {}, h('div', { class: 'row-title' }, s.name), h('div', { class: 'row-desc' }, `${s.url.slice(0, 48)}…`)),
       h('button', { class: 'icon-btn', title: 'Remove', onclick: () => { settings.calendar.sources.splice(i, 1); saveSettings(); emit('calendar-sources'); render(); } }, iconEl('trash')))),
     addCalendar()),
+    card('Calendar panel',
+      toggle('show.agenda', 'Show calendar panel', 'Your next events in a glass panel.'),
+      seg('agenda.scale', 'Size', [[0.85, 'Small'], [1, 'Medium'], [1.3, 'Large']], "Or drag the panel's bottom-right corner"),
+      h('div', { class: 'row' },
+        h('div', {}, h('div', { class: 'row-title' }, 'Position'), h('div', { class: 'row-desc' }, 'Drag the top of the panel to move it')),
+        h('button', { class: 'btn', onclick: () => { resetPlacement('agenda'); render(); } }, 'Reset'))),
   ],
   weather: () => [
     ...head('Weather', 'From Open-Meteo, no account needed.'),
@@ -167,6 +177,16 @@ const SECTIONS = {
       select('weather.units', 'Units', [['f', 'Fahrenheit'], ['c', 'Celsius']]),
       h('div', { class: 'row' }, h('div', {}, h('div', { class: 'row-title' }, 'Location'), h('div', { class: 'row-desc' }, settings.weather.place?.name || 'Automatic')),
         settings.weather.place && h('button', { class: 'btn', onclick: () => { saveSettings({ weather: { ...settings.weather, place: null } }); localStorage.removeItem('gh.weather'); render(); } }, 'Use my location'))),
+  ],
+  bus: () => [
+    ...head('Bus', 'Live CATA departures for a State College stop.'),
+    card('Bus times',
+      toggle('show.transit', 'Show bus times', 'The next buses. Updates every 15 seconds. Drag the panel\'s corner down to see more.'),
+      busStop(),
+      seg('transit.scale', 'Size', [[0.85, 'Small'], [1, 'Medium'], [1.3, 'Large']], "Or drag the panel's bottom-right corner"),
+      h('div', { class: 'row' },
+        h('div', {}, h('div', { class: 'row-title' }, 'Position'), h('div', { class: 'row-desc' }, 'Drag the top of the panel to move it. Double-click it to put it back.')),
+        h('button', { class: 'btn', onclick: () => { resetPlacement('transit'); render(); } }, 'Reset'))),
   ],
   appearance: () => [
     ...head('Appearance', 'Make it yours.'),
@@ -265,14 +285,14 @@ const SECTIONS = {
 };
 
 const NAV = [['general', 'General'], ['appearance', 'Appearance'], ['focus', 'Focus Mode'], ['calendar', 'Calendar'], ['mantras', 'Mantras'],
-  ['photos', 'Photos'], ['quotes', 'Quotes'], ['links', 'Links & Bookmarks'], ['balance', 'Balance'], ['weather', 'Weather'],
+  ['photos', 'Photos'], ['quotes', 'Quotes'], ['links', 'Links & Bookmarks'], ['balance', 'Balance'], ['weather', 'Weather'], ['bus', 'Bus'],
   ['agents', 'Agents'], ['connections', 'Connections'], ['data', 'Data'], ['help', 'Help']];
 
 const HOTKEYS = [['F', 'Focus mode on or off'], ['Space', 'Pause or resume the timer'], ['T', 'Today board'], ['K', 'Tasks'], ['N', 'Next photo'], [',', 'Settings'], ['/', 'Search'], ['Esc', 'Close panels, leave focus mode']];
 const TIPS = [
   'Double-click your name in the greeting to change it.',
   'Rest the pointer on the photo location for a moment to see just the photo.',
-  'Hover the area under the greeting to switch between your goal, search and next events.',
+  'Hover the area under the greeting to switch between your goal, top three, search and next events.',
   'Pin any Spotify playlist as your focus playlist and it starts with every session.',
   'Ask ChatGPT or Claude to "set my main goal" or "start a 50 minute focus session".',
   'Click Focused today to see your week of focus.',
@@ -283,6 +303,26 @@ let tipIndex = Math.floor(Math.random() * TIPS.length);
 function tipCard() {
   const text = h('span', {}, TIPS[tipIndex]);
   return card('Tip', h('div', { class: 'row' }, text, h('button', { class: 'btn', onclick: () => { tipIndex = (tipIndex + 1) % TIPS.length; text.textContent = TIPS[tipIndex]; } }, 'Next tip')));
+}
+
+// Pick any CATA stop by name. The panel offers the stop across the street as the other direction.
+function busStop() {
+  const current = h('div', { class: 'row-desc' }, `Stop ${settings.transit.stop}`);
+  const input = h('input', { class: 'field', placeholder: 'Search stops, e.g. Vairo or Pattee', 'aria-label': 'Search CATA stops' });
+  const results = h('div', { class: 'city-results' });
+  let all = [];
+  cataStops().then((list) => {
+    all = list;
+    const me = list.find((x) => x.StopId === settings.transit.stop);
+    if (me) current.textContent = me.Name;
+  }).catch(() => { current.textContent = "Can't reach CATA right now"; });
+  input.addEventListener('input', () => {
+    const hits = matchStops(all, input.value, 8);
+    results.replaceChildren(...hits.map((x) => h('button', {
+      onclick: () => { saveSettings({ transit: { ...settings.transit, stop: x.StopId } }); render(); },
+    }, h('span', {}, x.Name), h('small', {}, `#${x.StopId}`))));
+  });
+  return h('div', { class: 'row col' }, h('div', {}, h('div', { class: 'row-title' }, 'Stop'), current), input, results);
 }
 
 function hourInput(path) {

@@ -12,6 +12,8 @@ A calm new-tab dashboard for Chrome, built around vivid photography of Californi
 | Bottom left | Settings, photo location. Hover for photographer, license, favorite, pin, previous/next. Rest the pointer on the location for a moment and everything else fades so you see just the photo |
 | Bottom center | Quote of the day (a focus mantra during focus mode) |
 | Bottom right | Tasks with Today, Inbox and Done |
+| Left (optional) | Bus times: the next CATA buses at a State College stop, live. Move and resize it anywhere, and make it taller to see more buses |
+| Right (optional) | Calendar: your next events by day, with Join links. Move and resize it anywhere |
 
 **Focus mode** (press F): ring timer with Focus and Break, "I will focus on..." line, automatic breaks, chime, focus stats, mantras, optional blur, site blocker and tab stash.
 
@@ -19,9 +21,11 @@ A calm new-tab dashboard for Chrome, built around vivid photography of Californi
 
 **Spotify**: sign in with your Spotify account inside Sounds, browse your playlists, Liked Songs and recent albums, or search. With Premium the dashboard controls playback on any open Spotify app (play, pause, skip, volume) and shows the current track. Without Premium, or with no Spotify app open, it plays in an embedded Spotify player. Any playlist can be set as your focus playlist so it starts with every focus session.
 
-**Dashboard extras**: clock styles (classic, percent of the day, analog), a switcher under the greeting (your goal, search and links, or next events), a Launchpad of top sites, Focus Stats (click "Focused today" for your week), and Add widgets for world clocks, countdowns and metrics. Notes live in the top left.
+**Dashboard extras**: clock styles (classic, percent of the day, analog), a switcher under the greeting (your goal, top three, search and links, or next events), a Launchpad of top sites, Focus Stats (click "Focused today" for your week), and Add widgets for world clocks, countdowns and metrics. Notes live in the top left.
 
-**Settings** cover General, Appearance (dark, light, system or photo-matched theme, eight fonts, labels on hover, low performance, contrast boost), Focus Mode (count up, top task in center, what stays visible), Calendar, Mantras (your own, favorites, history, how often they replace the greeting), Photos (history, favorites, upload your own), Quotes (yours, favorites, history), Links & Bookmarks (Chrome bookmarks bar, top sites), Balance (hide work features outside your hours), Weather, Connections, Data and Help.
+**Bus times** (Settings > Bus): a frosted glass panel on the left with the next CATA buses (three until you make it taller) at any State College stop, Vairo Blvd at The Pointe by default. It reads CATA's live tracking feed every 15 seconds, counts down to the second, marks buses that are being tracked live and how late they are, and switches between inbound and outbound with one click. Drag its top to move it, drag the bottom-right corner to resize it (drag it down to see more buses, up to ten; double-click the top to put it back), and click the stop name to search for another stop.
+
+**Settings** cover General, Appearance (dark, light, system or photo-matched theme, eight fonts, labels on hover, low performance, contrast boost), Focus Mode (count up, top task in center, what stays visible), Calendar, Mantras (your own, favorites, history, how often they replace the greeting), Photos (history, favorites, upload your own), Quotes (yours, favorites, history), Links & Bookmarks (Chrome bookmarks bar, top sites), Balance (hide work features outside your hours), Weather, Bus, Connections, Data and Help.
 
 **Today board** (press T): a full-screen list of today's tasks, your main goal and today's events.
 
@@ -40,7 +44,7 @@ A calm new-tab dashboard for Chrome, built around vivid photography of Californi
 
 ## Photos
 
-104 vivid, high-resolution photos from Wikimedia Commons, 62 from California and 42 from Pennsylvania. Pick one state or both in Settings > Photos. California: Yosemite, Death Valley, Joshua Tree, Anza-Borrego, the redwoods, the Golden Gate, San Francisco, Sonoma and Napa, Big Sur, Point Reyes, Tahoe, Shasta, Los Angeles and San Diego. Pennsylvania: Pine Creek Gorge, the Delaware Water Gap, Bushkill Falls, Ohiopyle, Fallingwater, Longwood Gardens, the Poconos, Presque Isle, Gettysburg, Valley Forge, Philadelphia and Pittsburgh. Only colorful photos make the cut: gray, foggy and flat shots were removed after scoring every candidate for saturation and colorfulness (`tools/score_photos.swift`) and checking by eye. Each photo shows its location, photographer and license. To change the set, edit the `CALIFORNIA` or `PENNSYLVANIA` list in `tools/build_photos.py` and run it again.
+102 high-resolution photos from Wikimedia Commons, 63 from California and 39 from Pennsylvania. Pick one state or both in Settings > Photos. California: Yosemite, Big Sur, Point Reyes, the Lost Coast, Tahoe, Mono Lake, Shasta, Death Valley, Joshua Tree, Carrizo Plain, the Golden Gate, San Francisco, Malibu and Los Angeles. Pennsylvania: Pine Creek Gorge, Ricketts Glen, Loyalsock, the Delaware Water Gap, the Poconos, Longwood Gardens, Valley Forge, Penns Valley, Philadelphia and Pittsburgh. They were picked for beauty: golden or blue hour light, atmosphere and clean composition, from about 2,000 candidates, then checked at full size for softness and noise. The build tool refuses anything under 3840 x 2100, and panoramas or portrait shots that would be cropped and stretched to fill the screen. Each photo shows its location, photographer and license. To change the set, edit the `CALIFORNIA` or `PENNSYLVANIA` list in `tools/build_photos.py` and run it again.
 
 ## Connecting AI assistants
 
@@ -50,7 +54,7 @@ Agents can place **cards** anywhere on the dashboard (text, lists, stats, progre
 
 The bridge stores tasks and the main goal in `~/.golden-hour/state.json` and pushes every change to open dashboards instantly. Assistants get these MCP tools:
 
-`get_guide`, `put_card`, `remove_card`, `list_cards`, `get_events`, `schedule`, `list_schedules`, `cancel_schedule`, `get_dashboard`, `list_tasks`, `add_tasks`, `update_task`, `complete_task`, `delete_task`, `clear_completed`, `set_main_goal`, `complete_main_goal`, `get_calendar`, `start_focus`, `stop_focus`, `play_sound`, `stop_sound`, `play_spotify`, `stop_spotify`, `set_metric`, `add_countdown`, `add_note`, `list_notes`, `next_photo`, `show_message`, `show_today_board`
+`get_guide`, `put_card`, `remove_card`, `list_cards`, `get_events`, `schedule`, `list_schedules`, `cancel_schedule`, `get_dashboard`, `list_tasks`, `add_tasks`, `update_task`, `complete_task`, `delete_task`, `clear_completed`, `set_main_goal`, `complete_main_goal`, `set_top_tasks`, `get_calendar`, `start_focus`, `stop_focus`, `play_sound`, `stop_sound`, `play_spotify`, `stop_spotify`, `set_metric`, `add_countdown`, `add_note`, `list_notes`, `next_photo`, `show_message`, `show_today_board`
 
 Tasks added by an assistant carry a small label (ChatGPT, Claude, Friday) so you can tell where they came from.
 
@@ -79,7 +83,9 @@ If a bridge is already running, the stdio process forwards to it, so everything 
 
 ### ChatGPT
 
-ChatGPT needs a public HTTPS address, so start the bridge with a tunnel (requires `cloudflared`):
+**Top three tasks, updated every hour.** The ChatGPT desktop app can keep the three tasks under the greeting up to date on a schedule, while your Mac is on and the app is open. [CONNECTING.md](CONNECTING.md) has the steps and the prompt.
+
+ChatGPT on the web needs a public HTTPS address, so start the bridge with a tunnel (requires `cloudflared`):
 
 ```bash
 node bridge/server.mjs --tunnel
@@ -99,7 +105,7 @@ Sign-in uses PKCE, so no client secret is stored anywhere. Assistants can then u
 
 ### REST
 
-Local requests need no token. Remote requests need `Authorization: Bearer <token>`. The token is printed at startup and saved in `~/.golden-hour/config.json`.
+Local requests need no token unless the bridge runs with `--public`. Remote requests need `Authorization: Bearer <token>`. The token is printed at startup and saved in `~/.golden-hour/config.json`.
 
 ```bash
 curl -X POST localhost:7788/api/tasks -H 'Content-Type: application/json' -d '{"title":"Book flights","list":"today"}'
@@ -119,6 +125,8 @@ Settings, Calendar: paste a private iCal link.
 - Google Calendar: open settings for a calendar, then copy "Secret address in iCal format".
 - Outlook: Settings, Calendar, Shared calendars, Publish a calendar, then copy the ICS link.
 
+Turn on the calendar panel in Settings, Calendar to keep your next five events on the dashboard in a frosted glass panel on the right. Drag the top to move it and the corner to resize it.
+
 Recurring events, time zones, exceptions and moved meetings are handled, and meeting links show a Join button.
 
 ## Project layout
@@ -131,6 +139,7 @@ extension/            Chrome extension (also served by the bridge at http://loca
   js/background.js    photos, rotation, credits, peek
   js/clock.js         clock, greeting, name prompt
   js/goal.js          main goal
+  js/top.js           top three tasks, set by an agent
   js/tasks.js         tasks panel
   js/focus.js         focus mode, timer, site blocker, tab stash
   js/sounds.js        Web Audio soundscapes
@@ -148,10 +157,16 @@ extension/            Chrome extension (also served by the bridge at http://loca
   js/below.js         switcher under the greeting, Launchpad
   js/stats.js         Focus Stats
   js/widgets.js       world clocks, countdowns, metrics
+  js/panel.js         movable, resizable glass panels
+  js/agenda.js        calendar panel
+  js/transit.js       bus times panel
+  js/cata.js          CATA live departures feed
   js/userphotos.js    your uploaded photos (IndexedDB)
   js/board.js         full-screen Today board
   js/bridge.js        sync with the local bridge
   sw.js               service worker for the site blocker
+setup/Setup.command   sets everything up on another Mac (npm run mac-setup)
+bridge/status.html    status page at /status
 bridge/server.mjs     REST + live updates + MCP, no dependencies
 core/canvas.mjs       agent cards, events, schedules (cron)
 bridge/AGENT_GUIDE.md what agents read: tools, card formats, design system
@@ -163,9 +178,10 @@ tools/build_photos.py rebuilds js/photos.js from Wikimedia Commons
 tools/build_icons.swift icons and the store promo tile
 tools/screenshots.mjs store screenshots (headless Chrome)
 tests/                unit tests (node:test) and the UI suite (headless Chrome)
-scripts/package.mjs   tests, then zips extension/ for the Web Store
+scripts/package.mjs   tests, then zips the committed extension/ for the Web Store
 docs/MAP.md           map of every screen, control, module, event and route
 store/LISTING.md      Web Store listing copy and permission justifications
+store/PUBLISHING.md   first upload, moving each Mac over, and updates
 PRIVACY.md            privacy policy
 ```
 
@@ -177,11 +193,13 @@ No dependencies to install. You need Node 18+ and Google Chrome.
 npm test
 ```
 
-Unit tests cover agent cards, events, cron schedules, the iCal parser, and the bridge over HTTP and MCP (including its security checks). The UI suite opens the dashboard in headless Chrome and clicks through every control: onboarding, clock menu, greeting, goal, the area under the greeting, Links, Tasks and the Today board, focus mode, Sounds, Notes, widgets, Focus Stats, weather, calendar, photo controls and peek, quotes, every settings section, keyboard shortcuts, agent cards and Balance mode. To watch it run, start `node tests/ui/serve.mjs` and open the printed URL.
+Unit tests cover agent cards, events, cron schedules, the iCal parser, the CATA departures parser, and the bridge over HTTP and MCP (including its security checks). The UI suite opens the dashboard in headless Chrome and clicks through every control: onboarding, clock menu, greeting, goal, the area under the greeting, Links, Tasks and the Today board, focus mode, Sounds, Notes, widgets, Focus Stats, weather, calendar, photo controls and peek, quotes, every settings section, keyboard shortcuts, agent cards, Balance mode and bus times. To watch it run, start `node tests/ui/serve.mjs` and open the printed URL.
 
 ## Publish to the Chrome Web Store
 
-1. `npm run package` runs every test, then writes `dist/golden-hour-<version>.zip`.
+Publish it as an unlisted item so every Mac installs it from one link and updates by itself. [store/PUBLISHING.md](store/PUBLISHING.md) has the steps for the first upload, moving each Mac from the unpacked copy, and each update.
+
+1. `npm run package` runs every test, then writes `dist/golden-hour-<version>.zip` from the committed `extension/` folder.
 2. Upload the zip in the Chrome Web Store developer dashboard and paste the copy, screenshots and permission justifications from `store/LISTING.md`.
 3. Privacy policy URL for the listing: https://gist.github.com/Ishaannarang22/60ef565f4714fb3bcf8701eb0a73251b (public copy of `PRIVACY.md`).
 

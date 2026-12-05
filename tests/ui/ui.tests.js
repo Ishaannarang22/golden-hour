@@ -114,6 +114,23 @@ export const TESTS = [
     await until(() => isOpen($('#focus')), 'goal mode');
   }],
 
+  ['Top three: waits for an agent, shows the tasks, checks off', async () => {
+    const { data, replaceData, on } = await modules('store');
+    click('.below-switch [data-mode="top"]');
+    await until(() => byText('.below.top-mode .pill-btn', 'Connect ChatGPT'), 'offers to connect');
+    replaceData({ ...data, top: { at: Date.now() - 12 * 60_000, source: 'chatgpt', items: [{ id: 't1', title: 'Submit the lab', why: 'Due 11:59 PM', done: false }, { id: 't2', title: 'Reply to Sam', why: '', done: false }, { id: 't3', title: 'Book flights', why: '', done: false }] } });
+    await until(() => $$('.top-row').length === 3 && $('.top-why').textContent === 'Due 11:59 PM', 'three tasks');
+    expect($('.top-when').textContent === 'ChatGPT · updated 12 min ago', `freshness, got ${$('.top-when').textContent}`);
+    let op;
+    const off = on('op', (o) => { op = o; });
+    click('.top-row .check');
+    await until(() => $('.top-row').classList.contains('done'), 'checked off');
+    off();
+    expect(op.type === 'top.done' && op.id === 't1' && op.done === true, 'tells the bridge');
+    click('.below-switch [data-mode="goal"]');
+    await until(() => isOpen($('#focus')) && $('.below.top-mode').hidden, 'back to the goal');
+  }],
+
   ['Links: open, add and remove a link', async () => {
     click('#links .tile');
     const pop = await until(() => $('.links-pop.open'), 'links popover');
@@ -413,6 +430,98 @@ export const TESTS = [
     expect(!('categories' in settings.photos), 'old key removed');
     expect(settings.photos.off.includes('goldengate') && settings.photos.off.includes('mine'), 'places that were off stay off');
     expect(!settings.photos.off.includes('parks') && !settings.photos.off.includes('philly'), 'kept and new places are on');
+  }],
+
+  ['Bus times: next buses live, direction switch, move, resize, more buses when taller, change stop', async () => {
+    const { settings, saveSettings } = await modules('store');
+    saveSettings({ show: { ...settings.show, transit: true }, transit: { stop: 511 } });
+    const rows = () => $$('.transit .tr-row:not(.leave)');
+    await until(() => rows().length === 3, 'three buses', 6000);
+    const routes = rows().map((r) => $('.tr-badge', r).textContent).join(',');
+    expect(routes === 'V,NV,V', `soonest first, got ${routes}`);
+    await until(() => $('.transit .tr-stop').textContent === 'Vairo Blvd at The Pointe', 'stop name without the direction');
+    const first = rows()[0];
+    expect(first.classList.contains('live') && $('.tr-sub', first).textContent.includes('2 min late'), 'tracked bus is live and late');
+    expect(/^\d:\d\d$/.test($('.tr-eta', first).textContent), `minutes and seconds under ten minutes, got ${$('.tr-eta', first).textContent}`);
+    expect(!rows()[1].classList.contains('live') && $('.tr-sub', rows()[1]).textContent.includes('Scheduled'), 'untracked bus is scheduled');
+    click(await until(() => byText('.tr-dir button', 'Outbound'), 'direction switch'));
+    await until(() => settings.transit.stop === 512 && rows().length === 1 && $('.tr-dest', rows()[0]).textContent.includes('Colonnade'), 'outbound side');
+    expect(!$('.transit .tr-note').hidden, 'a note when the stop lists fewer buses than fit');
+    click(byText('.tr-dir button', 'Inbound'));
+    await until(() => settings.transit.stop === 511 && rows().length === 3 && $('.transit .tr-note').hidden, 'back to the inbound side');
+
+    // Move by dragging the top, resize from the corner, double-click the top to put it back.
+    const ptr = (target, type, x, y) => target.dispatchEvent(new w.PointerEvent(type, { bubbles: true, button: 0, clientX: x, clientY: y }));
+    const head = $('.transit .gp-head');
+    const before = $('.transit').getBoundingClientRect();
+    ptr(head, 'pointerdown', before.left + 40, before.top + 10);
+    ptr(w, 'pointermove', before.left + 340, before.top + 110);
+    ptr(w, 'pointerup', before.left + 340, before.top + 110);
+    await until(() => settings.transit.x > 0 && settings.transit.y != null, 'position saved');
+    const moved = $('.transit').getBoundingClientRect();
+    expect(Math.abs(moved.left - before.left - 300) < 2 && Math.abs(moved.top - before.top - 100) < 2, `moved by the drag, got ${moved.left - before.left},${moved.top - before.top}`);
+    // Dragging the corner down two rows asks for five buses; the stop only has four, so a note says so.
+    const grip = () => $('.transit .gp-resize').getBoundingClientRect();
+    const down = 2 * 58;
+    let g = grip();
+    ptr($('.transit .gp-resize'), 'pointerdown', g.left + 5, g.top + 5);
+    ptr(w, 'pointermove', g.left + 5, g.top + 5 + down);
+    await until(() => rows().length === 4 && !$('.transit .tr-note').hidden, 'a fourth bus while dragging');
+    ptr(w, 'pointerup', g.left + 5, g.top + 5 + down);
+    await until(() => settings.transit.rows === 5 && settings.transit.scale === 1, 'row count saved, size unchanged');
+    expect($('.transit').getBoundingClientRect().height > moved.height + down * 0.9, 'panel got taller');
+    // A sideways drag makes it bigger and keeps the rows.
+    const tall = $('.transit').getBoundingClientRect();
+    g = grip();
+    ptr($('.transit .gp-resize'), 'pointerdown', g.left + 5, g.top + 5);
+    ptr(w, 'pointermove', g.left + 85, g.top + 5);
+    ptr(w, 'pointerup', g.left + 85, g.top + 5);
+    await until(() => settings.transit.scale > 1.2, 'size saved');
+    expect($('.transit').getBoundingClientRect().width > tall.width * 1.2 && settings.transit.rows === 5 && rows().length === 4, 'panel got bigger, same buses');
+    head.dispatchEvent(new w.MouseEvent('dblclick', { bubbles: true }));
+    await until(() => settings.transit.x == null && settings.transit.scale === 1 && !$('.transit').classList.contains('placed'), 'back to the default spot and size');
+    await until(() => rows().length === 3 && $('.transit .tr-note').hidden, 'back to three buses');
+
+    // Change the stop from the panel.
+    click('.transit .tr-stop');
+    const search = await until(() => !$('.transit .tr-pick').hidden && $('.transit .tr-search'), 'stop search');
+    type(search, 'pattee', false);
+    click(await until(() => byText('.transit .tr-results button', 'Pattee Transit Center'), 'search result'));
+    await until(() => settings.transit.stop === 1 && $('.transit .tr-pick').hidden && byText('.transit .gp-empty', 'No more buses'), 'new stop picked');
+    expect($('.transit .tr-stop').textContent === 'Pattee Transit Center' && !$$('.transit .tr-dir button').length, 'stop name, no direction switch');
+    saveSettings({ show: { ...settings.show, transit: false }, transit: { stop: 511 } });
+    await until(() => $('.transit').classList.contains('off'), 'hidden when switched off');
+  }],
+
+  ['Calendar panel: connect, events by day, join, move', async () => {
+    const { settings, saveSettings, emit } = await modules('store');
+    saveSettings({ show: { ...settings.show, agenda: true } });
+    await until(() => $('.agenda .cal-connect')?.textContent.includes('Connect a calendar'), 'offers to connect');
+    const [name, url] = $$('.agenda .cal-connect input');
+    name.value = 'School';
+    url.value = 'https://calendar.google.com/calendar/ical/test/basic.ics';
+    click(byText('.agenda .cal-connect button', 'Connect'));
+    await until(() => $$('.agenda .ag-row').length === 5, 'next five events', 6000);
+    const titles = $$('.agenda .ag-title').map((el) => el.textContent);
+    expect(titles[0] === 'Conference' && titles[1] === 'Standup', `today starts with the running all-day event, got ${titles.join(', ')}`);
+    expect($('.agenda .ag-day').textContent === 'Today', 'an event from an earlier day is listed under today');
+    const standup = $$('.agenda .ag-row')[1];
+    expect(standup.classList.contains('now') && $('.ag-join', standup).href === 'https://meet.google.com/abc', 'running meeting has a Join link');
+    expect($('.agenda .ag-more').textContent === '1 more this week', 'counts the rest');
+    expect($('.agenda .gp-foot').textContent === 'Updated just now', `freshness, got ${$('.agenda .gp-foot').textContent}`);
+    const before = $('.agenda').getBoundingClientRect();
+    const ptr = (target, type, x, y) => target.dispatchEvent(new w.PointerEvent(type, { bubbles: true, button: 0, clientX: x, clientY: y }));
+    ptr($('.agenda .gp-head'), 'pointerdown', before.left + 40, before.top + 10);
+    ptr(w, 'pointermove', before.left - 160, before.top - 40);
+    ptr(w, 'pointerup', before.left - 160, before.top - 40);
+    await until(() => settings.agenda.x > 0 && settings.transit.x == null, 'own position saved');
+    expect(Math.abs($('.agenda').getBoundingClientRect().left - before.left + 200) < 2, 'moved by the drag');
+    $('.agenda .gp-head').dispatchEvent(new w.MouseEvent('dblclick', { bubbles: true }));
+    await until(() => settings.agenda.x == null && !$('.agenda').classList.contains('placed'), 'back to the default spot');
+    settings.calendar.sources.length = 0;
+    saveSettings({ show: { ...settings.show, agenda: false } });
+    emit('calendar-sources');
+    await until(() => $('.agenda').classList.contains('off'), 'hidden when switched off');
   }],
 
   ['No uncaught errors during the whole run', async () => {

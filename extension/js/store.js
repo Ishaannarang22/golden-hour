@@ -13,6 +13,7 @@ export const DEFAULT_SETTINGS = {
   show: {
     links: true, focusButton: true, search: false, weather: true, focusStat: true,
     greeting: true, goal: true, quote: true, todo: true, calendar: true, sounds: true, notes: true, widgets: true,
+    transit: false, agenda: false,
   },
   photos: {
     frequency: 'daily',            // 'tab' | 'hourly' | 'daily'
@@ -51,11 +52,14 @@ export const DEFAULT_SETTINGS = {
   linksOpts: { newTab: false, stayOpen: false, bookmarksBar: false, iconsOnly: false, topSitesFolder: true, bookmarksManager: false },
   focusExtras: { showTasks: true, topTaskInCenter: false, countUp: false, showLinks: true, showCalendar: true, showWidgets: false },
   search: { engine: 'google' },
+  agenda: { x: null, y: null, scale: 1 },   // spot (0-1) and size of the calendar panel
+  transit: { stop: 511, x: null, y: null, scale: 1 },   // CATA stop id (511 = Vairo Blvd at The Pointe Inbound); spot (0-1) and size of the panel
 };
 
 const DEFAULT_DATA = {
   tasks: [],                       // {id, title, done, list:'today'|'inbox', createdAt, doneAt, source}
   goal: { text: '', date: '', done: false },
+  top: { items: [], at: 0, source: '' },   // top three, set by an agent: items [{id, title, why, done}]
   focusLog: {},                    // { 'YYYY-MM-DD': seconds }
   focusSessions: {},               // { 'YYYY-MM-DD': completed focus sessions }
   widgets: { clocks: [], countdowns: [], metrics: [] },
