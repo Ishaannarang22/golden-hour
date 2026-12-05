@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { nextCron, parseCron, putCard, removeCard, addEvent, takeEvents, ensure, addSchedule, runDue, pruneExpired } from '../../bridge/canvas.mjs';
+import { nextCron, parseCron, putCard, removeCard, addEvent, takeEvents, ensure, addSchedule, runDue, pruneExpired, nextWake } from '../../core/canvas.mjs';
 
 const at = (y, m, d, h, mi) => new Date(y, m - 1, d, h, mi);
 
@@ -68,4 +68,23 @@ test('schedules: one-off runs once, cron keeps going, bad input rejected', () =>
   assert.throws(() => addSchedule(s, { do: { type: 'task' } }), /exactly one/);
   assert.throws(() => addSchedule(s, { at: 'soon', do: { type: 'task' } }), /valid/);
   assert.throws(() => addSchedule(s, { at: new Date().toISOString(), do: { type: 'dance' } }), /do.type/);
+});
+
+test('cron runs in the given zone', () => {
+  const from = new Date(Date.UTC(2026, 11, 1, 12, 0));
+  assert.equal(nextCron('0 9 * * *', from, 'America/New_York').toISOString(), '2026-12-01T14:00:00.000Z');
+  assert.equal(nextCron('0 9 * * *', from, 'Asia/Tokyo').toISOString(), '2026-12-02T00:00:00.000Z');
+});
+test('cron is never earlier than from when clocks fall back', () => {
+  const from = new Date(Date.UTC(2026, 10, 1, 5, 45)); // 1:45 am EDT, before the repeat hour
+  assert.ok(nextCron('30 1 * * *', from, 'America/New_York') > from);
+});
+test('cron in a spring-forward gap runs at the later instant', () => {
+  const from = new Date(Date.UTC(2026, 2, 8, 0, 0));
+  assert.equal(nextCron('30 2 * * *', from, 'America/New_York').toISOString(), '2026-03-08T07:30:00.000Z');
+});
+test('nextWake is the earliest schedule or card expiry', () => {
+  const s = { cards: [{ id: 'a', expiresAt: '2026-12-01T10:00:00Z' }], schedules: [{ nextRun: '2026-12-01T09:00:00Z' }], events: [] };
+  assert.equal(nextWake(s), Date.parse('2026-12-01T09:00:00Z'));
+  assert.equal(nextWake({ cards: [], schedules: [], events: [] }), null);
 });

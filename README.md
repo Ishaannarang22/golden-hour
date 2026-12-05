@@ -153,7 +153,7 @@ extension/            Chrome extension (also served by the bridge at http://loca
   js/bridge.js        sync with the local bridge
   sw.js               service worker for the site blocker
 bridge/server.mjs     REST + live updates + MCP, no dependencies
-bridge/canvas.mjs     agent cards, events, schedules (cron)
+core/canvas.mjs       agent cards, events, schedules (cron)
 bridge/AGENT_GUIDE.md what agents read: tools, card formats, design system
 extension/card.html   sandboxed frame for agent HTML cards
 extension/css/kit.css design kit for agent UI

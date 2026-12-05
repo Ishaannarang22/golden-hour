@@ -4,7 +4,7 @@ An internal map of where everything lives and how it connects. It describes the 
 
 ## 1. Overview
 
-Golden Hour is a Chrome new-tab page (`extension/index.html`) built from plain ES modules with no build step. `extension/js/app.js` boots every module in order. Modules share state through `extension/js/store.js`: `settings` (local only) and `data` (synced), both saved in `localStorage` under the `gh.` prefix (mirrored to `chrome.storage.local` as a backup in the extension), plus a tiny event bus (`on` / `emit`). A zero-dependency Node bridge (`bridge/server.mjs`) keeps the synced `data` in `~/.golden-hour/state.json`, pushes changes to every open dashboard over Server-Sent Events, and exposes the same operations to AI agents over MCP (stdio or HTTP) and plain REST. `bridge/canvas.mjs` holds the agent-only logic: cards, user events and cron schedules. The bridge also serves the `extension/` folder at `http://localhost:7788`, so the same dashboard runs in a normal browser tab. The extension's service worker (`extension/sw.js`) only does the focus site blocker. Agent HTML cards run in a sandboxed frame (`extension/card.html`).
+Golden Hour is a Chrome new-tab page (`extension/index.html`) built from plain ES modules with no build step. `extension/js/app.js` boots every module in order. Modules share state through `extension/js/store.js`: `settings` (local only) and `data` (synced), both saved in `localStorage` under the `gh.` prefix (mirrored to `chrome.storage.local` as a backup in the extension), plus a tiny event bus (`on` / `emit`). A zero-dependency Node bridge (`bridge/server.mjs`) keeps the synced `data` in `~/.golden-hour/state.json`, pushes changes to every open dashboard over Server-Sent Events, and exposes the same operations to AI agents over MCP (stdio or HTTP) and plain REST. `core/canvas.mjs` holds the agent-only logic: cards, user events and cron schedules. The bridge also serves the `extension/` folder at `http://localhost:7788`, so the same dashboard runs in a normal browser tab. The extension's service worker (`extension/sw.js`) only does the focus site blocker. Agent HTML cards run in a sandboxed frame (`extension/card.html`).
 
 ```mermaid
 flowchart LR
@@ -529,7 +529,7 @@ A 20 s `setInterval` at the bottom of `bridge/server.mjs`: `canvas.pruneExpired(
 
 ## 10. Agent cards pipeline
 
-1. Agent calls `put_card` (MCP or `POST /api/tools/put_card`). `callTool` runs `canvas.putCard(state, card, agent)` in `bridge/canvas.mjs`:
+1. Agent calls `put_card` (MCP or `POST /api/tools/put_card`). `callTool` runs `canvas.putCard(state, card, agent)` in `core/canvas.mjs`:
    - `clean` validates `place` (stack, center, tile, overlay), `kind` (text, list, stat, progress, chart, html), `accent`, html length (120,000), items (50), actions (4), chart type, dates; turns `ttlMinutes` into `expiresAt`; normalizes items and actions; sets `agent`.
    - Same `id` merges into the existing card. New cards get defaults `place: 'stack'`, `kind: 'text'`, `dismissible: true`, `priority: 'normal'`, plus `createdAt`/`updatedAt`. Max 40 cards.
 2. `commit()` writes and broadcasts SSE `state`; `bridge.js` calls `replaceData`, which emits `data`.
@@ -651,7 +651,7 @@ Release:
 
 ## Known issues
 
-- **Hosted bridge time zone.** The bridge uses its own clock and time zone for "today" (`today()` in `bridge/server.mjs`, used by `setGoal`, `goalDone`, `summary`) and for cron (`nextCron` in `bridge/canvas.mjs`). If the bridge's zone differs from the browser's, an agent-set goal can carry a date the dashboard does not treat as today, and cron fires at the wrong local hour. Mitigation: set `TZ` (the `Dockerfile` defaults to `TZ=UTC`).
+- **Hosted bridge time zone.** The bridge uses its own clock and time zone for "today" (`today()` in `bridge/server.mjs`, used by `setGoal`, `goalDone`, `summary`) and for cron (`nextCron` in `core/canvas.mjs`). If the bridge's zone differs from the browser's, an agent-set goal can carry a date the dashboard does not treat as today, and cron fires at the wrong local hour. Mitigation: set `TZ` (the `Dockerfile` defaults to `TZ=UTC`).
 - **Clock skew.** Sync is "newest `updatedAt` wins" (`onServerState` in `bridge.js`, `PUT /api/state` in `server.mjs`), comparing the browser's clock with the bridge's. With a hosted bridge and a skewed clock, a dashboard can keep pushing its whole copy, or have its offline edits rejected.
 - **Offline push is wholesale.** `PUT /api/state` replaces tasks, goal, focus logs, widgets and notes with the client copy when it is newer, so agent changes made while the dashboard was offline are dropped. Cards and schedules are not part of the push.
 - **Bookmarks listeners.** `initBookmarks` attaches `chrome.bookmarks` change listeners only if the permission was already granted at page load, so after first enabling the bar, edits to bookmarks show up only after a reload.

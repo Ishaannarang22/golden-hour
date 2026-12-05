@@ -47,12 +47,17 @@ export function dayIn(tz, ms = Date.now()) {
   return `${String(y).padStart(4, '0')}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
 }
 
-// Epoch ms of a wall-clock time in a zone. A time inside a spring-forward gap lands an hour later.
+// Epoch ms of a wall-clock time in a zone. A repeated (fall-back) time resolves to its first
+// occurrence. A time inside a spring-forward gap resolves to the later instant, so a job
+// scheduled for that wall time never runs before it.
 export function zonedToUtc({ y, mo, d, h, mi }, tz) {
   const guess = Date.UTC(y, mo - 1, d, h, mi);
   const off = (ms) => {
     const f = zonedFields(ms, tz);
     return Date.UTC(f.y, f.mo - 1, f.d, f.h, f.mi) - Math.floor(ms / 60_000) * 60_000;
   };
-  return guess - off(guess - off(guess));
+  const DAY = 86_400_000;
+  const candidates = [...new Set([off(guess - DAY), off(guess + DAY)])].map((o) => guess - o).sort((a, b) => a - b);
+  const exact = candidates.find((t) => off(t) === guess - t);
+  return exact ?? candidates[candidates.length - 1];
 }

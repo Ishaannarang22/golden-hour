@@ -31,3 +31,15 @@ test('safeZone falls back to UTC and uid is url-safe', () => {
 test('localTimeZone returns a zone Intl accepts', () => {
   assert.equal(safeZone(localTimeZone()), localTimeZone());
 });
+
+test('zonedToUtc: a spring-forward gap resolves to the later instant', () => {
+  assert.equal(zonedToUtc({ y: 2026, mo: 3, d: 8, h: 2, mi: 30 }, 'America/New_York'), Date.UTC(2026, 2, 8, 7, 30));
+});
+
+test('zonedToUtc: a repeated fall-back time resolves to the first occurrence', () => {
+  assert.equal(zonedToUtc({ y: 2026, mo: 11, d: 1, h: 1, mi: 30 }, 'America/New_York'), Date.UTC(2026, 10, 1, 5, 30));
+});
+
+test('zonedFields reports hour 0 at midnight, not 24', () => {
+  assert.equal(zonedFields(Date.UTC(2026, 11, 1, 5, 0), 'America/New_York').h, 0);
+});

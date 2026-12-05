@@ -16,7 +16,7 @@ import readline from 'node:readline';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { parseICS } from '../extension/js/ics.js';
-import * as canvas from './canvas.mjs';
+import * as canvas from '../core/canvas.mjs';
 
 const args = new Set(process.argv.slice(2));
 const STDIO = args.has('--stdio');

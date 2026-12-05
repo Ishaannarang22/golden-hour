@@ -1,9 +1,9 @@
 // Agent canvas: cards agents place on the dashboard, events the user sends back, and schedules.
 // Pure logic over the shared `state` object; server.mjs wires it to storage, SSE and MCP.
 
-import crypto from 'node:crypto';
+import { uid } from './ids.mjs';
+import { localTimeZone, zonedFields, zonedToUtc } from './time.mjs';
 
-const uid = () => crypto.randomBytes(6).toString('base64url');
 export const PLACES = ['stack', 'center', 'tile', 'overlay'];
 export const KINDS = ['text', 'list', 'stat', 'progress', 'chart', 'html'];
 export const ACCENTS = ['sage', 'sun', 'sky', 'rose', 'sand', 'none'];
@@ -88,7 +88,7 @@ export function takeEvents(state, { agent, peek = false } = {}) {
 }
 
 // ---------------------------------------------------------------- schedules
-// Cron: "min hour day-of-month month day-of-week" in local time. Supports * , - and /.
+// Cron: "min hour day-of-month month day-of-week" in the given time zone (default: this machine's). Supports * , - and /.
 function field(spec, min, max) {
   const out = new Set();
   for (const part of spec.split(',')) {
@@ -107,33 +107,40 @@ export function parseCron(expr) {
   const dow = field(f[4].replace(/\b7\b/g, '0'), 0, 6);
   return { min: field(f[0], 0, 59), hour: field(f[1], 0, 23), dom: field(f[2], 1, 31), mon: field(f[3], 1, 12), dow, domAny: f[2] === '*', dowAny: f[4] === '*' };
 }
-export function nextCron(expr, from = new Date()) {
+export function nextCron(expr, from = new Date(), timeZone = localTimeZone()) {
   const c = parseCron(expr);
-  const d = new Date(from);
-  d.setSeconds(0, 0);
-  d.setMinutes(d.getMinutes() + 1);
+  const fromMs = new Date(from).getTime();
+  // A "wall clock" Date: its UTC fields hold the zone's local fields, so stepping it never hits a DST jump.
+  const f = zonedFields(fromMs, timeZone);
+  const w = new Date(Date.UTC(f.y, f.mo - 1, f.d, f.h, f.mi));
+  w.setUTCMinutes(w.getUTCMinutes() + 1);
   for (let i = 0; i < 366 * 24 * 60; i++) {
+    const dow = w.getUTCDay();
+    const dom = w.getUTCDate();
     const dayOk = c.domAny && c.dowAny ? true
-      : c.domAny ? c.dow.has(d.getDay())
-        : c.dowAny ? c.dom.has(d.getDate())
-          : c.dom.has(d.getDate()) || c.dow.has(d.getDay());
-    if (c.mon.has(d.getMonth() + 1) && dayOk && c.hour.has(d.getHours()) && c.min.has(d.getMinutes())) return d;
-    if (!c.mon.has(d.getMonth() + 1) || !dayOk) { d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + 1); continue; }
-    if (!c.hour.has(d.getHours())) { d.setMinutes(0); d.setHours(d.getHours() + 1); continue; }
-    d.setMinutes(d.getMinutes() + 1);
+      : c.domAny ? c.dow.has(dow)
+        : c.dowAny ? c.dom.has(dom)
+          : c.dom.has(dom) || c.dow.has(dow);
+    if (c.mon.has(w.getUTCMonth() + 1) && dayOk && c.hour.has(w.getUTCHours()) && c.min.has(w.getUTCMinutes())) {
+      const t = zonedToUtc({ y: w.getUTCFullYear(), mo: w.getUTCMonth() + 1, d: dom, h: w.getUTCHours(), mi: w.getUTCMinutes() }, timeZone);
+      if (t > fromMs) return new Date(t);
+    }
+    if (!c.mon.has(w.getUTCMonth() + 1) || !dayOk) { w.setUTCHours(0, 0, 0, 0); w.setUTCDate(dom + 1); continue; }
+    if (!c.hour.has(w.getUTCHours())) { w.setUTCMinutes(0); w.setUTCHours(w.getUTCHours() + 1); continue; }
+    w.setUTCMinutes(w.getUTCMinutes() + 1);
   }
   throw new Error('That cron expression never runs within a year');
 }
 
 const DO_TYPES = ['card', 'message', 'task'];
-export function addSchedule(state, { at, cron, do: action, name }, agent) {
+export function addSchedule(state, { at, cron, do: action, name }, agent, timeZone = localTimeZone()) {
   if (!action || !DO_TYPES.includes(action.type)) throw new Error(`do.type must be one of ${DO_TYPES.join(', ')}`);
   if (!at === !cron) throw new Error('Give exactly one of `at` (date-time) or `cron`');
   let nextRun;
   if (at) {
     nextRun = new Date(at);
     if (Number.isNaN(nextRun.getTime())) throw new Error('at is not a valid date-time');
-  } else nextRun = nextCron(cron);
+  } else nextRun = nextCron(cron, new Date(), timeZone);
   const s = { id: uid(), name: name ? String(name) : '', agent: agent || 'Agent', at: at || undefined, cron: cron || undefined, do: action, nextRun: nextRun.toISOString(), runs: 0 };
   state.schedules.push(s);
   return s;
@@ -146,7 +153,7 @@ export function cancelSchedule(state, id) {
 }
 
 // Runs due schedules. `run(schedule)` performs the action; returns true if anything changed.
-export function runDue(state, run) {
+export function runDue(state, run, timeZone = localTimeZone()) {
   const now = Date.now();
   let changed = false;
   for (const s of [...state.schedules]) {
@@ -154,9 +161,18 @@ export function runDue(state, run) {
     try { run(s); } catch (e) { s.lastError = e.message; }
     s.runs += 1;
     s.lastRun = new Date().toISOString();
-    if (s.cron) s.nextRun = nextCron(s.cron).toISOString();
+    if (s.cron) s.nextRun = nextCron(s.cron, new Date(), timeZone).toISOString();
     else cancelSchedule(state, s.id);
     changed = true;
   }
   return changed;
+}
+
+// Earliest moment something needs attention: a schedule's next run or a card's expiry, in epoch ms.
+export function nextWake(state) {
+  const times = [
+    ...(state.schedules || []).map((s) => Date.parse(s.nextRun)),
+    ...(state.cards || []).map((c) => (c.expiresAt ? Date.parse(c.expiresAt) : NaN)),
+  ].filter((t) => !Number.isNaN(t));
+  return times.length ? Math.min(...times) : null;
 }
