@@ -11,6 +11,7 @@ function fakeStorage() {
     async get(key) { return map.has(key) ? structuredClone(map.get(key)) : undefined; },
     async put(key, value) { log.puts.push(key); map.set(key, structuredClone(value)); },
     async delete(keys) {
+      if (Array.isArray(keys) && keys.length > 128) throw new Error('too many keys');
       for (const k of [].concat(keys)) { log.deletes.push(k); map.delete(k); }
     },
     async list({ prefix = '' } = {}) {
@@ -63,4 +64,16 @@ test('storage: over the size cap throws a clear error and keeps the old copy', a
   big.cards.push({ id: 'huge', title: 'x'.repeat(MAX_BYTES) });
   await assert.rejects(store.save(big), /over 5 MB/);
   assert.deepEqual(await createStore(st).load(), sample());
+});
+
+test('storage: removing more than 128 cards in one save deletes them in chunks', async () => {
+  const st = fakeStorage();
+  const store = createStore(st);
+  const s = createState();
+  s.cards = Array.from({ length: 300 }, (_, i) => ({ id: `c${i}`, title: `Card ${i}` }));
+  await store.save(s);
+  s.cards = s.cards.slice(0, 5);
+  await store.save(s);
+  assert.equal((await createStore(st).load()).cards.length, 5);
+  assert.equal([...st.map.keys()].filter((k) => k.startsWith('card:')).length, 5);
 });

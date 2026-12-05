@@ -5,6 +5,7 @@ import { createState } from '../../core/dashboard.mjs';
 
 export const MAX_BYTES = 5_000_000;
 const OVER_CAP = 'Your Golden Hour data is over 5 MB. Remove some cards or notes and try again.';
+const MAX_KEYS_PER_CALL = 128; // Durable Object limit for multi-key delete
 const CARD_PREFIX = 'card:';
 
 export function createStore(storage) {
@@ -41,7 +42,9 @@ export function createStore(storage) {
     const removed = [...saved.keys()].filter((k) => !next.has(k));
     await storage.put('doc', doc);
     for (const [key, card] of changed) await storage.put(key, card);
-    if (removed.length) await storage.delete(removed);
+    for (let i = 0; i < removed.length; i += MAX_KEYS_PER_CALL) {
+      await storage.delete(removed.slice(i, i + MAX_KEYS_PER_CALL));
+    }
     saved = next;
   }
 
