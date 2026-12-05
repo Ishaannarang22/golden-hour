@@ -61,7 +61,7 @@ async function loadWithCloud({ enabled = true, session = SESSION } = {}) {
   localStorage.setItem('gh.settings', JSON.stringify(saved));
   if (session) localStorage.setItem('gh-cloud-session', JSON.stringify(session));
   else localStorage.removeItem('gh-cloud-session');
-  localStorage.removeItem('gh.cloudQueue');
+  ['gh.cloudQueue', 'gh.cloudPendingMode', 'gh.cloudImport'].forEach((k) => localStorage.removeItem(k));
   await load();
 }
 async function addTask(title) {
@@ -655,6 +655,61 @@ export const TESTS = [
     expect(w.__ghCloudFetches.some((u) => u === 'https://golden.ishaannarang.xyz/auth/session'), 'checked the session');
     await sleep(2500);
     expect(w.__ghSockets.length === 3, 'stopped trying');
+    store.saveSettings({ cloud: { enabled: false, lastSub: '' } });
+  }],
+
+  ['Cloud: a first sign-in merge survives a reload', async () => {
+    await loadWithCloud();
+    await until(() => w.__ghSockets[0], 'a socket');
+    await addTask('Made before sign-in');
+    (await modules('cloud')).connect('merge');
+    expect(localStorage.getItem('gh.cloudPendingMode') === 'merge', 'merge remembered');
+    await load();
+    const ws = await until(() => w.__ghSockets[0], 'a socket after the reload');
+    const store = await modules('store');
+    ws.open();
+    const hello = await until(() => ws.sent[0], 'hello');
+    expect(hello.t === 'hello' && hello.mode === 'merge' && hello.data?.tasks.some((t) => t.title === 'Made before sign-in'), `hello ${JSON.stringify(hello).slice(0, 200)}`);
+    expect(!ws.sent.some((m) => m.t === 'ops') && !cloudQueue().length, 'the merge data carries the queue');
+    // The state sent on connect is from before the merge: it must not replace the local tasks.
+    ws.serverSend({ t: 'state', state: { ...store.data, tasks: [] } });
+    expect(store.data.tasks.some((t) => t.title === 'Made before sign-in'), 'local tasks survive');
+    expect(localStorage.getItem('gh.cloudPendingMode') === 'merge', 'still waiting for the merge');
+    const fromCloud = { id: 'cloud2', title: 'Already in the cloud', done: false, list: 'today', createdAt: Date.now(), doneAt: null, source: 'claude' };
+    ws.serverSend({ t: 'state', state: { ...store.data, tasks: [...store.data.tasks, fromCloud] } });
+    await until(() => store.data.tasks.some((t) => t.id === 'cloud2'), 'merged state applied');
+    expect(store.data.tasks.some((t) => t.title === 'Made before sign-in'), 'local task kept in the merge');
+    expect(!localStorage.getItem('gh.cloudPendingMode'), 'pending merge cleared');
+  }],
+
+  ['Cloud: refused ops are sent again, and dropped when they never pass', async () => {
+    await loadWithCloud();
+    const ws = await until(() => w.__ghSockets[0], 'a socket');
+    const store = await modules('store');
+    ws.open();
+    const opsWith = (title) => ws.sent.filter((m) => m.t === 'ops' && m.ops.some((o) => o.task?.title === title));
+    // A rate limit: the same ops go again after 10 s, and an ack ends it.
+    await addTask('Refused once');
+    const [first] = await until(() => opsWith('Refused once').length === 1 && opsWith('Refused once'), 'ops sent');
+    ws.serverSend({ t: 'error', message: 'Too many requests. Try again in a minute.' });
+    ws.serverSend({ t: 'state', state: { ...store.data, tasks: [] } });
+    expect(store.data.tasks.some((t) => t.title === 'Refused once'), 'state held while the op is unacked');
+    const again = await until(() => opsWith('Refused once')[1], 'resent after a wait', 15_000);
+    expect(again.ops[0].opId === first.ops[0].opId, 'same op, same id');
+    ws.serverSend({ t: 'ack', opIds: [first.ops[0].opId] });
+    await until(() => !cloudQueue().length, 'queue empty after the ack');
+    // Over the 5 MB cap: refused, resent 3 times (10, 20, 40 s), then dropped for the server copy.
+    await addTask('Too big');
+    for (let i = 1; i <= 4; i++) {
+      await until(() => opsWith('Too big').length === i, `send ${i}`, 45_000);
+      ws.serverSend({ t: 'error', message: 'Your Golden Hour data is over 5 MB. Remove some cards or notes and try again.' });
+    }
+    expect(!cloudQueue().length, 'queue dropped');
+    expect(ws.sent.at(-1).t === 'hello' && ws.sent.at(-1).mode === 'replay', 'asks for the server copy');
+    ws.serverSend({ t: 'state', state: { ...store.data, tasks: store.data.tasks.filter((t) => t.title !== 'Too big') } });
+    await until(() => !store.data.tasks.some((t) => t.title === 'Too big'), 'tab shows the server copy');
+    await sleep(12_000);
+    expect(opsWith('Too big').length === 4, 'no more resends');
     store.saveSettings({ cloud: { enabled: false, lastSub: '' } });
   }],
 
