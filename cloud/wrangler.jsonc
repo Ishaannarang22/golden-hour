@@ -5,7 +5,7 @@
   "routes": [{ "pattern": "golden.ishaannarang.xyz", "custom_domain": true }],
   "durable_objects": { "bindings": [{ "name": "USER_DASH", "class_name": "UserDash" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["UserDash"] }],
-  // Placeholder id; Task 12 replaces it with the real namespace id.
+  // Placeholder id: put the id from `wrangler kv namespace create OAUTH_KV` here before deploying (README, Deploy).
   "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "00000000000000000000000000000000" }],
   "assets": { "directory": "./public" },
   // Sign-in routes write to KV without a sign-in, so each IP gets 20 a minute (see auth.mjs).

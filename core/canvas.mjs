@@ -1,5 +1,6 @@
 // Agent canvas: cards agents place on the dashboard, events the user sends back, and schedules.
-// Pure logic over the shared `state` object; server.mjs wires it to storage, SSE and MCP.
+// Pure logic over the shared `state` object; the bridge (bridge/server.mjs) and the cloud
+// (cloud/src/user-dash.mjs) wire it to their storage, open tabs and MCP.
 
 import { uid } from './ids.mjs';
 import { localTimeZone, zonedFields, zonedToUtc } from './time.mjs';

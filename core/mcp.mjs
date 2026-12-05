@@ -1,6 +1,7 @@
 // MCP over JSON-RPC: the one handler the bridge and the cloud share. Transport-free: callers pass
-// the parsed body, a per-connection `session` ({client}) and Task 3's ctx plus:
-//   { kit, version, defaultClient }   kit is the design kit CSS, defaultClient names a caller with no clientInfo.
+// the parsed body, a per-connection `session` ({client}) and the ctx described in dashboard.mjs.
+// This file uses its kit (the design kit CSS), version and defaultClient (names a caller with no
+// clientInfo), and adds agent and source for each tool call.
 
 import { TOOLS, callTool, displayAgent, sourceFor } from './dashboard.mjs';
 

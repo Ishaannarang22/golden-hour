@@ -6,26 +6,22 @@
 // from the last hello or presence) and "calendar" ({at, events}, the tab's 7-day snapshot).
 import { DurableObject } from 'cloudflare:workers';
 import * as canvas from '../../core/canvas.mjs';
-import { createState, publicState, runSchedule } from '../../core/dashboard.mjs';
+import { createState, runSchedule } from '../../core/dashboard.mjs';
 import { handleRpc } from '../../core/mcp.mjs';
 import { createStore } from './storage.mjs';
-import { handleSyncMessage, messageType, syncError } from './sync.mjs';
+import { handleSyncMessage, isObject, messageType, stateMessage, syncError } from './sync.mjs';
 import { createLimiter } from './limits.mjs';
-import { SESSION_HEADER } from './auth-utils.mjs';
+import { SESSION_HEADER, SYNC_PROTOCOL } from './auth-utils.mjs';
 import GUIDE from '../../bridge/AGENT_GUIDE.md';
 import KIT from '../../extension/css/kit.css';
 
 const VERSION = '1.0.0';
-const PROTOCOL = 'golden-hour';
 const BUSY = 'Too many requests. Try again in a minute.';
 const MCP_PER_MINUTE = 120;
 const SYNC_PER_MINUTE = 600;
 const PRESENCE_MS = 90_000;
 const MAX_SESSIONS = 100;
 const RETRY_FAILED_ALARM_MS = 5 * 60_000;
-
-const stateMessage = (state) => ({ t: 'state', state: publicState(state) });
-const isObject = (v) => v != null && typeof v === 'object' && !Array.isArray(v);
 
 export class UserDash extends DurableObject {
   constructor(ctx, env) {
@@ -185,7 +181,7 @@ export class UserDash extends DurableObject {
     // Set by the Worker from the session that opened the socket (see closeSession).
     server.serializeAttachment({ session: request.headers.get(SESSION_HEADER) || '' });
     server.send(JSON.stringify(stateMessage(this.state)));
-    return new Response(null, { status: 101, webSocket: client, headers: { 'Sec-WebSocket-Protocol': PROTOCOL } });
+    return new Response(null, { status: 101, webSocket: client, headers: { 'Sec-WebSocket-Protocol': SYNC_PROTOCOL } });
   }
 
   async webSocketMessage(ws, raw) {

@@ -1,7 +1,10 @@
 // Dashboard core: the synced state, the ops the dashboard sends, and the agent tools.
 // Pure logic over a `state` object and the user's time zone. The bridge and the cloud each
 // pass a `ctx` that wires it to their storage and open tabs:
-//   { state, timeZone, agent, source, guide, commit(), command(cmd), tabsOpen(), presence(), calendar(days) }
+//   { state, timeZone, guide, kit, version, defaultClient,
+//     commit(), command(cmd), tabsOpen(), presence(), calendar(days) }
+// kit, version and defaultClient are for core/mcp.mjs, which adds agent and source (who is
+// calling) before each tool call.
 
 import * as canvas from './canvas.mjs';
 import { uid } from './ids.mjs';

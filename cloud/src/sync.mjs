@@ -15,11 +15,11 @@ import { applyTopChecks, cleanSynced, mergeFirstSignIn, topChecks } from './merg
 
 const MAX_CALENDAR_EVENTS = 200;
 
-const stateMessage = (state) => ({ t: 'state', state: publicState(state) });
+export const stateMessage = (state) => ({ t: 'state', state: publicState(state) });
 export const syncError = (code, message, re) => ({ t: 'error', code, message, ...(re ? { re } : {}) });
 // The type of a tab's message, for `re`: a short string or nothing.
 export const messageType = (msg) => (typeof msg?.t === 'string' ? msg.t.slice(0, 20) : undefined);
-const isObject = (v) => v != null && typeof v === 'object' && !Array.isArray(v);
+export const isObject = (v) => v != null && typeof v === 'object' && !Array.isArray(v);
 const text = (v, max) => (v == null ? '' : String(v).slice(0, max));
 const time = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : typeof v === 'string' && v ? v.slice(0, 40) : null);
 
