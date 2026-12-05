@@ -84,9 +84,10 @@ export function initBridge() {
   on('photo', presence);
   on('spotify-now', presence);
   setInterval(presence, 30_000);
-  let lastUrl = settings.bridge.url + settings.bridge.token + settings.bridge.enabled;
+  // bridgeConfig().enabled, not settings.bridge.enabled: turning on cloud sync turns the bridge off too.
+  let lastUrl = settings.bridge.url + settings.bridge.token + bridgeConfig().enabled;
   on('settings', () => {
-    const now = settings.bridge.url + settings.bridge.token + settings.bridge.enabled;
+    const now = settings.bridge.url + settings.bridge.token + bridgeConfig().enabled;
     if (now === lastUrl) return;
     lastUrl = now;
     es?.close();

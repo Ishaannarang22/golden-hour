@@ -14,7 +14,7 @@
   "rules": [{ "type": "Text", "globs": ["**/*.md", "**/*.css"], "fallthrough": true }],
   "vars": {
     "PUBLIC_ORIGIN": "https://golden.ishaannarang.xyz",
-    // Placeholder; Task 11 fills in the extension id.
-    "EXTENSION_IDS": "EXTENSION_ID_PLACEHOLDER"
+    // Extension ids that may sign in, comma-separated. The dev id comes from the "key" in extension/manifest.json.
+    "EXTENSION_IDS": "moebefmmgjkahejhjffdgnbofgidegpp"
   }
 }

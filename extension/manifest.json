@@ -3,6 +3,7 @@
   "name": "Golden Hour: Calm New Tab",
   "short_name": "Golden Hour",
   "version": "1.0.0",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA7v3BisjacJ3ya2jYvygyEdSs7sxZ2sp12kFK7R/RHQJwFod9jjCGZKv8yMf2t24JooSZoQIHeET8BjUgIj2hdn9IYHUW/lpXJ5g4IAzbWk2oah2snpTQMck8GaNC884HdPJzErpgm8JZi/ChnDlrnQ8zl6Ew/503K34EeaqTCtD+5vuaUEVRc2n5cDilfSEUJs9/dqHqfqA5BrjTYn4j3ThE+VDVc+ptXM1tPsVdDB5+ofTQCG4e99+8cP6ysp07UY9JuscaQzu6smTdEW+ROn9rBumHlRwhBIXxI5e7XHlc0/S1WyHO2VyRg7iOf0tEr5w9rFQGTB+hKuy3okW9CQIDAQAB",
   "description": "A calm new tab with California and Pennsylvania photos: big clock, daily goal, tasks, focus timer, sounds, weather and AI agents.",
   "icons": {
     "16": "icons/icon16.png",

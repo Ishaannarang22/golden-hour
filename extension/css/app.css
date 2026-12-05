@@ -114,6 +114,7 @@ body.peek #scrim { background: rgba(0, 0, 0, 0); }
 .btn:hover { background: rgba(255, 255, 255, 0.2); }
 .btn.primary { background: var(--accent-strong); }
 .btn.primary:hover { background: #6d9a7a; }
+.btn:disabled { opacity: 0.5; cursor: default; pointer-events: none; }
 .icon-btn {
   width: 30px; height: 30px; border-radius: 50%;
   display: inline-flex; align-items: center; justify-content: center;

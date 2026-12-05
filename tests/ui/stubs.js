@@ -51,18 +51,26 @@
     [/geocoding-api\.open-meteo\.com\/v1\/search/, () => ({ results: [{ name: 'Kyoto', admin1: 'Kyoto', country: 'Japan', timezone: 'Asia/Tokyo', latitude: 35, longitude: 135.7 }] })],
   ];
   // The hosted service. Every request to it is recorded, so a test can prove none happen when the
-  // cloud is off. /auth/session answers with window.__ghSessionStatus (200 unless a test changes it).
+  // cloud is off: the URL in window.__ghCloudFetches, and {method, path, auth} in __ghCloudCalls.
+  // /auth/session answers with window.__ghSessionStatus (200 unless a test changes it). Other routes
+  // answer with window.__ghCloudStatus['METHOD /path'], or 404.
   const CLOUD = 'https://golden.ishaannarang.xyz';
   window.__ghCloudFetches = [];
+  window.__ghCloudCalls = [];
   window.__ghSessionStatus = 200;
+  window.__ghCloudStatus = {};
   const realFetch = window.fetch.bind(window);
   window.fetch = (input, init) => {
     const url = String(input?.url || input);
     if (url.startsWith(CLOUD)) {
       window.__ghCloudFetches.push(url);
-      const status = url.startsWith(`${CLOUD}/auth/session`) ? window.__ghSessionStatus : 404;
+      const method = (init?.method || input?.method || 'GET').toUpperCase();
+      const path = new URL(url).pathname;
+      const auth = new Headers(init?.headers || input?.headers).get('Authorization');
+      window.__ghCloudCalls.push({ method, path, auth });
+      const status = path === '/auth/session' ? window.__ghSessionStatus : window.__ghCloudStatus[`${method} ${path}`] ?? 404;
       const body = status === 200 ? { email: 'test@example.com', sub: 'test-sub' } : { error: 'unauthorized' };
-      return Promise.resolve(new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } }));
+      return Promise.resolve(new Response(status === 204 ? null : JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } }));
     }
     const hit = fixtures.find(([re]) => re.test(url));
     const body = hit?.[1]();

@@ -55,15 +55,42 @@ async function load() {
 // Cloud sync: the sign-in session lives in localStorage under the test page, settings switch it on.
 const SESSION = { token: 'test-token', email: 'test@example.com', sub: 'test-sub', name: 'Test' };
 const cloudQueue = () => JSON.parse(localStorage.getItem('gh.cloudQueue') || '[]');
-async function loadWithCloud({ enabled = true, session = SESSION } = {}) {
+async function loadWithCloud({ enabled = true, session = SESSION, lastSub = '', bridge } = {}) {
   const saved = JSON.parse(localStorage.getItem('gh.settings') || '{}');
-  saved.cloud = { enabled, lastSub: '' };
+  saved.cloud = { enabled, lastSub };
+  if (bridge) saved.bridge = { ...saved.bridge, ...bridge };
   localStorage.setItem('gh.settings', JSON.stringify(saved));
   if (session) localStorage.setItem('gh-cloud-session', JSON.stringify(session));
   else localStorage.removeItem('gh-cloud-session');
   ['gh.cloudQueue', 'gh.cloudPendingMode'].forEach((k) => localStorage.removeItem(k));
   await load();
 }
+// Settings > Connections. Returns the account card once it shows a button (it reads the session first).
+const cardTitled = (title) => $$('.settings-body .card').find((c) => $('h4', c)?.textContent === title);
+async function openConnections() {
+  if (!$('#settings.open')) click(await until(() => $('.settings-btn'), 'the settings button'));
+  await until(() => $('#settings.open'), 'settings open');
+  click('#settings nav [data-s="connections"]');
+  return until(() => { const c = cardTitled('Golden Hour account'); return $('button', c) && c; }, 'the account card');
+}
+// chrome.identity as in the extension: launchWebAuthFlow answers with `reply` (a URL, or an Error to reject).
+const EXT_ID = 'moebefmmgjkahejhjffdgnbofgidegpp';
+function fakeIdentity() {
+  const flow = { urls: [], reply: null };
+  w.chrome = w.chrome || {};
+  w.chrome.runtime = { id: EXT_ID };
+  w.chrome.identity = {
+    launchWebAuthFlow: async ({ url, interactive }) => {
+      flow.urls.push({ url, interactive });
+      if (flow.reply instanceof Error) throw flow.reply;
+      return flow.reply;
+    },
+  };
+  return flow;
+}
+const savedSession = () => JSON.parse(localStorage.getItem('gh-cloud-session') || 'null');
+const back = (fragment) => `https://${EXT_ID}.chromiumapp.org/cloud#${fragment}`;
+
 async function addTask(title) {
   click(await until(() => $('[data-widget="todo"] .tile'), 'tasks button'));
   const pop = await until(() => $('.tasks-pop.open'), 'tasks panel');
@@ -849,6 +876,206 @@ export const TESTS = [
     ws.serverSend({ t: 'ack', opIds: sent().slice(1100) });
     await until(() => !cloudQueue().length, 'all acked');
     store.saveSettings({ cloud: { enabled: false, lastSub: '' } });
+  }],
+
+  ['Settings: account card signed out offers Google sign-in', async () => {
+    await loadWithCloud({ enabled: false, session: null });
+    let account = await openConnections();
+    const titles = $$('.settings-body .card h4').map((x) => x.textContent);
+    expect(titles.join('|') === 'Golden Hour account|Advanced: run your own bridge', `cards ${titles.join('|')}`);
+    expect(account.textContent.includes('Let ChatGPT and Claude read and update this dashboard. Your tasks and notes are kept in sync.'), 'explains the account');
+    let signIn = byText('button', 'Sign in with Google', account);
+    expect(signIn?.disabled && account.textContent.includes('Sign-in works in the Chrome extension.'), 'disabled outside the extension, with a note');
+    // In the extension.
+    const flow = fakeIdentity();
+    account = await openConnections();
+    signIn = byText('button', 'Sign in with Google', account);
+    expect(signIn && !signIn.disabled && !account.textContent.includes('Sign-in works in the Chrome extension.'), 'enabled in the extension');
+    // Closing the window: still signed out, nothing alarming.
+    flow.reply = new Error('The user did not approve access.');
+    click(signIn);
+    await until(() => flow.urls.length === 1, 'the auth window opened');
+    expect(flow.urls[0].url === `https://golden.ishaannarang.xyz/auth/extension?ext=${EXT_ID}` && flow.urls[0].interactive, `auth url ${JSON.stringify(flow.urls[0])}`);
+    await sleep(200);
+    expect(!savedSession() && !$('.toast.in'), 'still signed out, no message');
+    // No token in the reply: a calm message.
+    flow.reply = back('error=access_denied');
+    click(signIn);
+    await until(() => byText('.toast', 'Sign-in did not finish'), 'a short message');
+    expect(!savedSession() && !w.__ghSockets.length, 'still signed out');
+    // Signed in: merges this browser's data into the account, and the bridge turns off.
+    await addTask('Made before signing in');
+    flow.reply = back('token=tok-a&email=a%40example.com&sub=sub-a&name=A');
+    click(signIn);
+    const ws = await until(() => w.__ghSockets[0], 'a socket after signing in');
+    const store = await modules('store');
+    expect(savedSession()?.token === 'tok-a' && savedSession().email === 'a@example.com', `session ${JSON.stringify(savedSession())}`);
+    expect(store.settings.cloud.enabled && store.settings.cloud.lastSub === 'sub-a', `cloud ${JSON.stringify(store.settings.cloud)}`);
+    expect(!store.settings.bridge.enabled && store.settings.bridge.optedOut && !store.bridgeConfig().enabled, 'bridge off');
+    expect(JSON.stringify(ws.protocols) === '["golden-hour","token.tok-a"]', `protocols ${JSON.stringify(ws.protocols)}`);
+    ws.open();
+    const hello = await until(() => ws.sent[0], 'hello');
+    expect(hello.mode === 'merge' && hello.data.tasks.some((t) => t.title === 'Made before signing in'), `hello ${JSON.stringify(hello).slice(0, 200)}`);
+    expect(w.__ghSockets.length === 1, `one socket, saw ${w.__ghSockets.length}`);
+    await until(() => byText('.settings-body .card', 'a@example.com'), 'the card shows the account');
+  }],
+
+  ['Settings: signing in as another account asks first, then replaces', async () => {
+    await loadWithCloud({ enabled: false, session: null, lastSub: 'sub-old' });
+    const flow = fakeIdentity();
+    const asked = [];
+    let answer = false;
+    w.confirm = (msg) => { asked.push(msg); return answer; };
+    const account = await openConnections();
+    flow.reply = back('token=tok-b&email=b%40example.com&sub=sub-b&name=B');
+    click(byText('button', 'Sign in with Google', account));
+    await until(() => w.__ghCloudCalls.some((c) => c.method === 'POST' && c.path === '/auth/signout'), 'the new session is signed out on a No');
+    expect(asked[0] === "Use b@example.com's Golden Hour here? The tasks and notes in this browser will be replaced.", `asked ${asked[0]}`);
+    expect(w.__ghCloudCalls.find((c) => c.path === '/auth/signout').auth === 'Bearer tok-b', 'with the new token');
+    const store = await modules('store');
+    expect(!savedSession() && !store.settings.cloud.enabled && store.settings.cloud.lastSub === 'sub-old' && !w.__ghSockets.length, 'nothing changed');
+    answer = true;
+    click(byText('button', 'Sign in with Google', await openConnections()));
+    const ws = await until(() => w.__ghSockets[0], 'a socket after a Yes');
+    ws.open();
+    const hello = await until(() => ws.sent[0], 'hello');
+    expect(hello.mode === 'replace' && !('data' in hello), `hello ${JSON.stringify(hello).slice(0, 200)}`);
+    expect(store.settings.cloud.lastSub === 'sub-b' && savedSession()?.token === 'tok-b', 'now the other account');
+  }],
+
+  ['Settings: signed in shows email, status and the MCP URL; sign out clears the session', async () => {
+    await loadWithCloud({ lastSub: 'test-sub' });
+    const ws = await until(() => w.__ghSockets[0], 'a socket');
+    const account = await openConnections();
+    const status = () => $('#cloud-status', account)?.textContent;
+    expect(account.textContent.includes('test@example.com'), 'shows the email');
+    expect(status() === 'Connecting', `status ${status()}`);
+    ws.open();
+    await until(() => status() === 'Connected', 'status follows the socket');
+    expect($('code', account)?.textContent === 'https://golden.ishaannarang.xyz/mcp', 'the MCP URL');
+    let copied = null;
+    Object.defineProperty(w.navigator, 'clipboard', { configurable: true, value: { writeText: async (t) => { copied = t; } } });
+    click(byText('button', 'Copy', account));
+    await until(() => copied === 'https://golden.ishaannarang.xyz/mcp', 'copied');
+    const steps = $('.steps', account).textContent;
+    expect(steps.includes('Settings > Connectors > Add custom connector') && steps.includes('Settings > Apps & Connectors') && steps.includes('developer mode'), `steps ${steps}`);
+    expect(byText('button', 'Delete my cloud data', account), 'offers to delete');
+    // Offline.
+    w.__ghOffline = true;
+    ws.serverClose(1006);
+    await until(() => status() === "Offline, changes will sync when you're back", `offline status, got ${status()}`);
+    await addTask('Waiting to sync');
+    await until(() => cloudQueue().length === 1, 'queued');
+    w.__ghOffline = false;
+    // Sign out: tells the server, clears the session and the queue; local data and lastSub stay.
+    click(byText('button', 'Sign out', account));
+    const store = await modules('store');
+    await until(() => !savedSession(), 'session cleared');
+    expect(w.__ghCloudCalls.some((c) => c.method === 'POST' && c.path === '/auth/signout' && c.auth === 'Bearer test-token'), 'signed out on the server');
+    expect(!store.settings.cloud.enabled && store.settings.cloud.lastSub === 'test-sub', `cloud ${JSON.stringify(store.settings.cloud)}`);
+    expect(!cloudQueue().length && !localStorage.getItem('gh.cloudPendingMode'), 'queue and pending mode cleared');
+    expect(store.data.tasks.some((t) => t.title === 'Waiting to sync'), 'local data kept');
+    await until(() => byText('button', 'Sign in with Google', cardTitled('Golden Hour account')), 'signed out card');
+    // Signing in again as the same account merges, so the edits made while signed out reach the cloud.
+    fakeIdentity().reply = back('token=tok-2&email=test%40example.com&sub=test-sub&name=Test');
+    click(byText('button', 'Sign in with Google', await openConnections()));
+    const ws2 = await until(() => w.__ghSockets[1], 'a socket after signing in again');
+    ws2.open();
+    const hello = await until(() => ws2.sent[0], 'hello');
+    expect(hello.mode === 'merge' && hello.data.tasks.some((t) => t.title === 'Waiting to sync'), `hello ${JSON.stringify(hello).slice(0, 200)}`);
+    store.saveSettings({ cloud: { enabled: false, lastSub: '' } });
+  }],
+
+  ['Settings: turning on the local bridge turns the cloud off', async () => {
+    await loadWithCloud({ lastSub: 'test-sub' });
+    const ws = await until(() => w.__ghSockets[0], 'a socket');
+    ws.open();
+    let store = await modules('store');
+    let cloud = await modules('cloud');
+    await openConnections();
+    const advanced = cardTitled('Advanced: run your own bridge');
+    expect(advanced.textContent.includes('Only one sync runs at a time'), 'says so');
+    const bridgeSwitch = () => $('input.switch', byText('label.row', 'Connect to the bridge', cardTitled('Advanced: run your own bridge')));
+    expect(!bridgeSwitch().checked, 'bridge shows off while the cloud is on');
+    await until(() => $('#bridge-status').textContent === 'Off', 'the bridge is not running');
+    click(bridgeSwitch());
+    await until(() => cloud.cloudStatus() === 'off' && ws.readyState === 3, 'cloud off, socket closed');
+    expect(store.settings.bridge.enabled && !store.settings.cloud.enabled && store.bridgeConfig().enabled, 'bridge on');
+    expect(savedSession()?.token === 'test-token', 'the session stays');
+    await until(() => $('#cloud-status', cardTitled('Golden Hour account'))?.textContent === 'Off', 'the card says the cloud is off');
+    // After a reload the cloud stays off.
+    await load();
+    await openConnections();
+    await sleep(300);
+    cloud = await modules('cloud');
+    expect(!w.__ghSockets.length && cloud.cloudStatus() === 'off', 'no socket after a reload');
+    expect(bridgeSwitch().checked, 'bridge still on');
+    // Turning the cloud back on turns the bridge off, and merges (changes made meanwhile were not queued).
+    await addTask('Made while the bridge was on');
+    click($('input.switch', byText('label.row', 'Cloud sync', cardTitled('Golden Hour account'))));
+    const ws2 = await until(() => w.__ghSockets[0], 'a socket');
+    store = await modules('store');
+    expect(store.settings.cloud.enabled && !store.bridgeConfig().enabled, 'cloud on, bridge off');
+    ws2.open();
+    const hello = await until(() => ws2.sent[0], 'hello');
+    expect(hello.mode === 'merge' && hello.data.tasks.some((t) => t.title === 'Made while the bridge was on'), `hello ${JSON.stringify(hello).slice(0, 200)}`);
+    // Both switched on (say, from an old backup): the cloud runs and the bridge stays off.
+    await loadWithCloud({ lastSub: 'test-sub', bridge: { enabled: true, optedOut: false } });
+    await until(() => w.__ghSockets[0], 'the cloud connects');
+    await openConnections();
+    await until(() => $('#bridge-status').textContent === 'Off', 'the bridge stays off');
+    expect(!bridgeSwitch().checked, 'and shows off');
+    (await modules('store')).saveSettings({ cloud: { enabled: false, lastSub: '' }, bridge: { enabled: false, optedOut: false } });
+  }],
+
+  ['Settings: delete asks first and signs out', async () => {
+    await loadWithCloud({ lastSub: 'test-sub' });
+    (await until(() => w.__ghSockets[0], 'a socket')).open();
+    const asked = [];
+    let answer = false;
+    w.confirm = (msg) => { asked.push(msg); return answer; };
+    w.__ghCloudStatus['DELETE /account'] = 204;
+    const account = await openConnections();
+    click(byText('button', 'Delete my cloud data', account));
+    await sleep(200);
+    expect(asked[0] === 'Delete everything Golden Hour keeps in the cloud for test@example.com? ChatGPT and Claude will be disconnected. This browser keeps its copy.', `asked ${asked[0]}`);
+    expect(!w.__ghCloudCalls.some((c) => c.method === 'DELETE') && savedSession(), 'nothing deleted on a No');
+    answer = true;
+    await addTask('Kept here');
+    click(byText('button', 'Delete my cloud data', account));
+    await until(() => !savedSession(), 'session cleared');
+    expect(w.__ghCloudCalls.some((c) => c.method === 'DELETE' && c.path === '/account' && c.auth === 'Bearer test-token'), 'DELETE /account with the token');
+    const store = await modules('store');
+    expect(!store.settings.cloud.enabled && !cloudQueue().length && !localStorage.getItem('gh.cloudPendingMode'), 'cloud off, queue cleared');
+    expect(store.data.tasks.some((t) => t.title === 'Kept here'), 'local data kept');
+    await until(() => byText('.toast', 'Your cloud data is deleted'), 'a short confirmation');
+    await until(() => byText('button', 'Sign in with Google', cardTitled('Golden Hour account')), 'signed out card');
+    store.saveSettings({ cloud: { enabled: false, lastSub: '' } });
+  }],
+
+  ['Settings: the export never includes the cloud session, and a reset clears it', async () => {
+    await loadWithCloud({ lastSub: 'test-sub' });
+    await until(() => w.__ghSockets[0], 'a socket');
+    let blob = null;
+    const realCreate = w.URL.createObjectURL;
+    const realClick = w.HTMLAnchorElement.prototype.click;
+    w.URL.createObjectURL = (b) => { blob = b; return 'blob:test'; };
+    w.HTMLAnchorElement.prototype.click = function noDownload() {};
+    try {
+      if (!$('#settings.open')) click(await until(() => $('.settings-btn'), 'the settings button'));
+      click('#settings nav [data-s="data"]');
+      click(await until(() => byText('.settings-body button', 'Export'), 'export button'));
+      await until(() => blob, 'the export');
+    } finally {
+      w.URL.createObjectURL = realCreate;
+      w.HTMLAnchorElement.prototype.click = realClick;
+    }
+    const text = await blob.text();
+    const json = JSON.parse(text);
+    expect(json.settings.cloud.lastSub === 'test-sub', 'lastSub may be exported');
+    expect(!text.includes('test-token') && !text.includes('cloudSession') && !text.includes('gh-cloud-session'), 'no session in the export');
+    (await modules('store')).resetAll();
+    expect(!localStorage.getItem('gh-cloud-session') && !localStorage.getItem('gh.settings'), 'reset clears the session');
   }],
 
   ['No uncaught errors during the whole run', async () => {

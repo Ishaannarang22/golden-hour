@@ -211,7 +211,9 @@ export async function cloudSession() {
   }
 }
 
-// Saves the session (or clears it with null). Clearing it closes the socket; local data stays.
+// Saves the session (or clears it with null). Clearing it closes the socket and lets go of the queue
+// and any pending merge; local data stays. The queue then can't be replayed into the wrong account,
+// and the next sign-in merges the local data, so changes made meanwhile still reach the cloud.
 export async function setCloudSession(next) {
   session = next?.token ? next : null;
   sessionLoaded = true;
@@ -229,6 +231,7 @@ export async function setCloudSession(next) {
   }
   if (!session) {
     stop();
+    writeQueue([]);
     setMode('replay');
     setStatus(enabled() ? 'signed-out' : 'off');
   }
@@ -464,9 +467,9 @@ function onImport() {
 }
 
 // ---------------------------------------------------------------- public
-// Connect now. Task 11's sign-in uses 'merge' (first sign-in in this browser) or 'replace'
-// (another account: the cloud copy wins). Either one is remembered until the server answers it,
-// so it finishes after a reload; otherwise initCloud replays the queue.
+// Connect now. Sign-in (settings.js) uses 'merge' (the same account, or the first in this browser)
+// or 'replace' (another account: the cloud copy wins). Either one is remembered until the server
+// answers it, so it finishes after a reload; otherwise initCloud replays the queue.
 export function connect(next = 'replay') {
   setMode(['replay', 'merge', 'replace'].includes(next) ? next : 'replay');
   if (mode === 'replace') writeQueue([]);

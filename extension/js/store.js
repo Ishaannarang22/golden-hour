@@ -146,12 +146,14 @@ export function mutate(fn, op) {
 }
 
 // The page served by the bridge (http/https) connects to its own origin by default.
+// The bridge and the cloud both replace the dashboard with their copy, so they never run at once:
+// with cloud sync on, the bridge stays off.
 const DEFAULT_BRIDGE = 'http://localhost:7788';
 const servedByBridge = /^https?:$/.test(location.protocol);
 export function bridgeConfig() {
   const b = settings.bridge;
   const url = (servedByBridge && b.url === DEFAULT_BRIDGE ? location.origin : b.url).replace(/\/$/, '');
-  return { url, token: b.token, enabled: b.enabled || (servedByBridge && !b.optedOut) };
+  return { url, token: b.token, enabled: !settings.cloud?.enabled && (b.enabled || (servedByBridge && !b.optedOut)) };
 }
 
 export const today = () => {
@@ -161,7 +163,10 @@ export const today = () => {
 
 export const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
 
+// Clears everything this browser keeps, the cloud sign-in session included (in chrome.storage.local
+// in the extension, or under gh-cloud-session in localStorage without it; see cloud.js).
 export function resetAll() {
   Object.keys(localStorage).filter((k) => k.startsWith(PREFIX)).forEach((k) => localStorage.removeItem(k));
+  localStorage.removeItem('gh-cloud-session');
   backup?.clear().catch(() => {});
 }
