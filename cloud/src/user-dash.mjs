@@ -22,6 +22,8 @@ const SYNC_PER_MINUTE = 600;
 const PRESENCE_MS = 90_000;
 const MAX_SESSIONS = 100;
 const RETRY_FAILED_ALARM_MS = 5 * 60_000;
+const SIGNED_OUT = 4001;   // close codes tabs act on (extension/js/cloud.js)
+const DELETED = 4002;
 
 export class UserDash extends DurableObject {
   constructor(ctx, env) {
@@ -149,12 +151,13 @@ export class UserDash extends DurableObject {
     return reply;
   }
 
-  // Closes the sockets opened with one extension session (its token's hash), after a sign-out.
-  async closeSession(hash) {
+  // Closes the sockets opened with one extension session (its token's hash): 4001 after a sign-out,
+  // 4002 when the account's data is being deleted (the tab then forgets the account).
+  async closeSession(hash, code = SIGNED_OUT) {
     if (!hash) return;
     for (const ws of this.ctx.getWebSockets()) {
       if (ws.deserializeAttachment()?.session !== hash) continue;
-      try { ws.close(4001, 'signed out'); } catch { /* already closed */ }
+      try { ws.close(code === DELETED ? DELETED : SIGNED_OUT, code === DELETED ? 'deleted' : 'signed out'); } catch { /* already closed */ }
     }
   }
 
@@ -167,7 +170,7 @@ export class UserDash extends DurableObject {
     this.dirty = false;
     this.sessions.clear();
     for (const ws of this.ctx.getWebSockets()) {
-      try { ws.close(4001, 'deleted'); } catch { /* already closed */ }
+      try { ws.close(DELETED, 'deleted'); } catch { /* already closed */ }
     }
   }
 
@@ -180,7 +183,7 @@ export class UserDash extends DurableObject {
     this.ctx.acceptWebSocket(server);
     // Set by the Worker from the session that opened the socket (see closeSession).
     server.serializeAttachment({ session: request.headers.get(SESSION_HEADER) || '' });
-    server.send(JSON.stringify(stateMessage(this.state)));
+    server.send(JSON.stringify(stateMessage(this.state, { empty: this.store.isEmpty() })));
     return new Response(null, { status: 101, webSocket: client, headers: { 'Sec-WebSocket-Protocol': SYNC_PROTOCOL } });
   }
 
@@ -198,7 +201,7 @@ export class UserDash extends DurableObject {
     const fail = (code, message) => send(syncError(code, message, re));
     if (!this.syncLimiter.take()) return fail('rate_limited', BUSY);
     if (!parsed) return fail('bad_message', 'Messages must be JSON');
-    const out = handleSyncMessage(this.state, msg, { timeZone: this.timeZone });
+    const out = handleSyncMessage(this.state, msg, { timeZone: this.timeZone, empty: this.store.isEmpty() });
     if (out.timeZone && out.timeZone !== this.timeZone) {
       this.timeZone = out.timeZone;
       await this.ctx.storage.put('tz', out.timeZone);

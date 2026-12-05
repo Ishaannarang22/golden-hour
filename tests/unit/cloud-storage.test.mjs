@@ -93,3 +93,19 @@ test('storage: the top three and its finished history live in the doc and surviv
   st.map.set('doc', old);
   assert.deepEqual((await createStore(st).load()).top, createState().top);
 });
+
+test('storage: empty until a dashboard is saved; other keys such as the account do not count', async () => {
+  const st = fakeStorage();
+  const store = createStore(st);
+  await store.load();
+  assert.equal(store.isEmpty(), true);
+  await st.put('account', { sub: 's1', email: 'a@b.c', name: 'A' });
+  await store.load();
+  assert.equal(store.isEmpty(), true, 'signing in alone leaves it empty');
+  await store.save(createState());
+  assert.equal(store.isEmpty(), false);
+  const again = createStore(st);
+  await again.load();
+  assert.equal(again.isEmpty(), false, 'a fresh store sees the saved doc');
+  assert.equal(createStore(fakeStorage()).isEmpty(), true, 'a store never loaded is empty');
+});

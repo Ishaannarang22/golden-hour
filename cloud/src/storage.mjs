@@ -10,9 +10,11 @@ const CARD_PREFIX = 'card:';
 
 export function createStore(storage) {
   let saved = new Map(); // card key -> JSON text as last loaded or saved
+  let hasDoc = false;    // a dashboard was ever saved (the "account" key from sign-in does not count)
 
   async function load() {
     const doc = await storage.get('doc');
+    hasDoc = !!doc;
     if (!doc) { saved = new Map(); return createState(); }
     const stored = await storage.list({ prefix: CARD_PREFIX });
     const { cardIds = [], ...rest } = doc;
@@ -41,6 +43,7 @@ export function createStore(storage) {
     }
     const removed = [...saved.keys()].filter((k) => !next.has(k));
     await storage.put('doc', doc);
+    hasDoc = true;
     for (const [key, card] of changed) await storage.put(key, card);
     for (let i = 0; i < removed.length; i += MAX_KEYS_PER_CALL) {
       await storage.delete(removed.slice(i, i + MAX_KEYS_PER_CALL));
@@ -48,5 +51,8 @@ export function createStore(storage) {
     saved = next;
   }
 
-  return { load, save };
+  // True for a new account, or one whose data was deleted: there is no saved dashboard to replay onto.
+  const isEmpty = () => !hasDoc;
+
+  return { load, save, isEmpty };
 }

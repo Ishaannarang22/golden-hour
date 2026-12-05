@@ -14,7 +14,7 @@
 //
 // The protocol is in cloud/src/sync.mjs. Errors come as {t:'error', code, re}, where `re` is the
 // type of the message refused; this file acts on `code` and `re`, never on the message text.
-import { settings, data, replaceData, on, emit } from './store.js';
+import { settings, saveSettings, data, replaceData, on, emit } from './store.js';
 import { runCommand, presenceSnapshot } from './remote.js';
 
 export const ORIGIN = 'https://golden.ishaannarang.xyz';
@@ -44,7 +44,8 @@ const FAILS_BEFORE_CHECK = 3;
 const FIRST_RESEND = 10_000;
 const MAX_RESEND = 60_000;
 const OVER_CAP_RESENDS = 3;
-const REVOKED = 4001;
+const REVOKED = 4001;   // the session was signed out
+const DELETED = 4002;   // the account's cloud data was deleted, maybe from another browser
 const CALENDAR_DAYS = 7;
 const SYNCED = ['tasks', 'goal', 'top', 'focusLog', 'focusSessions', 'widgets', 'notes'];
 
@@ -280,6 +281,16 @@ async function sessionEnded(token) {
   setStatus('signed-out');
 }
 
+// The account's cloud data was deleted (here or in another browser). Nothing queued for it may replay,
+// and the next sign-in is a first one, which merges. The server would catch a replay into the empty
+// account anyway (see onState); this just saves the round trip.
+async function accountDeleted(sess) {
+  await sessionEnded(sess.token);
+  if (settings.cloud?.lastSub !== sess.sub) return;
+  forgetQueue();
+  saveSettings({ cloud: { lastSub: '' } });
+}
+
 // The saved session changed (another tab signed in or out, or this one did): close the socket and
 // start again with the new session, or stay stopped without one.
 function followSession(next) {
@@ -374,6 +385,7 @@ function open(sess) {
     ws = null;
     inFlight.clear();
     if (e.code === REVOKED) return sessionEnded(sess.token);
+    if (e.code === DELETED) return accountDeleted(sess);
     if (!opened) failures++;
     failed();
   });
@@ -439,7 +451,7 @@ function receive(raw) {
   try { msg = JSON.parse(raw); } catch { return warnOnce('ignored a message that is not JSON'); }
   if (!isRecord(msg)) return warnOnce('ignored a message that is not an object');
   switch (msg.t) {
-    case 'state': return onState(msg.state);
+    case 'state': return onState(msg.state, msg.empty === true);
     case 'ack': return onAck(msg.opIds);
     case 'command': return isRecord(msg.command) ? runCommand(msg.command) : warnOnce('ignored a command that is not an object');
     case 'error': return onError(msg);
@@ -475,8 +487,20 @@ function dropForServerCopy() {
   send({ t: 'hello', mode: 'replay', timeZone: timeZone() });   // its reply is the server's copy
 }
 
-function onState(state) {
+// The cloud has no saved dashboard (a new account, or its data was deleted from another browser), so
+// replaying would leave the cloud with only the queued changes and then replace this browser's data
+// with that. Merge the local data in instead: it already holds every queued change. A fresh socket
+// keeps the order simple, since states and acks for the replay may still be on their way.
+function mergeInstead() {
+  warnOnce('the cloud copy is empty, so this browser\'s data is merged into it');
+  dropQueueFor(wsSession?.sub);
+  setMode('merge');
+  restart();
+}
+
+function onState(state, empty = false) {
   if (!isRecord(state)) return warnOnce('ignored a state that is not an object');
+  if (empty && mode === 'replay') return mergeInstead();
   if (skipStates > 0) { skipStates--; return; }
   if (confirming) {
     // The reply to a merge or import: the server has it. Any ops still queued are acked next.

@@ -115,6 +115,21 @@ test('sync: hello replay and replace change nothing and reply with the state', (
   }
 });
 
+test('sync: with no saved dashboard, the reply to a replay or replace hello says the cloud is empty', () => {
+  for (const mode of ['replay', 'replace', undefined]) {
+    const out = handleSyncMessage(createState(), { t: 'hello', mode, timeZone: 'UTC' }, { ...ctx, empty: true });
+    assert.equal(out.reply[0].t, 'state');
+    assert.equal(out.reply[0].empty, true, String(mode));
+  }
+  const saved = handleSyncMessage(createState(), { t: 'hello', mode: 'replay' }, { ...ctx, empty: false });
+  assert.equal('empty' in saved.reply[0], false, 'no flag once a dashboard is saved');
+  const merged = handleSyncMessage(createState(), { t: 'hello', mode: 'merge', data: { tasks: [task('t1', 'Local')] } }, { ...ctx, empty: true });
+  assert.equal('empty' in merged.reply[0], false, 'a merge fills it');
+  assert.equal(merged.changed, true);
+  const ops = handleSyncMessage(createState(), { t: 'ops', ops: [] }, { ...ctx, empty: true });
+  assert.equal('empty' in ops.reply[1], false, 'only hello says so');
+});
+
 test('sync: hello with a bad time zone falls back to UTC', () => {
   const out = handleSyncMessage(createState(), { t: 'hello', timeZone: 'Not/AZone', mode: 'replay' }, ctx);
   assert.equal(out.timeZone, 'UTC');

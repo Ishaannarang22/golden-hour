@@ -6,6 +6,9 @@
 //   timeZone        the tab's time zone, when the message carried one
 //   presence        what the tab is showing (presence messages)
 //   calendar        the tab's calendar snapshot (calendar messages), stored apart from state
+// ctx.empty says the cloud has no saved dashboard yet (a new account, or one deleted elsewhere). The
+// state sent on connect and the reply to a replay or replace hello then carry empty: true, so a tab
+// about to replay merges its local data instead of taking the empty copy.
 // Errors are {t:'error', code, message, re}: `re` is the type of the message being answered, and
 // `code` is one of rate_limited, over_cap, save_failed, bad_message and nothing_to_import (the
 // first three come from user-dash.mjs). Tabs act on the code, never on the message text.
@@ -15,7 +18,7 @@ import { applyTopChecks, cleanSynced, mergeFirstSignIn, topChecks } from './merg
 
 const MAX_CALENDAR_EVENTS = 200;
 
-export const stateMessage = (state) => ({ t: 'state', state: publicState(state) });
+export const stateMessage = (state, { empty = false } = {}) => ({ t: 'state', state: publicState(state), ...(empty ? { empty: true } : {}) });
 export const syncError = (code, message, re) => ({ t: 'error', code, message, ...(re ? { re } : {}) });
 // The type of a tab's message, for `re`: a short string or nothing.
 export const messageType = (msg) => (typeof msg?.t === 'string' ? msg.t.slice(0, 20) : undefined);
@@ -70,9 +73,11 @@ export function handleSyncMessage(state, msg, ctx) {
       if (msg.mode === 'merge' && isObject(msg.data)) {
         Object.assign(state, mergeFirstSignIn(state, msg.data));
         Object.assign(out, touched(state));
+        out.reply.push(stateMessage(state));
+        return out;
       }
       // replay and replace change nothing here: the tab sends its queue or takes the cloud copy.
-      out.reply.push(stateMessage(state));
+      out.reply.push(stateMessage(state, { empty: !!ctx.empty }));
       return out;
     }
     case 'ops': {

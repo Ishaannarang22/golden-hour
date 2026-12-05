@@ -129,7 +129,7 @@ function fakeEnv({ dev = false } = {}) {
         return {
           setAccount: async (acct) => { calls.push(['setAccount', name, acct]); },
           deleteEverything: async () => { calls.push(['deleteEverything', name]); },
-          closeSession: async (hash) => { calls.push(['closeSession', name, hash]); },
+          closeSession: async (hash, code) => { calls.push(['closeSession', name, hash, code]); },
           mcp: async (body, opts) => { calls.push(['mcp', name, body, opts]); return body.method?.startsWith?.('notifications/') ? { json: null, status: 202, sessionId: 's9' } : { json: { jsonrpc: '2.0', id: body.id, result: {} }, status: 200, sessionId: opts.sessionId || 's1' }; },
           fetch: async (req) => { calls.push(['dofetch', name, req.headers.get('Sec-WebSocket-Protocol'), req.headers.get('X-Golden-Hour-Session')]); return new Response('forwarded', { status: 200 }); },
         };
@@ -434,7 +434,7 @@ test('signout deletes only this session', async () => {
   const keys = [...env.OAUTH_KV.map.keys()];
   assert.equal(keys.filter((k) => k.startsWith('gh-sess:')).length, 1);
   assert.equal(keys.filter((k) => k.startsWith('gh-user-sess:1001:')).length, 1);
-  assert.deepEqual(env.calls.filter((c) => c[0] === 'closeSession'), [['closeSession', 'google:1001', await hashToken(a)]], 'only its own tabs are closed');
+  assert.deepEqual(env.calls.filter((c) => c[0] === 'closeSession'), [['closeSession', 'google:1001', await hashToken(a), 4001]], 'only its own tabs are closed, as signed out');
 });
 
 test('DELETE /account ends the sessions, revokes every grant, then wipes the DO, for this user only', async () => {
@@ -463,8 +463,9 @@ test('DELETE /account ends the sessions, revokes every grant, then wipes the DO,
   // tabs closed, then the grants, and the wipe last.
   const hashes = await Promise.all(cat.map((t) => hashToken(t)));
   const order = env.calls.filter((c) => ['kvdelete', 'closeSession', 'revokeGrant', 'deleteEverything'].includes(c[0]) && !String(c[1]).startsWith('gh-auth:'));
-  assert.deepEqual(order.slice(0, 3), [['kvdelete', `gh-sess:${hashes[0]}`], ['kvdelete', `gh-user-sess:u1:${hashes[0]}`], ['closeSession', 'google:u1', hashes[0]]]);
+  assert.deepEqual(order.slice(0, 3), [['kvdelete', `gh-sess:${hashes[0]}`], ['kvdelete', `gh-user-sess:u1:${hashes[0]}`], ['closeSession', 'google:u1', hashes[0], 4002]]);
   assert.deepEqual(new Set(order.filter((c) => c[0] === 'closeSession').map((c) => c[2])), new Set(hashes));
+  assert.ok(order.filter((c) => c[0] === 'closeSession').every((c) => c[3] === 4002), 'tabs are told the account was deleted');
   const firstRevoke = order.findIndex((c) => c[0] === 'revokeGrant');
   assert.ok(order.slice(0, firstRevoke).filter((c) => c[0] === 'closeSession').length === 3, 'every session ends before the grants go');
   assert.equal(order.at(-1)[0], 'deleteEverything', 'the wipe is last');
@@ -538,4 +539,18 @@ test('sign-in routes are limited per IP, other routes are not', async () => {
   assert.equal((await call(env, `/auth/extension?ext=${EXT}`, from('2.2.2.2'))).status, 302, 'another IP is not limited');
   assert.equal((await call(env, '/nope', from('1.1.1.1'))).status, 404, 'other routes are not limited');
   assert.ok(![...seen.keys()].includes(undefined));
+});
+
+test('a failing rate limiter lets sign-in through and logs once', async () => {
+  const env = fakeEnv();
+  env.AUTH_LIMITER = { async limit() { throw new Error('limiter down'); } };
+  const logged = [];
+  const realError = console.error;
+  console.error = (...a) => logged.push(a.join(' '));
+  try {
+    for (let i = 0; i < 3; i++) assert.equal((await call(env, `/auth/extension?ext=${EXT}`)).status, 302);
+  } finally {
+    console.error = realError;
+  }
+  assert.ok(logged.filter((l) => l.includes('limiter down')).length <= 1, `logged ${logged.length} times`);
 });

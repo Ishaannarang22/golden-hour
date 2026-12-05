@@ -231,18 +231,23 @@ const sock = openSocket(token);
 await step('socket opens with the golden-hour protocol and gets the state', async () => {
   await sock.opened;
   check(sock.ws.protocol === 'golden-hour', `protocol is "${sock.ws.protocol}"`);
-  await sock.waitFor((m) => m.t === 'state', 'state');
+  const first = await sock.waitFor((m) => m.t === 'state', 'state');
+  check(first.empty === true, 'a deleted account, signed in again, is not reported as empty');
 });
 
 await step('hello and an ops batch are acked, then the state has the task', async () => {
   sock.send({ t: 'hello', timeZone: 'America/Los_Angeles', mode: 'replay' });
-  await sock.waitFor((m) => m.t === 'state', 'state after hello');
+  const reply = await sock.waitFor((m) => m.t === 'state', 'state after hello');
+  check(reply.empty === true, 'the reply to a replay hello does not say the cloud is empty');
   const task = { id: 'smoke-1', title: 'Smoke from a tab', done: false, list: 'today', createdAt: Date.now(), doneAt: null, source: 'me' };
   sock.send({ t: 'ops', ops: [{ opId: 'smoke-op-1', at: Date.now(), type: 'task.add', task }] });
   const ack = await sock.waitFor((m) => m.t === 'ack', 'ack');
   check(ack.opIds.includes('smoke-op-1'), `ack lists ${JSON.stringify(ack.opIds)}`);
   const next = await sock.waitFor(() => true, 'message after ack');
   check(hasTask('Smoke from a tab')(next), `after the ack came ${JSON.stringify(next).slice(0, 200)}`);
+  sock.send({ t: 'hello', timeZone: 'America/Los_Angeles', mode: 'replay' });
+  const saved = await sock.waitFor((m) => m.t === 'state', 'state after a second hello');
+  check(!('empty' in saved), 'still reported as empty after a save');
 });
 
 await step('an MCP add_tasks call is broadcast to the socket', async () => {
@@ -337,12 +342,12 @@ await step('sync errors carry a code and the type they answer', async () => {
   check(none.code === 'nothing_to_import' && none.re === 'import', JSON.stringify(none));
 });
 
-await step('deleting everything closes the socket with 4001 and ends the session', async () => {
+await step('deleting everything closes the socket with 4002 and ends the session', async () => {
   const r = await fetch(`${BASE}/account`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}`, Origin: DEV_EXT_ORIGIN } });
   check(r.status === 204, `delete answered ${r.status}`);
   check(r.headers.get('access-control-allow-origin') === DEV_EXT_ORIGIN, 'no CORS on the delete');
   const e = await sock.closed();
-  check(e.code === 4001, `closed with ${e.code} ${e.reason}`);
+  check(e.code === 4002, `closed with ${e.code} ${e.reason}`);
   check((await authSession(token)).status === 401, 'the session survived DELETE /account');
   const tasks = await tool(USER, 'list_tasks', { list: 'all' });
   check(tasks.text === '[]', `tasks after delete: ${tasks.text.slice(0, 80)}`);

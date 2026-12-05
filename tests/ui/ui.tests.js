@@ -1030,6 +1030,42 @@ export const TESTS = [
     store.saveSettings({ cloud: { enabled: false, lastSub: '' } });
   }],
 
+  ['Settings: signing back in to an account emptied elsewhere merges instead of replaying, and 4002 forgets it', async () => {
+    // Signed out, with changes queued for the account; meanwhile its cloud data was deleted elsewhere.
+    await loadWithCloud({ enabled: false, session: null, lastSub: 'test-sub' });
+    await addTask('Kept through a delete elsewhere');
+    await until(() => cloudQueue().some((o) => o.task?.title === 'Kept through a delete elsewhere'), 'queued while signed out');
+    fakeIdentity().reply = back('token=tok-4&email=test%40example.com&sub=test-sub&name=Test');
+    click(byText('button', 'Sign in with Google', await openConnections()));
+    const ws = await until(() => w.__ghSockets[0], 'a socket after signing in');
+    const store = await modules('store');
+    ws.open();
+    await until(() => ws.sent.some((m) => m.t === 'ops'), 'hello and the queue');
+    expect(ws.sent[0].mode === 'replay', `hello ${JSON.stringify(ws.sent[0]).slice(0, 120)}`);
+    // The server says it has no saved dashboard: the tab must not take that empty copy.
+    ws.serverSend({ t: 'state', state: { ...store.data, tasks: [], notes: [] }, empty: true });
+    const again = await until(() => w.__ghSockets[1], 'a fresh socket for a merge');
+    expect(ws.readyState === 3, 'the replay socket is closed');
+    expect(store.data.tasks.some((t) => t.title === 'Kept through a delete elsewhere'), 'local tasks survive');
+    expect(localStorage.getItem('gh.cloudPendingMode') === 'merge' && !cloudQueue().length, 'a merge is pending and the queue is dropped');
+    again.open();
+    const hello = await until(() => again.sent[0], 'hello');
+    expect(hello.mode === 'merge' && hello.data.tasks.some((t) => t.title === 'Kept through a delete elsewhere'), `hello ${JSON.stringify(hello).slice(0, 200)}`);
+    expect(!again.sent.some((m) => m.t === 'ops'), 'no replay on top of the merge');
+    again.serverSend({ t: 'state', state: { ...store.data, tasks: [], notes: [] }, empty: true });   // on connect
+    expect(store.data.tasks.some((t) => t.title === 'Kept through a delete elsewhere'), 'the state on connect is passed over');
+    again.serverSend({ t: 'state', state: store.data });   // the merged copy
+    await until(() => !localStorage.getItem('gh.cloudPendingMode'), 'merge answered');
+    expect(store.data.tasks.some((t) => t.title === 'Kept through a delete elsewhere'), 'still there after the merge');
+    // Deleted again from another browser while this tab is open (close code 4002): the tab signs out
+    // and forgets the account, so its next sign-in is a first one.
+    await addTask('Made just before the delete');
+    again.serverClose(4002);
+    await until(() => !savedSession() && store.settings.cloud.lastSub === '' && !cloudQueue().length, 'signed out, account forgotten');
+    expect(store.data.tasks.some((t) => t.title === 'Made just before the delete'), 'local data kept');
+    store.saveSettings({ cloud: { enabled: false, lastSub: '' } });
+  }],
+
   ['Settings: sync off, an edit, then on again: the edit replays', async () => {
     await loadWithCloud({ lastSub: 'test-sub' });
     (await until(() => w.__ghSockets[0], 'a socket')).open();

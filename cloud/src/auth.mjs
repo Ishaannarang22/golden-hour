@@ -92,11 +92,19 @@ function originAllowed(request, env) {
 }
 
 // Cloudflare's rate limiting binding (AUTH_LIMITER in wrangler.jsonc), keyed by the caller's IP.
-// Without the binding (Node tests) nothing is limited.
+// Without the binding (Node tests) nothing is limited. If the binding fails, sign-in still works:
+// the failure is logged once per isolate and the request goes through.
+let limiterFailed = false;
 async function rateLimited(request, env) {
   if (!env.AUTH_LIMITER) return false;
-  const { success } = await env.AUTH_LIMITER.limit({ key: request.headers.get('CF-Connecting-IP') || 'unknown' });
-  return !success;
+  try {
+    const { success } = await env.AUTH_LIMITER.limit({ key: request.headers.get('CF-Connecting-IP') || 'unknown' });
+    return !success;
+  } catch (e) {
+    if (!limiterFailed) console.error('Sign-in rate limit failed, so it was skipped:', e?.message);
+    limiterFailed = true;
+    return false;
+  }
 }
 
 // The error redirect back to an MCP client (RFC 6749 4.1.2.1, with RFC 9207's iss).
@@ -370,22 +378,23 @@ async function extensionRoute(request, env, path) {
   return new Response(null, { status: 204 });
 }
 
-// Deletes one extension session and closes its open tabs' sync with 4001.
-async function endSession(env, sub, hash) {
+// Deletes one extension session and closes its open tabs' sync: 4001 for a sign-out, 4002 when the
+// account is being deleted, so those tabs forget the account too.
+async function endSession(env, sub, hash, code = 4001) {
   await env.OAUTH_KV.delete(SESS + hash);
   await env.OAUTH_KV.delete(`${USER_SESS}${sub}:${hash}`);
-  await env.USER_DASH.getByName(userDashName({ sub })).closeSession(hash);
+  await env.USER_DASH.getByName(userDashName({ sub })).closeSession(hash, code);
 }
 
 // Signs out every extension, disconnects every MCP client, then wipes the user's dashboard.
 // The wipe comes last, so a tab or an assistant still connected meanwhile can't write data back.
 // The caller's own session is ended by its hash first: KV's list may not show it yet.
 async function deleteAccount(env, sub, ownHash) {
-  await endSession(env, sub, ownHash);
+  await endSession(env, sub, ownHash, 4002);
   const prefix = `${USER_SESS}${sub}:`;
   for (const key of await listKeys(env, prefix)) {
     const hash = key.slice(prefix.length);
-    if (hash !== ownHash) await endSession(env, sub, hash);
+    if (hash !== ownHash) await endSession(env, sub, hash, 4002);
   }
 
   const grantIds = [];
