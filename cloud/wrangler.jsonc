@@ -8,6 +8,9 @@
   // Placeholder id; Task 12 replaces it with the real namespace id.
   "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "00000000000000000000000000000000" }],
   "assets": { "directory": "./public" },
+  // wrangler dev would otherwise show the Worker the route's host as request.url. The OAuth
+  // provider builds its metadata from request.url, so keep the real local origin.
+  "dev": { "host": "localhost:8787", "upstream_protocol": "http" },
   "rules": [{ "type": "Text", "globs": ["**/*.md", "**/*.css"], "fallthrough": true }],
   "vars": {
     "PUBLIC_ORIGIN": "https://golden.ishaannarang.xyz",

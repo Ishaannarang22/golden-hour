@@ -1,12 +1,24 @@
 #!/usr/bin/env node
 // End-to-end check of the Worker and the UserDash Durable Object.
-//   npm run smoke                        against `wrangler dev` on http://localhost:8787
+//   npm run smoke                                   against `wrangler dev` on http://localhost:8787
 //   npm run smoke -- http://localhost:9000
-// Dev mode reaches a user's Durable Object through the /__dev/<name>/... routes, which only
-// exist when PUBLIC_ORIGIN is http://localhost. Uses Node's global WebSocket and fetch.
+//   npm run smoke -- https://golden.ishaannarang.xyz   production: public endpoints only
+//
+// Dev mode needs cloud/.dev.vars (git-ignored) with exactly these four lines:
+//   PUBLIC_ORIGIN=http://localhost:8787
+//   EXTENSION_IDS=abcdefghijklmnopabcdefghijklmnop
+//   GOOGLE_CLIENT_ID=dev-google-client-id
+//   GOOGLE_CLIENT_SECRET=dev-google-client-secret
+// The Google values are placeholders: the smoke test never signs in with Google. It mints real
+// extension sessions with POST /__dev/session and calls MCP through POST /__dev/<sub>/mcp; both
+// exist only when PUBLIC_ORIGIN starts with http://localhost. Everything else goes through the real
+// routes (/sync, /auth/session, /auth/signout, DELETE /account). Uses Node's global WebSocket and
+// fetch; Node's WebSocket sends no Origin, which /sync accepts only in dev.
 
 const BASE = (process.argv[2] || 'http://localhost:8787').replace(/\/$/, '');
 const WS_BASE = BASE.replace(/^http/, 'ws');
+const DEV = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(BASE);
+const DEV_EXT_ORIGIN = 'chrome-extension://abcdefghijklmnopabcdefghijklmnop'; // EXTENSION_IDS in .dev.vars
 const USER = 'test';
 const BUSY = 'Too many requests. Try again in a minute.';
 
@@ -24,9 +36,20 @@ function check(cond, message) {
   if (!cond) throw new Error(message);
 }
 
+// A real extension session for a test user (dev only).
+async function devSession(name) {
+  const r = await fetch(`${BASE}/__dev/session`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ sub: name, email: `${name}@example.com`, name: 'Smoke' }),
+  });
+  check(r.status === 200, `/__dev/session answered ${r.status}`);
+  return (await r.json()).token;
+}
+
 // A socket whose messages can be awaited in order. waitFor skips messages that don't match.
-function openSocket(name) {
-  const ws = new WebSocket(`${WS_BASE}/__dev/${name}/sync`, ['golden-hour']);
+function openSocket(token) {
+  const ws = new WebSocket(`${WS_BASE}/sync`, ['golden-hour', `token.${token}`]);
   const inbox = [];
   const waiters = [];
   let closed = null;
@@ -80,15 +103,98 @@ async function tool(name, toolName, args, sessionId) {
   check(body.result, `${toolName} gave no result: ${JSON.stringify(body)}`);
   return { text: body.result.content[0].text, isError: !!body.result.isError };
 }
+// DELETE /account with a fresh session, from the dev extension's origin.
 async function deleteUser(name) {
-  const r = await fetch(`${BASE}/__dev/${name}/delete`, { method: 'POST' });
+  const token = await devSession(name);
+  const r = await fetch(`${BASE}/account`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}`, Origin: DEV_EXT_ORIGIN } });
   check(r.status === 204, `delete answered ${r.status}`);
+  return token;
 }
+const authSession = (token) => fetch(`${BASE}/auth/session`, { headers: { Authorization: `Bearer ${token}` } });
 const hasTask = (title) => (m) => m.t === 'state' && m.state.tasks.some((t) => t.title === title);
 
+// ------------------------------------------------------------ public endpoints (any mode)
+
+await step('authorization server metadata lists S256', async () => {
+  const r = await fetch(`${BASE}/.well-known/oauth-authorization-server`);
+  check(r.status === 200, `answered ${r.status}`);
+  const meta = await r.json();
+  check(meta.code_challenge_methods_supported?.includes('S256'), `methods ${JSON.stringify(meta.code_challenge_methods_supported)}`);
+  check(meta.registration_endpoint === `${BASE}/register`, `registration_endpoint ${meta.registration_endpoint}`);
+  check(meta.scopes_supported?.includes('dashboard'), `scopes ${JSON.stringify(meta.scopes_supported)}`);
+});
+
+await step('protected resource metadata names /mcp', async () => {
+  const r = await fetch(`${BASE}/.well-known/oauth-protected-resource/mcp`);
+  check(r.status === 200, `answered ${r.status}`);
+  const meta = await r.json();
+  check(meta.resource === `${BASE}/mcp`, `resource ${meta.resource}`);
+  check(meta.resource_name === 'Golden Hour', `resource_name ${meta.resource_name}`);
+});
+
+await step('POST /mcp without a token is 401 with WWW-Authenticate', async () => {
+  const r = await fetch(`${BASE}/mcp`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"jsonrpc":"2.0","id":1,"method":"ping"}' });
+  check(r.status === 401, `answered ${r.status}`);
+  const challenge = r.headers.get('www-authenticate') || '';
+  check(/^Bearer/i.test(challenge) && challenge.includes('oauth-protected-resource'), `WWW-Authenticate: ${challenge}`);
+});
+
+await step('/sync from a disallowed origin is 403', async () => {
+  // Node's fetch refuses an Upgrade header; the Origin is checked before anything else anyway.
+  const r = await fetch(`${BASE}/sync`, { headers: { Origin: 'https://example.com', 'Sec-WebSocket-Protocol': 'golden-hour, token.x' } });
+  check(r.status === 403, `answered ${r.status}`);
+});
+
+await step('an OPTIONS /account preflight from https://example.com is not allowed', async () => {
+  const r = await fetch(`${BASE}/account`, { method: 'OPTIONS', headers: { Origin: 'https://example.com', 'Access-Control-Request-Method': 'DELETE' } });
+  check(!r.headers.get('access-control-allow-origin'), `allowed ${r.headers.get('access-control-allow-origin')}`);
+});
+
+if (!DEV) {
+  await step('the dev routes are not there', async () => {
+    const r = await fetch(`${BASE}/__dev/session`, { method: 'POST', body: '{"sub":"x"}' });
+    check(r.status === 404, `answered ${r.status}`);
+  });
+  finish();
+}
+
+// ------------------------------------------------------------ dev: sessions, sync and MCP
+
+await step('an OPTIONS /account preflight from the dev extension is allowed', async () => {
+  const r = await fetch(`${BASE}/account`, { method: 'OPTIONS', headers: { Origin: DEV_EXT_ORIGIN, 'Access-Control-Request-Method': 'DELETE' } });
+  check(r.status === 204, `answered ${r.status}`);
+  check(r.headers.get('access-control-allow-origin') === DEV_EXT_ORIGIN, `allowed ${r.headers.get('access-control-allow-origin')}`);
+  check(/DELETE/.test(r.headers.get('access-control-allow-methods') || ''), 'DELETE not allowed');
+});
+
+await step('a session shows the account, and signing out ends only that session', async () => {
+  const a = await devSession(USER);
+  const b = await devSession(USER);
+  const r = await authSession(a);
+  check(r.status === 200, `/auth/session answered ${r.status}`);
+  const who = await r.json();
+  check(who.sub === USER && who.email === `${USER}@example.com`, JSON.stringify(who));
+  const out = await fetch(`${BASE}/auth/signout`, { method: 'POST', headers: { Authorization: `Bearer ${a}` } });
+  check(out.status === 204, `/auth/signout answered ${out.status}`);
+  check((await authSession(a)).status === 401, 'signed-out session still works');
+  check((await authSession(b)).status === 200, 'the other session was signed out too');
+});
+
+await step('/sync refuses a bad token', async () => {
+  const s = openSocket('not-a-session');
+  let opened = true;
+  try { await s.opened; } catch { opened = false; }
+  check(!opened, 'socket opened with a bad token');
+});
+
 let sessionId;
-await step('start from an empty account', () => deleteUser(USER));
-const sock = openSocket(USER);
+let token;
+await step('start from an empty account, which ends its sessions', async () => {
+  token = await deleteUser(USER);
+  check((await authSession(token)).status === 401, 'the session survived DELETE /account');
+  token = await devSession(USER);
+});
+const sock = openSocket(token);
 
 await step('socket opens with the golden-hour protocol and gets the state', async () => {
   await sock.opened;
@@ -119,6 +225,15 @@ await step('an MCP add_tasks call is broadcast to the socket', async () => {
   check(task.source === 'claude', `the session's client was not used (source ${task.source})`);
 });
 
+await step('MCP answers bad JSON with -32700 and a non-string method without a 500', async () => {
+  const bad = await fetch(`${BASE}/__dev/${USER}/mcp`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{nope' });
+  check(bad.status === 400, `bad JSON answered ${bad.status}`);
+  check((await bad.json()).error?.code === -32700, 'not -32700');
+  const odd = await fetch(`${BASE}/__dev/${USER}/mcp`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"jsonrpc":"2.0","id":7,"method":42}' });
+  check(odd.status === 200, `method 42 answered ${odd.status}`);
+  check((await odd.json()).error?.code === -32600, 'not -32600');
+});
+
 await step('a scheduled message reaches the open tab as a command', async () => {
   const at = new Date(Date.now() + 5000).toISOString();
   const out = await tool(USER, 'schedule', { at, name: 'Smoke', do: { type: 'message', text: 'Smoke reminder' } }, sessionId);
@@ -138,10 +253,13 @@ await step('a save over 5 MB is refused and nothing changes', async () => {
   check(!sock.pending().some((m) => m.t === 'state'), 'a refused save was broadcast');
 });
 
-await step('deleting everything closes the socket with 4001', async () => {
-  await deleteUser(USER);
+await step('deleting everything closes the socket with 4001 and ends the session', async () => {
+  const r = await fetch(`${BASE}/account`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}`, Origin: DEV_EXT_ORIGIN } });
+  check(r.status === 204, `delete answered ${r.status}`);
+  check(r.headers.get('access-control-allow-origin') === DEV_EXT_ORIGIN, 'no CORS on the delete');
   const e = await sock.closed();
   check(e.code === 4001, `closed with ${e.code} ${e.reason}`);
+  check((await authSession(token)).status === 401, 'the session survived DELETE /account');
   const tasks = await tool(USER, 'list_tasks', { list: 'all' });
   check(tasks.text === '[]', `tasks after delete: ${tasks.text.slice(0, 80)}`);
 });
@@ -170,7 +288,7 @@ await step('MCP calls over 120 a minute are refused', async () => {
 
 await step('sync messages over 600 a minute are refused', async () => {
   const name = `limit-sync-${Date.now()}`;
-  const s = openSocket(name);
+  const s = openSocket(await devSession(name));
   await s.opened;
   for (let i = 0; i < 601; i++) s.send({ t: 'presence', focusMode: false });
   const err = await s.waitFor((m) => m.t === 'error', 'error');
@@ -179,9 +297,13 @@ await step('sync messages over 600 a minute are refused', async () => {
   await s.closed();
 });
 
-if (failed) {
-  console.log('\nSmoke test failed.');
-  process.exit(1);
+finish();
+
+function finish() {
+  if (failed) {
+    console.log('\nSmoke test failed.');
+    process.exit(1);
+  }
+  console.log(`\nAll smoke steps passed${DEV ? '' : ' (public endpoints only)'}.`);
+  process.exit(0);
 }
-console.log('\nAll smoke steps passed.');
-process.exit(0);

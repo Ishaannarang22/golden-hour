@@ -127,7 +127,9 @@ export class UserDash extends DurableObject {
 
   async mcpOne(msg, session, clientName) {
     if (!isObject(msg)) return { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Invalid request' } };
-    const notification = msg.method?.startsWith('notifications/');
+    // core's handleRpc also assumes a string method, so anything else stops here.
+    if (typeof msg.method !== 'string') return { jsonrpc: '2.0', id: msg.id ?? null, error: { code: -32600, message: 'Invalid request' } };
+    const notification = msg.method.startsWith('notifications/');
     if (!notification && !this.mcpLimiter.take()) {
       if (msg.method === 'tools/call') return toolError(msg.id, BUSY);
       return { jsonrpc: '2.0', id: msg.id ?? null, error: { code: -32000, message: BUSY } };

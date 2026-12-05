@@ -1,33 +1,37 @@
-// Temporary Worker entry: exports the Durable Object and a dev-only router for the smoke test.
-// The /__dev routes exist only when PUBLIC_ORIGIN is http://localhost (cloud/.dev.vars under
-// `wrangler dev`); everywhere else every request is a 404. Task 8 replaces this file.
+// Worker entry. The OAuth provider serves discovery, /token and /register, checks the bearer token
+// on /mcp, and hands every other request to auth.mjs's handleDefault.
+//
+// The provider's options depend on env (resourceMetadata names PUBLIC_ORIGIN + '/mcp'), so it is
+// built on the first request and kept per PUBLIC_ORIGIN.
+import { OAuthProvider } from '@cloudflare/workers-oauth-provider';
+import { handleDefault, handleMcp } from './auth.mjs';
+
 export { UserDash } from './user-dash.mjs';
 
-const json = (body, status = 200, headers = {}) => new Response(body == null ? null : JSON.stringify(body), {
-  status,
-  headers: { 'Content-Type': 'application/json; charset=utf-8', ...headers },
-});
+const providers = new Map();
+
+function providerFor(env) {
+  const origin = new URL(env.PUBLIC_ORIGIN).origin;
+  let provider = providers.get(origin);
+  if (!provider) {
+    provider = new OAuthProvider({
+      apiRoute: '/mcp',
+      apiHandler: { fetch: handleMcp },
+      defaultHandler: { fetch: handleDefault },
+      authorizeEndpoint: '/authorize',
+      tokenEndpoint: '/token',
+      clientRegistrationEndpoint: '/register',
+      scopesSupported: ['dashboard'],
+      resourceMetadata: { resource: `${origin}/mcp`, resource_name: 'Golden Hour' },
+      refreshTokenTTL: 60 * 60 * 24 * 90,
+    });
+    providers.set(origin, provider);
+  }
+  return provider;
+}
 
 export default {
-  async fetch(request, env) {
-    const notFound = () => json({ error: 'Not found' }, 404);
-    if (!String(env.PUBLIC_ORIGIN || '').startsWith('http://localhost')) return notFound();
-    const m = new URL(request.url).pathname.match(/^\/__dev\/([\w-]+)\/(sync|mcp|delete)$/);
-    if (!m) return notFound();
-    const [, name, route] = m;
-    const stub = env.USER_DASH.getByName(`google:${name}`);
-
-    if (route === 'sync' && request.method === 'GET') return stub.fetch(request);
-    if (route === 'mcp' && request.method === 'POST') {
-      let body;
-      try { body = await request.json(); } catch { return json({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } }, 400); }
-      const out = await stub.mcp(body, { sessionId: request.headers.get('mcp-session-id') || '', clientName: 'smoke' });
-      return json(out.json, out.status, { 'Mcp-Session-Id': out.sessionId });
-    }
-    if (route === 'delete' && request.method === 'POST') {
-      await stub.deleteEverything();
-      return new Response(null, { status: 204 });
-    }
-    return json({ error: 'Method not allowed' }, 405);
+  fetch(request, env, ctx) {
+    return providerFor(env).fetch(request, env, ctx);
   },
 };
