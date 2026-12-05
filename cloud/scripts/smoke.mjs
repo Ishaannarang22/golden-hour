@@ -150,6 +150,18 @@ await step('an OPTIONS /account preflight from https://example.com is not allowe
   check(!r.headers.get('access-control-allow-origin'), `allowed ${r.headers.get('access-control-allow-origin')}`);
 });
 
+await step('the website pages are served as HTML, and /privacy names the support email', async () => {
+  for (const path of ['/', '/privacy', '/terms', '/support']) {
+    const r = await fetch(`${BASE}${path}`);
+    check(r.status === 200, `${path} answered ${r.status}`);
+    check(/text\/html/.test(r.headers.get('content-type') || ''), `${path} content-type ${r.headers.get('content-type')}`);
+  }
+  const privacy = await (await fetch(`${BASE}/privacy`)).text();
+  check(privacy.includes('ishaannarang22@gmail.com'), '/privacy lacks the support email');
+  const css = await fetch(`${BASE}/site.css`);
+  check(css.status === 200 && /text\/css/.test(css.headers.get('content-type') || ''), `/site.css answered ${css.status}`);
+});
+
 if (!DEV) {
   await step('the dev routes are not there', async () => {
     const r = await fetch(`${BASE}/__dev/session`, { method: 'POST', body: '{"sub":"x"}' });

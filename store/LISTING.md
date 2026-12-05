@@ -67,9 +67,10 @@ No remotely hosted code. All extension scripts ship in the package. Cards create
 
 ## Data usage disclosures (Privacy practices tab)
 
-- Collects: **Location** (approximate, only to fetch weather; sent to Open-Meteo, not to the developer). Nothing else is collected by the developer.
+- Collects, when the user signs in (optional, in Settings): **Personal communications** (notes and tasks) and **Personally identifiable information** (Google name and email), stored on Cloudflare to provide sync and assistant access. Location is approximate, only used to fetch weather, and sent to Open-Meteo, not to the developer. Without signing in the developer collects nothing.
 - Not sold, not used for unrelated purposes, not used for creditworthiness.
-- Privacy policy URL: https://gist.github.com/Ishaannarang22/60ef565f4714fb3bcf8701eb0a73251b (a public copy of `PRIVACY.md`; update the gist whenever the policy changes).
+- The final categories are confirmed against the form when the update is submitted.
+- Privacy policy URL: https://golden.ishaannarang.xyz/privacy (served from `cloud/public/privacy.html`).
 
 ## Before you submit
 

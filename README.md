@@ -182,7 +182,7 @@ scripts/package.mjs   tests, then zips the committed extension/ for the Web Stor
 docs/MAP.md           map of every screen, control, module, event and route
 store/LISTING.md      Web Store listing copy and permission justifications
 store/PUBLISHING.md   first upload, moving each Mac over, and updates
-PRIVACY.md            privacy policy
+cloud/public/        website, privacy policy, terms and support pages
 ```
 
 ## Tests
@@ -201,7 +201,7 @@ Publish it as an unlisted item so every Mac installs it from one link and update
 
 1. `npm run package` runs every test, then writes `dist/golden-hour-<version>.zip` from the committed `extension/` folder.
 2. Upload the zip in the Chrome Web Store developer dashboard and paste the copy, screenshots and permission justifications from `store/LISTING.md`.
-3. Privacy policy URL for the listing: https://gist.github.com/Ishaannarang22/60ef565f4714fb3bcf8701eb0a73251b (public copy of `PRIVACY.md`).
+3. Privacy policy URL for the listing: https://golden.ishaannarang.xyz/privacy (served from `cloud/public/privacy.html`).
 
 ## Run it
 

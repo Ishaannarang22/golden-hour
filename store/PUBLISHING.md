@@ -14,7 +14,7 @@ Golden Hour is published as an **unlisted** item: only people with the link can 
 3. In the dashboard, click **New item** and upload `dist/golden-hour-<version>.zip`.
 4. Fill in each tab from [LISTING.md](LISTING.md):
    - **Store listing:** description, category, language, the icon (`extension/icons/icon128.png`), the screenshots and the promo tile in this folder.
-   - **Privacy:** single purpose, every permission justification, "No" for remote code, and the data usage answers. Use the privacy policy link from LISTING.md, and check that the gist matches `PRIVACY.md`.
+   - **Privacy:** single purpose, every permission justification, "No" for remote code, and the data usage answers. Use the privacy policy link https://golden.ishaannarang.xyz/privacy (also in LISTING.md).
    - **Distribution:** Unlisted, all regions.
 5. Click **Submit for review**. The first review usually takes from a day to a few days, and Google emails you when it is done.
 6. When it is approved, copy the item's link and its ID (32 letters, shown in the dashboard).
