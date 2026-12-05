@@ -6,7 +6,7 @@
 // from the last hello or presence) and "calendar" ({at, events}, the tab's 7-day snapshot).
 import { DurableObject } from 'cloudflare:workers';
 import * as canvas from '../../core/canvas.mjs';
-import { createState, ops, publicState } from '../../core/dashboard.mjs';
+import { createState, publicState, runSchedule } from '../../core/dashboard.mjs';
 import { handleRpc } from '../../core/mcp.mjs';
 import { createStore } from './storage.mjs';
 import { handleSyncMessage } from './sync.mjs';
@@ -208,15 +208,7 @@ export class UserDash extends DurableObject {
   async alarm() {
     const c = this.coreCtx();
     const expired = canvas.pruneExpired(this.state);
-    const ran = canvas.runDue(this.state, (s) => {
-      const d = s.do;
-      if (d.type === 'card') canvas.putCard(this.state, d.card, s.agent);
-      else if (d.type === 'task') ops.addTask(this.state, { title: d.title, list: d.list, source: 'ai' });
-      else if (d.type === 'message') {
-        if (c.tabsOpen()) c.command({ type: 'notify', text: String(d.text).slice(0, 160) });
-        else canvas.putCard(this.state, { id: `msg-${s.id}`, title: s.name || 'Reminder', kind: 'text', text: String(d.text), ttlMinutes: 720 }, s.agent);
-      }
-    }, this.timeZone);
+    const ran = canvas.runDue(this.state, (s) => runSchedule(this.state, s, c), this.timeZone);
     if (!expired && !ran) return this.setAlarm();
     c.commit();
     try {

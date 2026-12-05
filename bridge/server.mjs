@@ -17,7 +17,7 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { parseICS } from '../extension/js/ics.js';
 import * as canvas from '../core/canvas.mjs';
-import { TOOLS, applyClientOp, callTool, createState, displayAgent, ops, publicState, sourceFor, summary } from '../core/dashboard.mjs';
+import { TOOLS, applyClientOp, callTool, createState, displayAgent, ops, publicState, runSchedule, sourceFor, summary } from '../core/dashboard.mjs';
 import { handleRpcBody } from '../core/mcp.mjs';
 import { localTimeZone } from '../core/time.mjs';
 
@@ -379,15 +379,7 @@ function startStdio(server) {
 setInterval(() => {
   const c = ctx();
   const expired = canvas.pruneExpired(c.state);
-  const ran = canvas.runDue(c.state, (s) => {
-    const d = s.do;
-    if (d.type === 'card') canvas.putCard(c.state, d.card, s.agent);
-    else if (d.type === 'task') ops.addTask(c.state, { title: d.title, list: d.list, source: 'ai' });
-    else if (d.type === 'message') {
-      if (c.tabsOpen()) c.command({ type: 'notify', text: String(d.text).slice(0, 160) });
-      else canvas.putCard(c.state, { id: `msg-${s.id}`, title: s.name || 'Reminder', kind: 'text', text: String(d.text), ttlMinutes: 720 }, s.agent);
-    }
-  }, c.timeZone);
+  const ran = canvas.runDue(c.state, (s) => runSchedule(c.state, s, c), c.timeZone);
   if (expired || ran) c.commit();
 }, 20_000);
 

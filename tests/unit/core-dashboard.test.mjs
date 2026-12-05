@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { TOOLS, SYNCED_KEYS, applyClientOp, callTool, createState, displayAgent, publicState, sourceFor, summary } from '../../core/dashboard.mjs';
+import { TOOLS, SYNCED_KEYS, applyClientOp, callTool, createState, displayAgent, publicState, runSchedule, sourceFor, summary } from '../../core/dashboard.mjs';
 import { dayIn } from '../../core/time.mjs';
 
 // An in-memory ctx like the bridge and the cloud build, with knobs for open tabs, presence and calendar.
@@ -176,4 +176,36 @@ test('sourceFor and displayAgent name the client', () => {
   assert.equal(displayAgent('openai-mcp'), 'ChatGPT');
   assert.equal(displayAgent('Bot'), 'Bot');
   assert.equal(displayAgent(''), 'Agent');
+});
+
+test('runSchedule places a card, adds a task, and sends or posts a message', () => {
+  const c = ctx({ tabs: 1 });
+  runSchedule(c.state, { id: 's1', agent: 'Claude', do: { type: 'card', card: { id: 'c1', title: 'Hello' } } }, c);
+  assert.equal(c.state.cards[0].id, 'c1');
+  assert.equal(c.state.cards[0].agent, 'Claude');
+
+  runSchedule(c.state, { id: 's2', agent: 'Claude', do: { type: 'task', title: 'Water plants', list: 'inbox' } }, c);
+  assert.deepEqual(c.state.tasks.map((t) => [t.title, t.list, t.source]), [['Water plants', 'inbox', 'ai']]);
+
+  // With a tab open, a message is a notify command, cut to 160 characters.
+  runSchedule(c.state, { id: 's3', name: 'Stretch', agent: 'Claude', do: { type: 'message', text: 'x'.repeat(200) } }, c);
+  assert.deepEqual(c.sent, [{ type: 'notify', text: 'x'.repeat(160) }]);
+  assert.equal(c.state.cards.length, 1);
+
+  // With no tab open, it becomes a text card that expires in 12 hours.
+  const none = ctx({ tabs: 0 });
+  const before = Date.now();
+  runSchedule(none.state, { id: 's4', name: 'Stretch', agent: 'Claude', do: { type: 'message', text: 'Time to stretch' } }, none);
+  runSchedule(none.state, { id: 's5', agent: 'Claude', do: { type: 'message', text: 'No name' } }, none);
+  const [card, unnamed] = none.state.cards;
+  assert.equal(card.id, 'msg-s4');
+  assert.equal(card.title, 'Stretch');
+  assert.equal(card.kind, 'text');
+  assert.equal(card.text, 'Time to stretch');
+  assert.equal(card.agent, 'Claude');
+  const ttl = Date.parse(card.expiresAt) - before;
+  assert.ok(ttl >= 720 * 60_000 && ttl < 721 * 60_000, `ttl ${ttl}`);
+  assert.equal(unnamed.title, 'Reminder');
+  assert.equal(none.sent.length, 0);
+  assert.equal(none.commits, 0, 'runSchedule leaves the commit to the caller');
 });

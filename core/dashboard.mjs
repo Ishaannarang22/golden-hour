@@ -118,6 +118,19 @@ export function applyClientOp(state, op, { timeZone }) {
   return true;
 }
 
+// ---------------------------------------------------------------- schedules
+// Performs one due schedule's action; pass it to canvas.runDue. A message goes to the open tabs,
+// or becomes a card for 12 hours when none is open. The caller commits.
+export function runSchedule(state, s, ctx) {
+  const d = s.do;
+  if (d.type === 'card') canvas.putCard(state, d.card, s.agent);
+  else if (d.type === 'task') ops.addTask(state, { title: d.title, list: d.list, source: 'ai' });
+  else if (d.type === 'message') {
+    if (ctx.tabsOpen()) ctx.command({ type: 'notify', text: String(d.text).slice(0, 160) });
+    else canvas.putCard(state, { id: `msg-${s.id}`, title: s.name || 'Reminder', kind: 'text', text: String(d.text), ttlMinutes: 720 }, s.agent);
+  }
+}
+
 // ---------------------------------------------------------------- dashboard summary
 function fmtMin(sec) {
   const m = Math.floor(sec / 60);
