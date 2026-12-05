@@ -282,6 +282,15 @@ await step('MCP answers bad JSON with -32700 and a non-string method without a 5
   check((await odd.json()).error?.code === -32600, 'not -32600');
 });
 
+await step('a tool that fails midway leaves nothing behind, even after the next save', async () => {
+  const out = await tool(USER, 'add_tasks', { tasks: [{ title: 'Smoke half done' }, { title: '' }] }, sessionId);
+  check(out.isError && /title is required/.test(out.text), `add_tasks answered: ${out.text}`);
+  const next = await tool(USER, 'add_tasks', { tasks: [{ title: 'Smoke after the failure' }] }, sessionId);
+  check(!next.isError, next.text);
+  const titles = JSON.parse((await tool(USER, 'list_tasks', { list: 'all' }, sessionId)).text).map((t) => t.title);
+  check(titles.includes('Smoke after the failure') && !titles.includes('Smoke half done'), `tasks ${titles.join(', ')}`);
+});
+
 await step('a scheduled message reaches the open tab as a command', async () => {
   const at = new Date(Date.now() + 5000).toISOString();
   const out = await tool(USER, 'schedule', { at, name: 'Smoke', do: { type: 'message', text: 'Smoke reminder' } }, sessionId);

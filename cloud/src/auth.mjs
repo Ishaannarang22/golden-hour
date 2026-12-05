@@ -275,7 +275,7 @@ async function mcpCallback(request, url, env, rec) {
       request: rec.req,
       userId: account.sub,
       metadata: { label: rec.clientName },
-      scope: rec.req.scope,
+      scope: ['dashboard'],   // the only scope there is, whatever the client asked for
       props: { sub: account.sub, email: account.email, clientName: rec.clientName },
     });
   } catch (e) {

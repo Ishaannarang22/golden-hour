@@ -136,6 +136,13 @@ export class UserDash extends DurableObject {
       return { jsonrpc: '2.0', id: msg.id ?? null, error: { code: -32000, message: BUSY } };
     }
     const reply = await handleRpc(msg, session, { ...this.coreCtx(), defaultClient: clientName || '' });
+    if (reply?.result?.isError) {
+      // The tool threw, maybe after changing part of the state (add_tasks with one bad title):
+      // reload, as a failed save does, so memory never differs from storage.
+      this.dirty = false;
+      this.state = await this.store.load();
+      return reply;
+    }
     if (!this.dirty) return reply;
     try {
       await this.save();

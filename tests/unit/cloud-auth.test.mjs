@@ -297,6 +297,9 @@ test('mcp callback with the wrong cookie gives 400', async () => {
 
 test('mcp callback with the right cookie calls completeAuthorization with userId === sub', async () => {
   const env = fakeEnv();
+  // A client that asks for other scopes still gets only 'dashboard'.
+  const parse = env.OAUTH_PROVIDER.parseAuthRequest;
+  env.OAUTH_PROVIDER.parseAuthRequest = async (...a) => ({ ...(await parse(...a)), scope: ['dashboard', 'admin'] });
   const { state, nonce } = await allowMcp(env);
   const r = await call(env, `/callback?state=${state}&code=gcode`, withCookie(`theme=dark; __Host-gh-auth=${nonce}; x=1`));
   assert.equal(r.status, 302);

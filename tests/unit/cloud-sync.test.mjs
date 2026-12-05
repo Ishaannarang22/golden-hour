@@ -53,6 +53,33 @@ test('sync: an unknown op type is skipped but still acked', () => {
   assert.equal(out.changed, true);
 });
 
+test('sync: ops with a bad shape are skipped but still acked', () => {
+  const state = createState();
+  const out = handleSyncMessage(state, { t: 'ops', ops: [
+    { opId: 'b-1', at: 1, type: 'widgets.set', kind: 'metrics', items: 'nope' },
+    { opId: 'b-2', at: 1, type: 'task.add', task: { id: 't1', title: null } },
+    { opId: 'b-3', at: 1, type: 'task.add', task: task('t2', 'Fine') },
+  ] }, ctx);
+  assert.deepEqual(out.reply[0].opIds, ['b-1', 'b-2', 'b-3']);
+  assert.deepEqual(state.tasks.map((t) => t.id), ['t2']);
+  assert.deepEqual(state.widgets.metrics, []);
+});
+
+test('merge and import keep only tasks with a title, notes with text and metrics with a label', () => {
+  const local = {
+    tasks: [{ id: 'a', title: 3 }, task('b', 'Kept')],
+    notes: [{ id: 'n', text: null }, { id: 'n2', text: 'kept', updatedAt: 1 }],
+    widgets: { metrics: [{ id: 'm1', value: '1' }, { id: 'm2', label: 'Steps', value: '2' }] },
+  };
+  const merged = mergeFirstSignIn(createState(), local);
+  assert.deepEqual(merged.tasks.map((t) => t.id), ['b']);
+  assert.deepEqual(merged.notes.map((n) => n.id), ['n2']);
+  assert.deepEqual(merged.widgets.metrics.map((m) => m.id), ['m2']);
+  const state = createState();
+  handleSyncMessage(state, { t: 'import', data: local }, ctx);
+  assert.deepEqual([state.tasks.map((t) => t.id), state.notes.map((n) => n.id), state.widgets.metrics.map((m) => m.id)], [['b'], ['n2'], ['m2']]);
+});
+
 test('sync: a malformed ops array is treated as empty', () => {
   const state = createState();
   const out = handleSyncMessage(state, { t: 'ops', ops: 'nope' }, ctx);

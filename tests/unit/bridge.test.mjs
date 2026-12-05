@@ -87,7 +87,8 @@ test('cards, client events and get_events', async () => {
 
 test('schedules are listed and cancelled', async () => {
   const r = await tool('schedule', { name: 'Stretch', cron: '0 15 * * 1-5', do: { type: 'message', text: 'Stretch' } });
-  const id = r.body.result.match(/id (\w[\w-]*)/)[1];
+  // Ids use letters, digits, - and _, and may start with any of them.
+  const id = r.body.result.match(/\(id ([\w-]+)\)/)[1];
   assert.ok(JSON.parse((await tool('list_schedules')).body.result).some((s) => s.id === id));
   assert.equal((await tool('cancel_schedule', { id })).body.result, 'Cancelled.');
 });

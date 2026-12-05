@@ -4,15 +4,16 @@
 // cards, schedules and events come from the cloud, and the top three keeps the cloud list with the
 // tab's checks applied (topChecks).
 // Data from a tab is checked first with cleanSynced, so a bad shape never reaches the state.
-import { ops } from '../../core/dashboard.mjs';
-
-export const WIDGET_KINDS = ['clocks', 'countdowns', 'metrics'];
+import { WIDGET_KINDS, ops, validWidget } from '../../core/dashboard.mjs';
 
 const isRecord = (v) => v != null && typeof v === 'object' && !Array.isArray(v);
 const hasId = (v) => isRecord(v) && (typeof v.id === 'string' ? v.id !== '' : Number.isFinite(v.id));
+// The same shapes core's applyClientOp needs: a task has a string title, a note a string text.
+const isTask = (v) => hasId(v) && typeof v.title === 'string';
+const isNote = (v) => hasId(v) && typeof v.text === 'string';
 
-function cleanItems(v) {
-  return Array.isArray(v) ? structuredClone(v.filter(hasId)) : undefined;
+function cleanItems(v, keep = hasId) {
+  return Array.isArray(v) ? structuredClone(v.filter(keep)) : undefined;
 }
 
 function cleanNumbers(v) {
@@ -26,7 +27,7 @@ function cleanWidgets(v) {
   if (!isRecord(v)) return undefined;
   const out = {};
   for (const kind of WIDGET_KINDS) {
-    const items = cleanItems(v[kind]);
+    const items = cleanItems(v[kind], (item) => validWidget(kind, item));
     if (items) out[kind] = items;
   }
   return out;
@@ -43,8 +44,8 @@ function cleanGoal(v) {
 export function cleanSynced(data) {
   if (!isRecord(data)) return {};
   const parts = {
-    tasks: cleanItems(data.tasks),
-    notes: cleanItems(data.notes),
+    tasks: cleanItems(data.tasks, isTask),
+    notes: cleanItems(data.notes, isNote),
     goal: cleanGoal(data.goal),
     focusLog: cleanNumbers(data.focusLog),
     focusSessions: cleanNumbers(data.focusSessions),

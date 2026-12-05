@@ -9,6 +9,7 @@ import { dayIn } from './time.mjs';
 
 // ---------------------------------------------------------------- state
 export const SYNCED_KEYS = ['tasks', 'goal', 'top', 'focusLog', 'focusSessions', 'widgets', 'notes', 'cards', 'schedules'];
+export const WIDGET_KINDS = ['clocks', 'countdowns', 'metrics'];
 const MAX_SEEN_OPS = 500;
 const TOP_MEMORY_MS = 86_400_000;   // a finished top task stays checked if an agent sends it again within a day
 const MAX_FINISHED_TOP = 30;
@@ -115,10 +116,33 @@ export const ops = {
   },
 };
 
+const isRecord = (v) => v != null && typeof v === 'object' && !Array.isArray(v);
+const hasId = (v) => isRecord(v) && (typeof v.id === 'string' ? v.id !== '' : Number.isFinite(v.id));
+const isDay = (v) => typeof v === 'string' && v !== '' && v.length <= 20;
+
+// A widget the tools can work with: it has an id, and a metric has a label (set_metric matches on it).
+export function validWidget(kind, item) {
+  return hasId(item) && (kind !== 'metrics' || typeof item.label === 'string');
+}
+
+// The shape each op from a tab needs, so a bad one never reaches the state (or breaks a tool later).
+const OP_SHAPES = {
+  'task.add': (op) => hasId(op.task) && typeof op.task.title === 'string',
+  'task.update': (op) => isRecord(op.patch),
+  'task.order': (op) => Array.isArray(op.ids),
+  'note.add': (op) => hasId(op.note) && typeof op.note.text === 'string',
+  'note.update': (op) => typeof op.text === 'string',
+  'widgets.set': (op) => WIDGET_KINDS.includes(op.kind) && Array.isArray(op.items) && op.items.every((item) => validWidget(op.kind, item)),
+  'focus.log': (op) => isDay(op.day) && Number.isFinite(Number(op.seconds)),
+  'focus.session': (op) => isDay(op.day),
+};
+
 // Ops sent by the dashboard as it changes things locally. Returns false for an op already applied.
+// Throws for an unknown op or one with a bad shape, leaving the state as it was.
 export function applyClientOp(state, op, { timeZone }) {
   state.seenOps ||= [];
   if (op.opId && state.seenOps.includes(op.opId)) return false;
+  if (OP_SHAPES[op.type] && !OP_SHAPES[op.type](op)) throw new Error(`Bad ${op.type} op`);
   switch (op.type) {
     case 'task.add': if (!state.tasks.some((t) => t.id === op.task.id)) state.tasks.push(op.task); break;
     case 'task.update': try { ops.updateTask(state, { id: op.id, ...op.patch }); } catch { /* already gone */ } break;
@@ -136,7 +160,7 @@ export function applyClientOp(state, op, { timeZone }) {
     case 'note.add': if (!state.notes.some((n) => n.id === op.note.id)) state.notes.push(op.note); break;
     case 'note.update': { const n = state.notes.find((x) => x.id === op.id); if (n) { n.text = op.text; n.updatedAt = Date.now(); } break; }
     case 'note.delete': state.notes = state.notes.filter((n) => n.id !== op.id); break;
-    case 'widgets.set': if (['clocks', 'countdowns', 'metrics'].includes(op.kind)) state.widgets[op.kind] = op.items; break;
+    case 'widgets.set': state.widgets[op.kind] = op.items; break;
     default: throw new Error(`Unknown op ${op.type}`);
   }
   if (op.opId) {

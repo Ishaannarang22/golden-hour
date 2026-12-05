@@ -42,6 +42,36 @@ test('applyClientOp ignores a repeated opId', () => {
   assert.equal(s.focusLog['2026-12-01'], 600);
 });
 
+test('applyClientOp refuses ops with a bad shape and leaves the state alone', async () => {
+  const s = createState();
+  const tz = { timeZone: 'UTC' };
+  const bad = [
+    { type: 'widgets.set', kind: 'metrics', items: 'nope' },
+    { type: 'widgets.set', kind: 'metrics', items: [{ id: 'm1', value: '3' }] },          // a metric needs a label
+    { type: 'widgets.set', kind: 'countdowns', items: [{ title: 'No id' }] },
+    { type: 'widgets.set', kind: 'gauges', items: [] },
+    { type: 'task.add', task: { id: 't1', title: 42 } },
+    { type: 'task.add', task: { title: 'No id' } },
+    { type: 'task.add' },
+    { type: 'task.update', id: 't1', patch: 'done' },
+    { type: 'task.order', ids: 'a,b' },
+    { type: 'note.add', note: { id: 'n1', text: { rich: true } } },
+    { type: 'note.update', id: 'n1', text: null },
+    { type: 'focus.log', day: '2026-12-01', seconds: 'lots' },
+    { type: 'focus.session', day: 7 },
+  ];
+  const before = JSON.stringify(s);
+  for (const op of bad) assert.throws(() => applyClientOp(s, { ...op, opId: `bad-${op.type}` }, tz), /Bad|Unknown/, JSON.stringify(op));
+  assert.equal(JSON.stringify(s), before);
+  // Good ops still apply, and the tools that read widgets and tasks keep working.
+  applyClientOp(s, { type: 'widgets.set', kind: 'metrics', items: [{ id: 'm1', label: 'MRR', value: '3' }], opId: 'w1' }, tz);
+  applyClientOp(s, { type: 'task.add', task: { id: 't1', title: 'Write', done: false, list: 'today' }, opId: 'a1' }, tz);
+  const c = ctx({ state: s });
+  assert.equal(await callTool('set_metric', { label: 'mrr', value: '4' }, c), 'mrr is now 4.');
+  assert.match(await callTool('add_countdown', { title: 'Launch', date: '2027-01-01' }, c), /Counting down/);
+  assert.match(await callTool('complete_task', { task: 'write' }, c), /Marked "Write" done/);
+});
+
 test("goal date follows the user's time zone and the op's time", () => {
   const s = createState();
   applyClientOp(s, { type: 'goal.set', text: 'Ship', opId: 'g', at: Date.UTC(2026, 11, 2, 4, 30) }, { timeZone: 'America/New_York' });
