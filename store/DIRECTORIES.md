@@ -26,46 +26,46 @@ Golden Hour is a calm new tab for Chrome: a vivid photo, a big clock, your main 
 
 Ask your assistant to add tasks, set your main goal, choose your top three for the day, start a focus session, play a soundscape or leave a short note. It can also place small cards on your new tab (text, lists, stats, progress or charts), ask you a question with buttons, and schedule a reminder for later. Changes show up on your new tab within a couple of seconds, and what you change on the tab is what the assistant sees next.
 
-You sign in with Google, and Golden Hour keeps your Google name, email and account ID, the dashboard data you create (tasks, goal, notes and cards), and a snapshot of your next seven days of calendar events if you have added a calendar. It never receives your calendar links or your Spotify sign-in. You can delete everything it stores from Settings in the extension, and your assistants are disconnected when you do. The extension works fully signed out, and the plugin needs it installed to show anything.
+You sign in with Google, and Golden Hour keeps your Google name, email and account ID, the dashboard data you create (tasks, goal, notes and cards), and a snapshot of your next seven days of calendar events if you have added a calendar. It never receives your calendar links or your Spotify sign-in. You can delete everything it stores from Settings in the extension, and your assistants are disconnected when you do. The extension works fully signed out. An assistant works with just the connector, and the extension shows the dashboard it changes.
 
 ## Tools
 
-Generated from `TOOLS` in `core/dashboard.mjs`. "Changes the dashboard" means a write that is not destructive.
+Copied from `TOOLS` in `core/dashboard.mjs`, with each tool's four hints. `play_spotify` is open world because it searches the user's Spotify; `set_top_tasks` is idempotent because sending the same three again changes nothing. A unit test (`tests/unit/store-directories.test.mjs`) checks this table against `TOOLS`.
 
-| Tool | Title | Type |
-| --- | --- | --- |
-| `get_guide` | Read the guide | Read-only |
-| `put_card` | Place a card | Changes the dashboard |
-| `remove_card` | Remove a card | Destructive |
-| `list_cards` | List cards | Read-only |
-| `get_events` | Get card events | Changes the dashboard |
-| `schedule` | Schedule something | Changes the dashboard |
-| `list_schedules` | List schedules | Read-only |
-| `cancel_schedule` | Cancel a schedule | Destructive |
-| `get_dashboard` | Get today's overview | Read-only |
-| `list_tasks` | List tasks | Read-only |
-| `add_tasks` | Add tasks | Changes the dashboard |
-| `update_task` | Edit a task | Changes the dashboard |
-| `complete_task` | Complete a task | Changes the dashboard |
-| `delete_task` | Delete a task | Destructive |
-| `clear_completed` | Clear completed tasks | Destructive |
-| `set_main_goal` | Set the main goal | Changes the dashboard |
-| `complete_main_goal` | Complete the main goal | Changes the dashboard |
-| `set_top_tasks` | Set the top three | Changes the dashboard |
-| `get_calendar` | Get calendar events | Read-only |
-| `start_focus` | Start a focus session | Changes the dashboard |
-| `stop_focus` | Stop focus mode | Changes the dashboard |
-| `play_sound` | Play a soundscape | Changes the dashboard |
-| `stop_sound` | Stop the soundscape | Changes the dashboard |
-| `play_spotify` | Play Spotify | Changes the dashboard |
-| `stop_spotify` | Stop Spotify | Changes the dashboard |
-| `set_metric` | Set a metric | Changes the dashboard |
-| `add_countdown` | Add a countdown | Changes the dashboard |
-| `add_note` | Add a note | Changes the dashboard |
-| `list_notes` | Read notes | Read-only |
-| `next_photo` | Next photo | Changes the dashboard |
-| `show_message` | Show a message | Changes the dashboard |
-| `show_today_board` | Show today's board | Changes the dashboard |
+| Tool | Title | Read-only | Destructive | Open world | Idempotent |
+| --- | --- | --- | --- | --- | --- |
+| `get_guide` | Read the guide | Yes | No | No | No |
+| `put_card` | Place a card | No | No | No | No |
+| `remove_card` | Remove a card | No | Yes | No | No |
+| `list_cards` | List cards | Yes | No | No | No |
+| `get_events` | Get card events | No | No | No | No |
+| `schedule` | Schedule something | No | No | No | No |
+| `list_schedules` | List schedules | Yes | No | No | No |
+| `cancel_schedule` | Cancel a schedule | No | Yes | No | No |
+| `get_dashboard` | Get today's overview | Yes | No | No | No |
+| `list_tasks` | List tasks | Yes | No | No | No |
+| `add_tasks` | Add tasks | No | No | No | No |
+| `update_task` | Edit a task | No | No | No | No |
+| `complete_task` | Complete a task | No | No | No | No |
+| `delete_task` | Delete a task | No | Yes | No | No |
+| `clear_completed` | Clear completed tasks | No | Yes | No | No |
+| `set_main_goal` | Set the main goal | No | No | No | No |
+| `complete_main_goal` | Complete the main goal | No | No | No | No |
+| `set_top_tasks` | Set the top three | No | No | No | Yes |
+| `get_calendar` | Get calendar events | Yes | No | No | No |
+| `start_focus` | Start a focus session | No | No | No | No |
+| `stop_focus` | Stop focus mode | No | No | No | No |
+| `play_sound` | Play a soundscape | No | No | No | No |
+| `stop_sound` | Stop the soundscape | No | No | No | No |
+| `play_spotify` | Play Spotify | No | No | Yes | No |
+| `stop_spotify` | Stop Spotify | No | No | No | No |
+| `set_metric` | Set a metric | No | No | No | No |
+| `add_countdown` | Add a countdown | No | No | No | No |
+| `add_note` | Add a note | No | No | No | No |
+| `list_notes` | Read notes | Yes | No | No | No |
+| `next_photo` | Next photo | No | No | No | No |
+| `show_message` | Show a message | No | No | No | No |
+| `show_today_board` | Show today's board | No | No | No | No |
 
 ## Reviewer test account
 
@@ -83,11 +83,13 @@ For Claude, the callback `https://claude.ai/api/mcp/auth_callback` works through
 
 Release order matters. The privacy page is the extension's privacy policy, and it promises to be updated before any data change.
 
-1. Deploy the Worker, so the website, privacy policy, terms and support pages go live. Steps are in the README under "Cloud service".
-2. Upload an extension build that includes sign-in to the Chrome Web Store ([PUBLISHING.md](PUBLISHING.md)).
-3. After the first store upload, add the store extension id to `EXTENSION_IDS` in `cloud/wrangler.jsonc` (comma-separated, keeping the dev id `moebefmmgjkahejhjffdgnbofgidegpp`) and deploy again.
-4. Replace the `#` store link on `/` (`cloud/public/index.html`) with the store link.
-5. Create the reviewer Google account and preload it (above).
-6. Check the connector yourself in Claude and in ChatGPT developer mode: add `https://golden.ishaannarang.xyz/mcp`, approve consent, add a task and place a card, and see both on the new tab.
-7. **Claude:** submit at claude.ai/directory/manage, which needs a paid plan.
-8. **OpenAI:** complete individual verification at platform.openai.com, then submit in the Plugin directory with the "With MCP" option.
+1. Move the Cloudflare account to the paid Workers plan ($5 a month). The free plan allows 1,000 KV writes a day, which covers testing only: every sign-in and every token refresh from an assistant writes to KV. Changing plans is your decision.
+2. Deploy the Worker, so the website, privacy policy, terms and support pages go live. Steps are in the README under "Cloud service".
+3. In Google Cloud Console, set the OAuth consent screen's publishing status to **In production**. In testing mode only listed test users can sign in. Even in production, Google may show the reviewer's account a "Verify it's you" step when it signs in from a new device.
+4. Upload an extension build that includes sign-in to the Chrome Web Store ([PUBLISHING.md](PUBLISHING.md)).
+5. After the first store upload, add the store extension id to `EXTENSION_IDS` in `cloud/wrangler.jsonc` (comma-separated, keeping the dev id `moebefmmgjkahejhjffdgnbofgidegpp`) and deploy again.
+6. Replace the `#` store link on `/` (`cloud/public/index.html`) with the store link.
+7. Create the reviewer Google account and preload it (above).
+8. Check the connector yourself in Claude and in ChatGPT developer mode: add `https://golden.ishaannarang.xyz/mcp`, approve consent, add a task and place a card, and see both on the new tab.
+9. **Claude:** submit at claude.ai/directory/manage, which needs a paid plan.
+10. **OpenAI:** complete individual verification at platform.openai.com, then submit in the Plugin directory with the "With MCP" option.

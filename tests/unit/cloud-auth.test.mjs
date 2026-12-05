@@ -73,7 +73,8 @@ test('consent page escapes the client name', () => {
   assert.ok(!html.includes('<script>alert'));
   assert.ok(html.includes('&lt;script&gt;'));
   assert.ok(html.includes('value="a&quot;b"'));
-  assert.ok(html.includes('wants to read and change your Golden Hour tasks, goal, notes and cards.'));
+  assert.ok(html.includes('wants to read and change your Golden Hour tasks, goal, top three, notes, widgets, cards and schedules, and to read your calendar snapshot.'));
+  assert.ok(html.includes('<a href="/privacy">'), 'links to the privacy policy');
   assert.ok(!/gradient|glow/i.test(html));
 });
 
@@ -237,7 +238,7 @@ test('consent page, Allow, then the mcp callback completes authorization with th
   assert.equal(page.status, 200);
   assert.equal(page.headers.get('X-Frame-Options'), 'DENY');
   const html = await page.text();
-  assert.ok(html.includes('Claude &lt;3 wants to read and change your Golden Hour tasks, goal, notes and cards.'));
+  assert.ok(html.includes('Claude &lt;3 wants to read and change your Golden Hour tasks, goal, top three, notes, widgets, cards and schedules, and to read your calendar snapshot.'));
   assert.ok(html.includes('claude.ai'), 'shows where access goes');
   const state = html.match(/name="state" value="([^"]+)"/)[1];
   const stored = JSON.parse(env.OAUTH_KV.map.get(`gh-auth:${state}`));

@@ -292,13 +292,13 @@ Bus events: "listens" means `on(...)`, "emits" means `emit(...)`. `mutate` in `s
 | `cards.js` | Agent cards in stack, center, tile, overlay; HTML frames | `initCards` | `store.js`, `ui.js` | `data`, `settings` | `data`, `op` |
 | `settings.js` | Settings panel and all sections, including the cloud account card | `setBridgeStatus`, `setCloudStatus`, `openSettings`, `initSettings` | `store.js`, `sounds.js`, `ui.js`, `background.js`, `userphotos.js`, `quote.js`, `quotes.js`, `mantras.js`, `appearance.js`, `focus.js` | none | `settings`, `calendar-sources`, `local-import`, `data`, `op` |
 | `bridge.js` | Sync with the bridge, SSE commands, presence | `initBridge` | `store.js`, `settings.js`, `remote.js` | `op`, `calendar-sources`, `local-import`, `timer`, `sound`, `photo`, `spotify-now`, `settings` | `data` (via `replaceData`) |
-| `cloud.js` | Sync with the hosted service over a WebSocket: sign-in session, op queue (`gh.cloudQueue`), merge, replace or import after sign-in, backoff, commands, presence, calendar snapshot. Signed out, it opens no socket | `ORIGIN`, `cloudStatus`, `cloudSession`, `setCloudSession`, `connect`, `initCloud` | `store.js`, `remote.js` | `op`, `local-import`, `events`, `settings` | `cloud-status`, `data` (via `replaceData`) |
+| `cloud.js` | Sync with the hosted service over a WebSocket: sign-in session (followed across tabs), op queue (`gh.cloudQueue`, per account), replay, merge, replace or import after sign-in, backoff, commands, presence, calendar snapshot. Signed out, it opens no socket | `ORIGIN`, `cloudStatus`, `cloudSession`, `setCloudSession`, `signInCloud`, `connect`, `forgetQueue`, `initCloud` | `store.js`, `remote.js` | `op`, `local-import`, `events`, `settings` | `cloud-status`, `data` (via `replaceData`) |
 | `remote.js` | What a remote (bridge or cloud) can do to the dashboard: run commands, report presence | `runCommand`, `presenceSnapshot` | `ui.js`, `focus.js`, `sounds.js`, `background.js`, `board.js`, `soundsui.js` | none | none |
 | `core/canvas.mjs` | Agent cards, events, cron schedules. Shared by the bridge and the cloud | `putCard`, `removeCard`, `addEvent`, `takeEvents`, `parseCron`, `nextCron`, `addSchedule`, `cancelSchedule`, `runDue`, `nextWake` and more | none | none | none |
 | `core/dashboard.mjs` | Dashboard state, client ops, `TOOLS` (names, titles, annotations) and `callTool`. No `node:` or `cloudflare:` imports | `TOOLS`, `createState`, `publicState`, `applyClientOp`, `runSchedule`, `summary`, `callTool` | `core/canvas.mjs`, `core/ids.mjs`, `core/time.mjs` | none | none |
 | `core/mcp.mjs` | MCP JSON-RPC handling, `SERVER_INSTRUCTIONS`, the guide resource | `handleRpc`, `handleRpcBody`, `SERVER_INSTRUCTIONS` | `core/dashboard.mjs` | none | none |
 | `cloud/src/index.mjs` | Worker entry: the OAuth provider serves discovery, `/token` and `/register`, guards `/mcp`, and passes the rest to `auth.mjs` | Worker default export, `UserDash` | `auth.mjs`, `user-dash.mjs` | none | none |
-| `cloud/src/auth.mjs` | Google sign-in (`/authorize`, `/callback`), extension sign-in (`/auth/extension`), `/auth/session`, `/auth/signout`, `DELETE /account`, `/sync` hand-off, `/mcp` handler | `handleDefault`, `handleMcp` | `auth-utils.mjs`, `consent.html.mjs` | none | none |
+| `cloud/src/auth.mjs` | Google sign-in (`/authorize`, `/callback`), extension sign-in (`/auth/extension`), `/auth/session`, `/auth/signout`, `DELETE /account`, `/sync` hand-off with the session's hash, `/mcp` handler, a per-IP limit on the sign-in routes | `handleDefault`, `handleMcp` | `auth-utils.mjs`, `consent.html.mjs` | none | none |
 | `cloud/src/user-dash.mjs` | The `UserDash` Durable Object: dashboard storage, MCP calls, hibernating WebSockets, schedules on an alarm, rate limits | `UserDash` | `core/`, `storage.mjs`, `sync.mjs`, `merge.mjs`, `limits.mjs` | none | none |
 | `cloud/src/sync.mjs`, `storage.mjs`, `merge.mjs`, `limits.mjs` | Sync protocol messages, the 5 MB capped store, first sign-in merge, sliding rate limits | see each file | `core/` | none | none |
 
@@ -326,7 +326,7 @@ Boot order in `start()` (`extension/js/app.js`): `restoreFromBackup` (reloads th
 | `weather` | `{ units: 'f', place: null }` |
 | `calendar` | `{ sources: [{ name, url }] }` |
 | `bridge` | `{ url: 'http://localhost:7788', token: '', enabled: false }` (sync is off until turned on in Settings > Connections) |
-| `cloud` | `{ enabled: false, lastSub: '' }`: cloud sync on or off, and the Google account id last signed in, so a different account asks before its copy replaces this browser's. The session token is not stored here (see `cloudSession` below). Turning on cloud sync turns the bridge off, and the reverse |
+| `cloud` | `{ enabled: false, lastSub: '' }`: cloud sync on or off, and the Google account id last signed in: changes are queued for it while signed out, the same account replays them on its next sign-in, and a different account asks before its copy replaces this browser's. Cleared by "Delete my cloud data". The session token is not stored here (see `cloudSession` below). Turning on cloud sync turns the bridge off, and the reverse |
 | `agents` | `{ allowHtml: true, hidden: [agent names] }` |
 | `links` | 4 defaults (Gmail, Calendar, GitHub, ChatGPT) |
 | `quotes` | `{ favorites: [], custom: [{ text, author }] }` |
@@ -375,7 +375,7 @@ Boot order in `start()` (`extension/js/app.js`): `restoreFromBackup` (reloads th
 | `gh.autoPlace` | `weather.js` | geolocated place (6 h) |
 | `gh.events` | `calendar.js` | cached events (10 min TTL) |
 | `gh.cata` | `transit.js` | CATA stops and routes (7 day TTL) |
-| `gh.cloudQueue` | `cloud.js` | ops not yet acked by the cloud, kept across reloads (at most 2000) |
+| `gh.cloudQueue` | `cloud.js` | ops not yet acked by the cloud, each tagged with its account `sub`, kept across reloads and sign-outs (at most 5000) |
 | `gh.cloudPendingMode` | `cloud.js` | `merge`, `replace` or `import`, set until the server answers it |
 | `gh-cloud-session` | `cloud.js` | the sign-in session, used only when `chrome.storage` is missing (tests) |
 
@@ -473,11 +473,11 @@ Agents trigger `command(cmd)` in `bridge/server.mjs`, which broadcasts SSE `comm
 All client logic is in `extension/js/cloud.js`; the server side is `cloud/src/` (`sync.mjs` for the messages, `user-dash.mjs` for the Durable Object).
 
 1. Sign in. Settings > Connections calls `chrome.identity.launchWebAuthFlow` on `https://golden.ishaannarang.xyz/auth/extension?ext=<id>`. The Worker sends the user through Google (scopes `openid email profile`) and hands back a session, which `setCloudSession` saves under `cloudSession` in `chrome.storage.local`. Only extension ids listed in `EXTENSION_IDS` may sign in.
-2. Connect. With `settings.cloud.enabled` and a session, `connect(mode)` opens a WebSocket to `/sync`. The first connection sends the local data as `merge` (or `replace` for another account, `import` after a restored backup). Later connections replay the queue.
-3. Local change. A module calls `mutate(fn, op)`; `on('op')` in `cloud.js` queues the op in `gh.cloudQueue` and sends it. The server acks it and replies with the dashboard as `state`, which the client applies with `replaceData`. Ops are de-duplicated by id (the server remembers the last 500).
+2. Connect. With `settings.cloud.enabled` and a session, `signInCloud` or `connect(mode)` opens a WebSocket to `/sync`. The first sign-in in a browser sends the local data as `merge`; another account than `lastSub` asks, then uses `replace` and drops the queue; the same account again, or sync turned back on, replays the queue. `import` follows a restored backup. A queue past 5000 ops falls back to `merge`.
+3. Local change. A module calls `mutate(fn, op)`; `on('op')` in `cloud.js` queues the op in `gh.cloudQueue`, tagged with the account (`sub`) it was made under, and sends it. Once `lastSub` is set, ops are queued with sync off and after sign-out too, but only sent when that account is connected again. A socket sends only its own account's ops. The server acks them and replies with the dashboard as `state`, which the client applies with `replaceData`. Ops are de-duplicated by id (the server remembers the last 500). Every tab follows `cloudSession`: when another tab signs out or in, it closes its socket and starts again with the saved session.
 4. Assistants. Claude or ChatGPT call tools at `/mcp` after the OAuth consent page. The Durable Object changes the dashboard and pushes `state` and `command` messages to every open tab.
 5. Errors arrive as `{ t: 'error', code, re }`; the client acts on `code` and `re`. Over the 5 MB cap, refused ops are dropped after three resends.
-6. Delete. "Delete my cloud data" calls `DELETE /account`, which erases the user's data and disconnects the connectors. This browser keeps its copy.
+6. Sign out and delete. Sign out calls `POST /auth/signout`, which ends that session and closes its open tabs' sync (4001). "Delete my cloud data" calls `DELETE /account`, which signs out every extension session and closes every open tab's sync, disconnects the connectors, and then erases the user's data. The tab then clears its queue and `lastSub`. This browser keeps its copy.
 
 Limits per user: 5,000,000 bytes of data, 120 MCP calls a minute, 600 sync messages a minute.
 

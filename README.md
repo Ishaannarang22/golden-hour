@@ -204,7 +204,7 @@ No dependencies to install. You need Node 18+ and Google Chrome.
 npm test
 ```
 
-Unit tests cover agent cards, events, cron schedules, the iCal parser, the CATA departures parser, and the bridge over HTTP and MCP (including its security checks). The UI suite opens the dashboard in headless Chrome and clicks through every control: onboarding, clock menu, greeting, goal, the area under the greeting, Links, Tasks and the Today board, focus mode, Sounds, Notes, widgets, Focus Stats, weather, calendar, photo controls and peek, quotes, every settings section, keyboard shortcuts, agent cards, Balance mode and bus times. To watch it run, start `node tests/ui/serve.mjs` and open the printed URL.
+Unit tests cover agent cards, events, cron schedules, the iCal parser, the CATA departures parser, and the bridge over HTTP and MCP (including its security checks). The `core-*` tests cover the shared dashboard core (ops, tools, MCP and time zones), the `cloud-*` tests cover the Worker's sign-in, sessions, sync protocol, merge and storage with a fake environment, and `store-directories` checks the tool table in `store/DIRECTORIES.md`. The Worker and its Durable Object are tested end to end by `cloud/scripts/smoke.mjs` against `wrangler dev` (see Cloud service). The UI suite opens the dashboard in headless Chrome and clicks through every control: onboarding, clock menu, greeting, goal, the area under the greeting, Links, Tasks and the Today board, focus mode, Sounds, Notes, widgets, Focus Stats, weather, calendar, photo controls and peek, quotes, every settings section, keyboard shortcuts, agent cards, Balance mode and bus times. To watch it run, start `node tests/ui/serve.mjs` and open the printed URL.
 
 ## Publish to the Chrome Web Store
 
@@ -256,6 +256,8 @@ These steps are yours to run, from `cloud/`:
 
 `EXTENSION_IDS` in `wrangler.jsonc` lists the extension ids allowed to sign in, comma-separated. It starts with the pinned dev id `moebefmmgjkahejhjffdgnbofgidegpp`.
 
+The Workers free plan allows 1,000 KV writes a day. Every sign-in, and every token exchange or refresh by a connected assistant, writes to KV, so the free plan covers testing only. The paid Workers plan ($5 a month) is needed before submitting to the directories. Changing plans is your decision.
+
 ### Release order
 
 The privacy page is the extension's privacy policy, and it promises to be updated before any data change. So publish in this order:
@@ -269,7 +271,7 @@ The privacy page is the extension's privacy policy, and it promises to be update
 
 ### Limits
 
-Each user has 5 MB of dashboard data (5,000,000 bytes of JSON), 120 MCP calls a minute and 600 sync messages a minute. The server remembers the last 500 op ids, so a resend after a dropped connection is never applied twice.
+Each user has 5 MB of dashboard data (5,000,000 bytes of JSON), 120 MCP calls a minute and 600 sync messages a minute. The server remembers the last 500 op ids, so a resend after a dropped connection is never applied twice. The sign-in routes (`/authorize`, `/auth/extension` and `/callback`) take 20 requests a minute from each IP address.
 
 ## Run it
 
@@ -289,4 +291,5 @@ The extension now has a pinned dev id, `moebefmmgjkahejhjffdgnbofgidegpp`, set b
 1. Before pulling, go to Settings > Data > Export.
 2. Pull, then reload the extension in `chrome://extensions`.
 3. Go to Settings > Data > Import and choose the file.
-4. If you use Spotify, add `https://moebefmmgjkahejhjffdgnbofgidegpp.chromiumapp.org/spotify` to the Redirect URIs of your Spotify app.
+4. Photos you uploaded yourself are not in the export. Add them again in Settings > Photos.
+5. If you use Spotify, add `https://moebefmmgjkahejhjffdgnbofgidegpp.chromiumapp.org/spotify` to the Redirect URIs of your Spotify app.
