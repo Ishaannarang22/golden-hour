@@ -1,0 +1,23 @@
+{
+  "name": "golden-hour",
+  "main": "src/index.mjs",
+  "compatibility_date": "2026-11-01",
+  "routes": [{ "pattern": "golden.ishaannarang.xyz", "custom_domain": true }],
+  "durable_objects": { "bindings": [{ "name": "USER_DASH", "class_name": "UserDash" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["UserDash"] }],
+  // Placeholder id: put the id from `wrangler kv namespace create OAUTH_KV` here before deploying (README, Deploy).
+  "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "00000000000000000000000000000000" }],
+  "assets": { "directory": "./public" },
+  // Sign-in routes write to KV without a sign-in, so each IP gets 20 a minute (see auth.mjs).
+  // namespace_id is any number of our choosing, unique in the Cloudflare account.
+  "ratelimits": [{ "name": "AUTH_LIMITER", "namespace_id": "1001", "simple": { "limit": 20, "period": 60 } }],
+  // wrangler dev would otherwise show the Worker the route's host as request.url. The OAuth
+  // provider builds its metadata from request.url, so keep the real local origin.
+  "dev": { "host": "localhost:8787", "upstream_protocol": "http" },
+  "rules": [{ "type": "Text", "globs": ["**/*.md", "**/*.css"], "fallthrough": true }],
+  "vars": {
+    "PUBLIC_ORIGIN": "https://golden.ishaannarang.xyz",
+    // Extension ids that may sign in, comma-separated. The dev id comes from the "key" in extension/manifest.json.
+    "EXTENSION_IDS": "moebefmmgjkahejhjffdgnbofgidegpp"
+  }
+}

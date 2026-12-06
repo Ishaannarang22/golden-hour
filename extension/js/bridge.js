@@ -1,13 +1,8 @@
 // Sync with the local bridge (bridge/server.mjs): tasks and goal stay in step with what
 // ChatGPT, Claude or Friday change, and the bridge can send commands to this dashboard.
 import { settings, data, replaceData, on, bridgeConfig } from './store.js';
-import { toast } from './ui.js';
 import { setBridgeStatus } from './settings.js';
-import * as focus from './focus.js';
-import * as sound from './sounds.js';
-import { next as nextPhoto, currentPhoto } from './background.js';
-import { toggleBoard } from './board.js';
-import { playSpotifyQuery, stopSpotify, spotifyPlaying } from './soundsui.js';
+import { runCommand, presenceSnapshot } from './remote.js';
 
 let es = null;
 let probeTimer = null;
@@ -39,33 +34,9 @@ async function onServerState(server) {
   replaceData(server);
 }
 
-function runCommand(cmd) {
-  switch (cmd.type) {
-    case 'focus.start':
-      focus.enter({ minutes: cmd.minutes, intent: cmd.intent });
-      if (cmd.sound) sound.play(cmd.sound);
-      break;
-    case 'focus.stop': focus.exit(); break;
-    case 'sound.play': sound.play(cmd.scene); break;
-    case 'sound.stop': sound.stop(); break;
-    case 'photo.next': nextPhoto(); break;
-    case 'board': toggleBoard(cmd.open !== false); break;
-    case 'spotify.play': sound.stop(); playSpotifyQuery(cmd.query); break;
-    case 'spotify.stop': stopSpotify(); break;
-    case 'notify': toast(cmd.text, { timeout: 7000, kind: 'ai' }); break;
-    default: break;
-  }
-}
-
 function presence() {
   if (!connected) return;
-  const t = focus.timerState();
-  api('POST', '/api/presence', {
-    focusMode: t.active,
-    timer: t.active ? { phase: t.phase, running: t.running, minutesLeft: Math.ceil(t.left / 60_000) } : null,
-    sound: sound.playing() || (spotifyPlaying() ? `Spotify: ${spotifyPlaying().track || spotifyPlaying().item.name}` : null),
-    photo: currentPhoto()?.title,
-  }).catch(() => {});
+  api('POST', '/api/presence', presenceSnapshot()).catch(() => {});
 }
 
 function pushCalendars() {
@@ -113,9 +84,10 @@ export function initBridge() {
   on('photo', presence);
   on('spotify-now', presence);
   setInterval(presence, 30_000);
-  let lastUrl = settings.bridge.url + settings.bridge.token + settings.bridge.enabled;
+  // bridgeConfig().enabled, not settings.bridge.enabled: turning on cloud sync turns the bridge off too.
+  let lastUrl = settings.bridge.url + settings.bridge.token + bridgeConfig().enabled;
   on('settings', () => {
-    const now = settings.bridge.url + settings.bridge.token + settings.bridge.enabled;
+    const now = settings.bridge.url + settings.bridge.token + bridgeConfig().enabled;
     if (now === lastUrl) return;
     lastUrl = now;
     es?.close();

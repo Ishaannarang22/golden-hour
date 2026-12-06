@@ -38,6 +38,7 @@ export const DEFAULT_SETTINGS = {
   weather: { units: 'f', place: null },   // place: {name, lat, lon} or null for auto
   calendar: { sources: [] },               // [{name, url}]
   bridge: { url: 'http://localhost:7788', token: '', enabled: false },
+  cloud: { enabled: false, lastSub: '' },  // the sign-in session itself is kept apart (cloud.js), never here
   agents: { allowHtml: true, hidden: [] },
   links: [
     { title: 'Gmail', url: 'https://mail.google.com' },
@@ -134,22 +135,25 @@ export function replaceData(next, { silent = false } = {}) {
   if (!silent) emit('data', data);
 }
 
-// Local change: mutate, stamp, persist, notify. `op` describes the change for the bridge.
+// Local change: mutate, stamp, persist, notify. `op` describes the change for the bridge and the
+// cloud; each one gets an id (so a server applies it once) and the time it was made.
 export function mutate(fn, op) {
   fn(data);
   data.updatedAt = Date.now();
   write('data', data);
   emit('data', data);
-  if (op) emit('op', op);
+  if (op) emit('op', { ...op, opId: uid(), at: Date.now() });
 }
 
 // The page served by the bridge (http/https) connects to its own origin by default.
+// The bridge and the cloud both replace the dashboard with their copy, so they never run at once:
+// with cloud sync on, the bridge stays off.
 const DEFAULT_BRIDGE = 'http://localhost:7788';
 const servedByBridge = /^https?:$/.test(location.protocol);
 export function bridgeConfig() {
   const b = settings.bridge;
   const url = (servedByBridge && b.url === DEFAULT_BRIDGE ? location.origin : b.url).replace(/\/$/, '');
-  return { url, token: b.token, enabled: b.enabled || (servedByBridge && !b.optedOut) };
+  return { url, token: b.token, enabled: !settings.cloud?.enabled && (b.enabled || (servedByBridge && !b.optedOut)) };
 }
 
 export const today = () => {
@@ -159,7 +163,10 @@ export const today = () => {
 
 export const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
 
+// Clears everything this browser keeps, the cloud sign-in session included (in chrome.storage.local
+// in the extension, or under gh-cloud-session in localStorage without it; see cloud.js).
 export function resetAll() {
   Object.keys(localStorage).filter((k) => k.startsWith(PREFIX)).forEach((k) => localStorage.removeItem(k));
+  localStorage.removeItem('gh-cloud-session');
   backup?.clear().catch(() => {});
 }

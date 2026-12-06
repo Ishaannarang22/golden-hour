@@ -1,5 +1,6 @@
 // Settings panel: left navigation, cards of toggles and fields. Everything is customizable here.
-import { settings, saveSettings, data, replaceData, resetAll, emit, mutate, bridgeConfig } from './store.js';
+import { settings, saveSettings, data, replaceData, resetAll, emit, on, mutate, bridgeConfig } from './store.js';
+import { ORIGIN, cloudStatus, cloudSession, setCloudSession, signInCloud, connect, forgetQueue } from './cloud.js';
 import { SCENES } from './sounds.js';
 import { h, iconEl, setOpen, toast, toggleOpen, ensurePermission } from './ui.js';
 import { allPhotos, inRegion, photoHistory, showPhoto } from './background.js';
@@ -47,8 +48,12 @@ function toggle(path, title, desc) {
       toast('Chrome permission is needed for that.');
       return;
     }
-    if (path === 'bridge.enabled') settings.bridge.optedOut = !input.checked;
+    if (path === 'bridge.enabled') {
+      settings.bridge.optedOut = !input.checked;
+      if (input.checked) settings.cloud.enabled = false;   // the bridge and the cloud never sync at once
+    }
     set(path, input.checked);
+    if (path === 'bridge.enabled' && input.checked) render();
   });
   return h('label', { class: 'row' }, h('div', {}, h('div', { class: 'row-title' }, title), desc && h('div', { class: 'row-desc' }, desc)), input);
 }
@@ -263,12 +268,13 @@ const SECTIONS = {
   },
   connections: () => [
     ...head('Connections', 'Let ChatGPT, Claude or Friday read and update this dashboard.'),
-    card('Local bridge',
+    accountCard(),
+    card('Advanced: run your own bridge',
+      h('p', { class: 'muted' }, 'Only one sync runs at a time. Turning on the bridge turns off cloud sync, and signing in turns off the bridge.'),
       toggle('bridge.enabled', 'Connect to the bridge'),
       text('bridge.url', 'Bridge URL', 'http://localhost:7788'),
       text('bridge.token', 'Access token', 'Printed when the bridge starts'),
-      h('div', { class: 'row' }, h('div', { class: 'row-title' }, 'Status'), h('span', { class: 'status', id: 'bridge-status' }, statusText()))),
-    card('How to connect',
+      h('div', { class: 'row' }, h('div', { class: 'row-title' }, 'Status'), h('span', { class: 'status', id: 'bridge-status' }, statusText())),
       h('ol', { class: 'steps' },
         h('li', {}, 'Run ', h('code', {}, 'node bridge/server.mjs'), ' in the project folder.'),
         h('li', {}, 'Paste the token it prints above.'),
@@ -280,7 +286,7 @@ const SECTIONS = {
     card('Backup',
       h('div', { class: 'row' }, h('div', { class: 'row-title' }, 'Export settings and tasks'), h('button', { class: 'btn', onclick: exportAll }, 'Export')),
       h('label', { class: 'row' }, h('div', { class: 'row-title' }, 'Import from a backup'), h('input', { type: 'file', accept: 'application/json', class: 'file', onchange: importAll })),
-      h('div', { class: 'row' }, h('div', {}, h('div', { class: 'row-title' }, 'Reset this browser'), h('div', { class: 'row-desc' }, 'Clears settings, tasks and your uploaded photos here. A connected bridge keeps its own copy.')), h('button', { class: 'btn danger', onclick: () => { if (confirm('Reset all settings, tasks and uploaded photos on this browser?')) { resetAll(); indexedDB.deleteDatabase('golden-hour'); setTimeout(() => location.reload(), 150); } } }, 'Reset'))),
+      h('div', { class: 'row' }, h('div', {}, h('div', { class: 'row-title' }, 'Reset this browser'), h('div', { class: 'row-desc' }, 'Clears settings, tasks and your uploaded photos here, and signs this browser out. A connected bridge or your cloud account keeps its own copy.')), h('button', { class: 'btn danger', onclick: () => { if (confirm('Reset all settings, tasks and uploaded photos on this browser?')) { resetAll(); indexedDB.deleteDatabase('golden-hour'); setTimeout(() => location.reload(), 150); } } }, 'Reset'))),
   ],
 };
 
@@ -473,6 +479,125 @@ function addCalendar() {
   }, 'Add calendar'));
 }
 
+// ---------- Golden Hour account (cloud.js keeps the session and the connection) ----------
+const MCP_URL = `${ORIGIN}/mcp`;
+const CLOUD_STATUS = {
+  connected: 'Connected',
+  connecting: 'Connecting',
+  offline: "Offline, changes will sync when you're back",
+  'signed-out': 'Signed out',
+  off: 'Off',
+};
+const canSignIn = () => typeof chrome !== 'undefined' && !!chrome.identity?.launchWebAuthFlow && !!chrome.runtime?.id;
+const cloudOn = { cloud: { enabled: true }, bridge: { enabled: false, optedOut: true } };
+
+// The card reads the session (async) and fills in once it knows whether you're signed in.
+function accountCard() {
+  const box = card('Golden Hour account');
+  cloudSession().then((s) => box.append(...(s?.token ? signedIn(s) : signedOut())));
+  return box;
+}
+
+function signedOut() {
+  const ok = canSignIn();
+  return [
+    h('p', { class: 'muted' }, 'Let ChatGPT and Claude read and update this dashboard. Your tasks and notes are kept in sync.'),
+    h('div', { class: 'row' }, h('div', { class: 'row-desc' }, ok ? '' : 'Sign-in works in the Chrome extension.'),
+      h('button', { class: 'btn primary', disabled: !ok, onclick: signIn }, 'Sign in with Google')),
+  ];
+}
+
+function signedIn(s) {
+  const sync = h('input', { type: 'checkbox', class: 'switch', 'aria-label': 'Cloud sync' });
+  sync.checked = !!settings.cloud.enabled;
+  sync.addEventListener('change', () => {
+    // Changes made while sync was off were queued for this account, so they replay now.
+    if (sync.checked) { connect('replay'); saveSettings(cloudOn); } else saveSettings({ cloud: { enabled: false } });
+    render();
+  });
+  return [
+    h('div', { class: 'row' }, h('div', {}, h('div', { class: 'row-title' }, s.email), h('div', { class: 'row-desc' }, 'Signed in with Google')),
+      h('span', { class: 'status', id: 'cloud-status' }, CLOUD_STATUS[cloudStatus()] || '')),
+    h('label', { class: 'row' }, h('div', {}, h('div', { class: 'row-title' }, 'Cloud sync'), h('div', { class: 'row-desc' }, 'Keeps this dashboard and your assistants in step')), sync),
+    h('div', { class: 'row col' }, h('div', { class: 'row-title' }, 'Add Golden Hour to ChatGPT or Claude'),
+      h('div', { class: 'copy-row' }, h('code', {}, MCP_URL),
+        h('button', { class: 'chip', onclick: () => navigator.clipboard.writeText(MCP_URL).then(() => toast('Copied'), () => toast('Select the address to copy it')) }, 'Copy')),
+      h('ol', { class: 'steps' },
+        h('li', {}, 'Claude: Settings > Connectors > Add custom connector, then paste this address.'),
+        h('li', {}, 'ChatGPT: Settings > Apps & Connectors, turn on developer mode, then create a connector with this address.'))),
+    h('div', { class: 'row' },
+      h('button', { class: 'btn', onclick: () => signOutCloud(s) }, 'Sign out'),
+      h('button', { class: 'btn danger', onclick: () => deleteCloudData(s) }, 'Delete my cloud data')),
+  ];
+}
+
+// A request to the hosted service with the session's token. Resolves to null when it can't be reached.
+function cloudRequest(method, path, token) {
+  return fetch(ORIGIN + path, { method, headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(10_000) }).catch(() => null);
+}
+
+async function signIn() {
+  let reply;
+  try {
+    reply = await chrome.identity.launchWebAuthFlow({ url: `${ORIGIN}/auth/extension?ext=${chrome.runtime.id}`, interactive: true });
+  } catch {
+    return;   // the window was closed: stay signed out
+  }
+  let got;
+  try { got = new URLSearchParams(new URL(reply).hash.slice(1)); } catch { got = new URLSearchParams(); }
+  const s = { token: got.get('token') || '', email: got.get('email') || '', sub: got.get('sub') || '', name: got.get('name') || '' };
+  if (!s.token || !s.sub) return toast('Sign-in did not finish. Please try again.');
+  // The same account as last time replays the changes queued here while you were away. Another
+  // account's cloud copy replaces this browser's, if you say so, and the queue goes. The first
+  // sign-in here merges this browser's data into the account.
+  let mode = 'merge';
+  if (settings.cloud.lastSub === s.sub) mode = 'replay';
+  else if (settings.cloud.lastSub) {
+    if (!confirm(`Use ${s.email}'s Golden Hour here? The tasks and notes in this browser will be replaced.`)) {
+      cloudRequest('POST', '/auth/signout', s.token);
+      return;
+    }
+    mode = 'replace';
+  }
+  await signInCloud(s, mode);   // with sync already on this connects now; otherwise turning it on below does
+  saveSettings({ ...cloudOn, cloud: { enabled: true, lastSub: s.sub } });
+  toast(`Signed in as ${s.email}`);
+  render();
+}
+
+// Forget the session here and turn sync off. Local data, lastSub and the queue stay, so the same
+// account's next sign-in replays the changes made meanwhile.
+async function endSession() {
+  await setCloudSession(null);
+  saveSettings({ cloud: { enabled: false } });
+  render();
+}
+
+async function signOutCloud(s) {
+  await endSession();
+  cloudRequest('POST', '/auth/signout', s.token);
+}
+
+async function deleteCloudData(s) {
+  if (!confirm(`Delete everything Golden Hour keeps in the cloud for ${s.email}? ChatGPT and Claude will be disconnected. This browser keeps its copy.`)) return;
+  const r = await cloudRequest('DELETE', '/account', s.token);
+  if (r?.status === 401) {
+    await endSession();
+    return toast('Your sign-in has ended. Sign in again to delete your cloud data.');
+  }
+  if (!r?.ok) return toast("Your cloud data wasn't deleted. Please try again in a moment.");
+  // The account is gone: nothing queued for it may replay, and the next sign-in is a first one.
+  await endSession();
+  forgetQueue();
+  saveSettings({ cloud: { lastSub: '' } });
+  toast('Your cloud data is deleted. This browser keeps its copy.');
+}
+
+export function setCloudStatus(s) {
+  const el = document.getElementById('cloud-status');
+  if (el) el.textContent = CLOUD_STATUS[s] || '';
+}
+
 let bridgeStatus = 'Not checked';
 function statusText() { return bridgeStatus; }
 export function setBridgeStatus(s) {
@@ -518,6 +643,7 @@ export function initSettings() {
   body = h('div', { class: 'settings-body' });
   panel.append(nav, body, h('button', { class: 'icon-btn settings-close', title: 'Close', onclick: () => setOpen(panel, false) }, iconEl('close')));
   panel.classList.add('pop');
+  on('cloud-status', setCloudStatus);
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !panel.hidden) setOpen(panel, false); });
   document.addEventListener('pointerdown', (e) => {
     if (!panel.hidden && !panel.contains(e.target) && !e.target.closest('.settings-btn')) setOpen(panel, false);

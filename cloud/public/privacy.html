@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Golden Hour privacy policy</title>
+<meta name="description" content="What Golden Hour stores, where, and how to delete it.">
+<link rel="icon" href="/icon.png">
+<link rel="stylesheet" href="/site.css">
+</head>
+<body>
+<header>
+<a class="brand" href="/"><img src="/icon.png" alt="" width="32" height="32">Golden Hour</a>
+<nav><a href="/">Home</a><a href="/support">Support</a><a href="/privacy" aria-current="page">Privacy</a><a href="/terms">Terms</a></nav>
+</header>
+<main>
+<h1>Privacy policy</h1>
+<p class="updated">Last updated: December 4, 2026</p>
+<p>Golden Hour is a new-tab page for Chrome. It has no analytics, no ads and no tracking. An account exists only if you sign in with Google, in the extension's Settings or when you connect an assistant. Signing in is optional. Without it, nothing goes to the developer.</p>
+
+<h2>What stays on your device</h2>
+<p>Everything you type or set (your name, main goal, tasks, notes, quotes, mantras, links, settings, focus history, uploaded photos) is stored in your browser: in the extension's local storage and IndexedDB, with a copy in Chrome's extension storage as a backup. It stays there unless you sign in or turn on one of the connections below.</p>
+<p>Even if you sign in, these stay on your device and are not sent to the developer's service: your location, your photos, your settings, your private calendar (ICS) links and your Spotify sign-in.</p>
+
+<h2>If you sign in: what is stored on Cloudflare</h2>
+<p>Signing in with Google, in the extension's Settings or when you connect an assistant, is your consent for the developer to receive the following. It is stored on Cloudflare, under your Google account, to sync your dashboard between your tabs and to let assistants you connect read and change it:</p>
+<ul>
+<li>your Google name, email and account ID</li>
+<li>your time zone</li>
+<li>your tasks, main goal and notes</li>
+<li>your top three tasks and the ones you checked off</li>
+<li>your focus history</li>
+<li>your clocks, countdowns and metrics</li>
+<li>agent cards and your responses to them</li>
+<li>schedules (reminders and timed actions)</li>
+<li>a snapshot of the next 7 days of your calendar events (title, time, location, event link and calendar name), if you have added a calendar</li>
+<li>a record, on items an assistant added, of which assistant added them</li>
+</ul>
+<p>Signing in asks Google only for the scopes <code>openid</code>, <code>email</code> and <code>profile</code>. It does not ask for your Google contacts, mail, files or calendar.</p>
+<p>While a tab is open and you are signed in, it also reports its focus timer, the name of the sound or Spotify track that is playing and the title of the photo on screen, so an assistant can see them.</p>
+<p>Data is kept until you delete it. Your data is not sold, not shared with advertisers and not used for anything except running Golden Hour for you.</p>
+
+<h2>Assistants you connect</h2>
+<p>When you add Golden Hour to an assistant such as Claude or ChatGPT, you sign in with Google and click Allow. That assistant can then read and change your tasks, goal, notes, top three, focus history, clocks, countdowns, metrics, cards and schedules. It can read, but not change, your time zone and calendar snapshot. Your use of the assistant is under its own terms and privacy policy, and the developer does not control what it does with what it reads. You can remove the connector in the assistant at any time.</p>
+
+<h2>Delete your data</h2>
+<p>In the extension, open Settings, then Connections, then <strong>Delete my cloud data</strong>. This removes everything stored on Cloudflare for your account, ends your sign-ins and disconnects every assistant you connected. You can also email <a href="mailto:ishaannarang22@gmail.com">ishaannarang22@gmail.com</a> and ask for it to be deleted. Data on your device is not affected; you can export or clear it from Settings.</p>
+<p>If you only connected an assistant and never installed the extension, email <a href="mailto:ishaannarang22@gmail.com">ishaannarang22@gmail.com</a> to delete your data, or install the extension, sign in with the same Google account and use Settings, then Connections, then <strong>Delete my cloud data</strong>.</p>
+
+<h2>Services the page talks to</h2>
+<p>To show its content, Golden Hour requests data from these services. None of them receive your tasks, notes or name from the extension.</p>
+<div class="table-wrap">
+<table>
+<thead><tr><th>Service</th><th>Why</th><th>What is sent</th></tr></thead>
+<tbody>
+<tr><td>Wikimedia Commons (upload.wikimedia.org)</td><td>Background photos</td><td>A normal image request</td></tr>
+<tr><td>Open-Meteo (open-meteo.com)</td><td>Weather and city search</td><td>Your approximate coordinates, or the city name you typed</td></tr>
+<tr><td>Google Fonts and Google's favicon service</td><td>Fonts and link icons, in the extension and on this website</td><td>A normal font or icon request, including the domain of a link you saved</td></tr>
+<tr><td>Your calendar provider (Google, Outlook, iCloud)</td><td>Upcoming events, only if you add a private calendar link</td><td>A request to that link</td></tr>
+<tr><td>CATA (realtime.catabus.com)</td><td>Bus times, only if you turn them on in Settings, then Bus</td><td>The number of the stop you picked</td></tr>
+<tr><td>Spotify</td><td>Music, only if you sign in to Spotify</td><td>Spotify sign-in and playback requests, handled under Spotify's privacy policy</td></tr>
+<tr><td>Google sign-in</td><td>Signing in, only if you choose to</td><td>Your Google sign-in, which gives the developer your name and email</td></tr>
+<tr><td>Cloudflare</td><td>Hosts this website and, if you sign in, the service that stores your data</td><td>Normal web requests, and the data listed above if you sign in</td></tr>
+</tbody>
+</table>
+</div>
+<p>Location is used only to look up local weather. You can type a city instead and the page will not ask for your location.</p>
+
+<h2>Other connections you control</h2>
+<ul>
+<li><strong>Golden Hour bridge.</strong> Off by default. The self-hosted bridge (<code>bridge/server.mjs</code> in the project's source) is still an option. If you run it and turn on Settings, then Connections, your tasks, goal, notes, focus history and agent cards sync with that bridge. It runs on your own computer, or on a server you choose to host. AI agents you connect to it can read and change those items. The developer never receives this data.</li>
+<li><strong>Agent cards.</strong> Cards made by agents run in a sandboxed frame that cannot read your data.</li>
+</ul>
+
+<h2>Permissions</h2>
+<p>The extension asks for some permissions only when you turn on the feature that needs them: bookmarks (bookmarks bar), top sites (Launchpad) and tabs (tab stash). Site blocking is granted at install, because Chrome does not let it be asked for later, but it only blocks the sites you list, during focus sessions you start with the blocker on. See the store listing for why each permission is needed.</p>
+
+<h2>Your setup and other services</h2>
+<ul>
+<li>The services listed above, Spotify, your calendar provider and any assistant or AI agent you connect are run by others under their own terms and privacy policies. The developer does not control them and is not responsible for how they handle your data.</li>
+<li>A self-hosted bridge runs on a computer or server you choose. You are responsible for keeping it and its access token safe, and for what the agents you connect to it do.</li>
+<li>Golden Hour is provided as is, without warranty of any kind. To the extent the law allows, the developer is not liable for lost data or for any harm from using the extension. Export a backup from Settings, then Data, if your data matters to you.</li>
+<li>Golden Hour is not directed at children under 13 and does not knowingly collect data from them.</li>
+</ul>
+
+<h2>Changes to this policy</h2>
+<p>This policy describes what Golden Hour does today. Before any update changes what data is collected, where it is sent or how it is used, this policy will be updated first, and the date above will change with it. If a change means the developer would receive your data, the extension will ask for your consent before it starts. Signing in is that consent.</p>
+
+<h2>Contact</h2>
+<p>Questions or deletion requests: <a href="mailto:ishaannarang22@gmail.com">ishaannarang22@gmail.com</a>. The <a href="/support">support page</a> has more help.</p>
+</main>
+<footer>
+<span>Golden Hour</span>
+<a href="mailto:ishaannarang22@gmail.com">ishaannarang22@gmail.com</a>
+<a href="/privacy">Privacy</a>
+<a href="/terms">Terms</a>
+<a href="/support">Support</a>
+</footer>
+</body>
+</html>

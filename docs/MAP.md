@@ -4,7 +4,7 @@ An internal map of where everything lives and how it connects. It describes the 
 
 ## 1. Overview
 
-Golden Hour is a Chrome new-tab page (`extension/index.html`) built from plain ES modules with no build step. `extension/js/app.js` boots every module in order. Modules share state through `extension/js/store.js`: `settings` (local only) and `data` (synced), both saved in `localStorage` under the `gh.` prefix (mirrored to `chrome.storage.local` as a backup in the extension), plus a tiny event bus (`on` / `emit`). A zero-dependency Node bridge (`bridge/server.mjs`) keeps the synced `data` in `~/.golden-hour/state.json`, pushes changes to every open dashboard over Server-Sent Events, and exposes the same operations to AI agents over MCP (stdio or HTTP) and plain REST. `bridge/canvas.mjs` holds the agent-only logic: cards, user events and cron schedules. The bridge also serves the `extension/` folder at `http://localhost:7788`, so the same dashboard runs in a normal browser tab. The extension's service worker (`extension/sw.js`) only does the focus site blocker. Agent HTML cards run in a sandboxed frame (`extension/card.html`).
+Golden Hour is a Chrome new-tab page (`extension/index.html`) built from plain ES modules with no build step. `extension/js/app.js` boots every module in order. Modules share state through `extension/js/store.js`: `settings` (local only) and `data` (synced), both saved in `localStorage` under the `gh.` prefix (mirrored to `chrome.storage.local` as a backup in the extension), plus a tiny event bus (`on` / `emit`). A zero-dependency Node bridge (`bridge/server.mjs`) keeps the synced `data` in `~/.golden-hour/state.json`, pushes changes to every open dashboard over Server-Sent Events, and exposes the same operations to AI agents over MCP (stdio or HTTP) and plain REST. `core/canvas.mjs` holds the agent-only logic: cards, user events and cron schedules; `core/dashboard.mjs` and `core/mcp.mjs` hold the dashboard state, the tool list and MCP handling that the bridge and the cloud share. The hosted alternative is a Cloudflare Worker (`cloud/src/`) with one Durable Object (`UserDash`) per Google user. It keeps that user's `data`, answers MCP at `/mcp` for Claude and ChatGPT, runs schedules on an alarm, and syncs with the extension over a WebSocket (`extension/js/cloud.js`). Only one of the bridge and the cloud syncs at a time. The bridge also serves the `extension/` folder at `http://localhost:7788`, so the same dashboard runs in a normal browser tab. The extension's service worker (`extension/sw.js`) only does the focus site blocker. Agent HTML cards run in a sandboxed frame (`extension/card.html`).
 
 ```mermaid
 flowchart LR
@@ -16,6 +16,10 @@ flowchart LR
     MODS --> IDB[("IndexedDB golden-hour/photos")]
     STORE -- "op events" --> BR["bridge.js"]
     BR -- "replaceData" --> STORE
+    STORE -- "op events" --> CL["cloud.js"]
+    CL -- "replaceData" --> STORE
+    BR --> REM["remote.js<br/>commands, presence"]
+    CL --> REM
     MODS --> FRAME["card.html sandboxed iframe<br/>(agent HTML cards)"]
     FRAME -- "postMessage" --> MODS
   end
@@ -23,10 +27,16 @@ flowchart LR
   MODS -- "chrome.runtime.sendMessage block/unblock" --> SW
   BR -- "POST /api/ops, PUT /api/state,<br/>POST /api/presence, PUT /api/calendar/sources" --> BRIDGE
   BRIDGE -- "SSE /api/stream: state, command" --> BR
-  subgraph Node["bridge/server.mjs + canvas.mjs"]
+  subgraph Node["bridge/server.mjs + core/"]
     BRIDGE["HTTP router, ops, scheduler"] <--> FILES[("~/.golden-hour/state.json, config.json")]
   end
+  CL -- "WebSocket /sync" --> WORKER
+  subgraph Cloud["Cloudflare: cloud/src + core/"]
+    WORKER["Worker: OAuth, Google sign-in, /mcp"] --> DO["UserDash Durable Object<br/>one per Google user"]
+    DO <--> DOSTORE[("Durable Object storage")]
+  end
   AGENTS["Agents: Claude, ChatGPT, Friday, scripts"] -- "MCP stdio / POST /mcp / REST /api/tools" --> BRIDGE
+  AGENTS -- "MCP /mcp with OAuth" --> WORKER
   MODS --> WIKI["Wikimedia Commons photos"]
   MODS --> OM["Open-Meteo forecast + geocoding"]
   MODS --> SPOT["Spotify accounts + Web API + embed"]
@@ -196,7 +206,7 @@ Built by `mountPhotoInfo` and `renderInfo` in `extension/js/background.js`.
 | Weather | Units; location with "Use my location" reset | |
 | Bus | `show.transit` toggle; stop search over every CATA stop (`busStop`); Size (`transit.scale`); Reset position and rows (`resetPlacement` in `panel.js`) | Loads stops from CATA once a week |
 | Agents | Allow HTML cards; per-agent Hide/Show cards; cards on dashboard with remove (op `card.dismiss`); schedules with cancel (op `schedule.cancel`); connect URLs | Reads `data.cards`, `data.schedules` |
-| Connections | Bridge enabled, URL, token, status (`setBridgeStatus` from `bridge.js`); how-to steps | |
+| Connections | Account card (`accountCard`): sign in with Google, Cloud sync toggle, status, Sign out, Delete my cloud data. Under "Advanced: run your own bridge": bridge enabled, URL, token, status (`setBridgeStatus` from `bridge.js`); how-to steps | Sign-in uses `chrome.identity.launchWebAuthFlow` to `/auth/extension` |
 | Data | Export JSON (`exportAll`); import (`importAll`: saves settings, `replaceData` with a fresh `updatedAt`, emits `local-import`); "Reset this browser" (`resetAll`, which also clears the `chrome.storage.local` backup, plus `indexedDB.deleteDatabase('golden-hour')`, then reload) | A connected bridge keeps its own copy after Reset |
 | Help | Rotating tip (`TIPS`), keyboard shortcuts (`HOTKEYS`), links to README and issues | |
 
@@ -280,10 +290,19 @@ Bus events: "listens" means `on(...)`, "emits" means `emit(...)`. `mutate` in `s
 | `balance.js` | Downtime detection | `HOURS`, `isDowntime`, `initBalance` | `store.js` | `settings` | none |
 | `bookmarks.js` | Chrome bookmarks bar (extension only) | `initBookmarks` | `store.js`, `ui.js` | `settings`; `chrome.bookmarks` change events | none |
 | `cards.js` | Agent cards in stack, center, tile, overlay; HTML frames | `initCards` | `store.js`, `ui.js` | `data`, `settings` | `data`, `op` |
-| `settings.js` | Settings panel and all sections | `setBridgeStatus`, `openSettings`, `initSettings` | `store.js`, `sounds.js`, `ui.js`, `background.js`, `userphotos.js`, `quote.js`, `quotes.js`, `mantras.js`, `appearance.js`, `focus.js` | none | `settings`, `calendar-sources`, `local-import`, `data`, `op` |
-| `bridge.js` | Sync with the bridge, SSE commands, presence | `initBridge` | `store.js`, `ui.js`, `settings.js`, `focus.js`, `sounds.js`, `background.js`, `board.js`, `soundsui.js` | `op`, `calendar-sources`, `local-import`, `timer`, `sound`, `photo`, `spotify-now`, `settings` | `data` (via `replaceData`) |
+| `settings.js` | Settings panel and all sections, including the cloud account card | `setBridgeStatus`, `setCloudStatus`, `openSettings`, `initSettings` | `store.js`, `sounds.js`, `ui.js`, `background.js`, `userphotos.js`, `quote.js`, `quotes.js`, `mantras.js`, `appearance.js`, `focus.js` | none | `settings`, `calendar-sources`, `local-import`, `data`, `op` |
+| `bridge.js` | Sync with the bridge, SSE commands, presence | `initBridge` | `store.js`, `settings.js`, `remote.js` | `op`, `calendar-sources`, `local-import`, `timer`, `sound`, `photo`, `spotify-now`, `settings` | `data` (via `replaceData`) |
+| `cloud.js` | Sync with the hosted service over a WebSocket: sign-in session (followed across tabs), op queue (`gh.cloudQueue`, per account), replay, merge, replace or import after sign-in, backoff, commands, presence, calendar snapshot. Signed out, it opens no socket | `ORIGIN`, `cloudStatus`, `cloudSession`, `setCloudSession`, `signInCloud`, `connect`, `forgetQueue`, `initCloud` | `store.js`, `remote.js` | `op`, `local-import`, `events`, `settings` | `cloud-status`, `data` (via `replaceData`) |
+| `remote.js` | What a remote (bridge or cloud) can do to the dashboard: run commands, report presence | `runCommand`, `presenceSnapshot` | `ui.js`, `focus.js`, `sounds.js`, `background.js`, `board.js`, `soundsui.js` | none | none |
+| `core/canvas.mjs` | Agent cards, events, cron schedules. Shared by the bridge and the cloud | `putCard`, `removeCard`, `addEvent`, `takeEvents`, `parseCron`, `nextCron`, `addSchedule`, `cancelSchedule`, `runDue`, `nextWake` and more | none | none | none |
+| `core/dashboard.mjs` | Dashboard state, client ops, `TOOLS` (names, titles, annotations) and `callTool`. No `node:` or `cloudflare:` imports | `TOOLS`, `createState`, `publicState`, `applyClientOp`, `runSchedule`, `summary`, `callTool` | `core/canvas.mjs`, `core/ids.mjs`, `core/time.mjs` | none | none |
+| `core/mcp.mjs` | MCP JSON-RPC handling, `SERVER_INSTRUCTIONS`, the guide resource | `handleRpc`, `handleRpcBody`, `SERVER_INSTRUCTIONS` | `core/dashboard.mjs` | none | none |
+| `cloud/src/index.mjs` | Worker entry: the OAuth provider serves discovery, `/token` and `/register`, guards `/mcp`, and passes the rest to `auth.mjs` | Worker default export, `UserDash` | `auth.mjs`, `user-dash.mjs` | none | none |
+| `cloud/src/auth.mjs` | Google sign-in (`/authorize`, `/callback`), extension sign-in (`/auth/extension`), `/auth/session`, `/auth/signout`, `DELETE /account`, `/sync` hand-off with the session's hash, `/mcp` handler, a per-IP limit on the sign-in routes | `handleDefault`, `handleMcp` | `auth-utils.mjs`, `consent.html.mjs` | none | none |
+| `cloud/src/user-dash.mjs` | The `UserDash` Durable Object: dashboard storage, MCP calls, hibernating WebSockets, schedules on an alarm, rate limits | `UserDash` | `core/`, `storage.mjs`, `sync.mjs`, `merge.mjs`, `limits.mjs` | none | none |
+| `cloud/src/sync.mjs`, `storage.mjs`, `merge.mjs`, `limits.mjs` | Sync protocol messages, the 5 MB capped store, first sign-in merge, sliding rate limits | see each file | `core/` | none | none |
 
-Boot order in `start()` (`extension/js/app.js`): `restoreFromBackup` (reloads the page if it restored), `completeRedirect` (Spotify, bridge page), `initBackground` (awaited), `initAppearance`, `initBalance`, `initBookmarks`, `initSettings`, `mountPhotoInfo`, `initClock`, `initGoal`, `initQuote`, `initLinks`, `initFocus`, `initSoundsUI`, `initNotes`, `initSearch`, `initTasks`, `initWeather`, `initCalendar`, `initWidgets`, `initTransit`, `initAgenda`, `initBelow`, `initCards`, `initBoard`, `initBridge`, `applyVisibility`, `shortcuts`, then `askName` if needed. `initCards` must run after `initBelow` because it inserts `.center-card` right after `.below-wrap`.
+Boot order in `start()` (`extension/js/app.js`): `restoreFromBackup` (reloads the page if it restored), `completeRedirect` (Spotify, bridge page), `initBackground` (awaited), `initAppearance`, `initBalance`, `initBookmarks`, `initSettings`, `mountPhotoInfo`, `initClock`, `initGoal`, `initQuote`, `initLinks`, `initFocus`, `initSoundsUI`, `initNotes`, `initSearch`, `initTasks`, `initWeather`, `initCalendar`, `initWidgets`, `initTransit`, `initAgenda`, `initBelow`, `initCards`, `initBoard`, `initBridge`, `initCloud`, `applyVisibility`, `shortcuts`, then `askName` if needed. `initCards` must run after `initBelow` because it inserts `.center-card` right after `.below-wrap`.
 
 ## 6. State and storage
 
@@ -307,6 +326,7 @@ Boot order in `start()` (`extension/js/app.js`): `restoreFromBackup` (reloads th
 | `weather` | `{ units: 'f', place: null }` |
 | `calendar` | `{ sources: [{ name, url }] }` |
 | `bridge` | `{ url: 'http://localhost:7788', token: '', enabled: false }` (sync is off until turned on in Settings > Connections) |
+| `cloud` | `{ enabled: false, lastSub: '' }`: cloud sync on or off, and the Google account id last signed in: changes are queued for it while signed out, the same account replays them on its next sign-in, and a different account asks before its copy replaces this browser's. Cleared by "Delete my cloud data". The session token is not stored here (see `cloudSession` below). Turning on cloud sync turns the bridge off, and the reverse |
 | `agents` | `{ allowHtml: true, hidden: [agent names] }` |
 | `links` | 4 defaults (Gmail, Calendar, GitHub, ChatGPT) |
 | `quotes` | `{ favorites: [], custom: [{ text, author }] }` |
@@ -355,10 +375,15 @@ Boot order in `start()` (`extension/js/app.js`): `restoreFromBackup` (reloads th
 | `gh.autoPlace` | `weather.js` | geolocated place (6 h) |
 | `gh.events` | `calendar.js` | cached events (10 min TTL) |
 | `gh.cata` | `transit.js` | CATA stops and routes (7 day TTL) |
+| `gh.cloudQueue` | `cloud.js` | ops not yet acked by the cloud, each tagged with its account `sub`, kept across reloads and sign-outs (at most 5000) |
+| `gh.cloudPendingMode` | `cloud.js` | `merge`, `replace` or `import`, set until the server answers it |
+| `gh-cloud-session` | `cloud.js` | the sign-in session, used only when `chrome.storage` is missing (tests) |
 
 `sessionStorage` `gh.spotifyVerifier` holds the PKCE verifier and state during the bridge-page redirect sign-in. `resetAll()` removes every `gh.*` key in localStorage and clears the `chrome.storage.local` backup; the Settings Reset button also deletes the IndexedDB database.
 
 ### `chrome.storage.local` backup (extension only)
+
+The cloud sign-in session lives in `chrome.storage.local` under the key `cloudSession` (`gh-cloud-session` in localStorage without it). It is kept out of `settings` and out of exports, and `resetAll()` removes it.
 
 `write` in `extension/js/store.js` mirrors every store write (`gh.settings`, `gh.data`) to `chrome.storage.local` (needs the `storage` permission). `restoreFromBackup()` runs first in `start()`: if localStorage has no `gh.settings` but the backup does, it copies both keys back and the page reloads. Other `gh.*` keys (timer, caches, history, Spotify tokens) are not backed up.
 
@@ -369,6 +394,7 @@ Database `golden-hour`, store `photos` (keyPath `id`), records `{ id: 'mine-...'
 ### Synced vs local
 
 - Synced through the bridge: everything in `data` (tasks, goal, focusLog, focusSessions, widgets, notes, cards, schedules).
+- Synced through the cloud: `tasks`, `goal`, `top`, `focusLog`, `focusSessions`, `widgets` and `notes` (`SYNCED` in `cloud.js`). The cloud keeps cards and schedules itself. The calendar snapshot is sent for `get_calendar`, but ICS links are never sent.
 - Pushed to the bridge but not part of `data`: `settings.calendar.sources` (PUT `/api/calendar/sources`) and presence (focus, timer, sound, photo).
 - Local only: all other `settings`, timer state, photo state and history, quote and mantra history, caches, Spotify tokens, uploaded photos.
 
@@ -420,7 +446,7 @@ The bridge is off by default (`settings.bridge.enabled: false`); nothing is prob
 
 ### Commands over SSE
 
-Agents trigger `command(cmd)` in `bridge/server.mjs`, which broadcasts SSE `command` to every open dashboard (returns a "no dashboard is open" message if none). `runCommand` in `extension/js/bridge.js`:
+Agents trigger `command(cmd)` in `bridge/server.mjs`, which broadcasts SSE `command` to every open dashboard (returns a "no dashboard is open" message if none). `runCommand` in `extension/js/remote.js`:
 
 | `cmd.type` | Fields | Handler |
 | --- | --- | --- |
@@ -441,6 +467,21 @@ Agents trigger `command(cmd)` in `bridge/server.mjs`, which broadcasts SSE `comm
 ### Calendar through the bridge
 
 `refreshEvents` in `extension/js/calendar.js` first fetches each ICS directly (`direct`, with `parseICS`; the manifest allows Google, Outlook and iCloud hosts), then falls back to GET `/api/calendar/events?days=7` (`fromBridge`, only when the bridge is enabled). The bridge fetches ICS with the same parser (`calendarEvents`, 5 min cache) so `get_calendar` works for agents.
+
+## 8b. Sync with the cloud
+
+All client logic is in `extension/js/cloud.js`; the server side is `cloud/src/` (`sync.mjs` for the messages, `user-dash.mjs` for the Durable Object).
+
+1. Sign in. Settings > Connections calls `chrome.identity.launchWebAuthFlow` on `https://golden.ishaannarang.xyz/auth/extension?ext=<id>`. The Worker sends the user through Google (scopes `openid email profile`) and hands back a session, which `setCloudSession` saves under `cloudSession` in `chrome.storage.local`. Only extension ids listed in `EXTENSION_IDS` may sign in.
+2. Connect. With `settings.cloud.enabled` and a session, `signInCloud` or `connect(mode)` opens a WebSocket to `/sync`. The first sign-in in a browser sends the local data as `merge`; another account than `lastSub` asks, then uses `replace` and drops the queue; the same account again, or sync turned back on, replays the queue. If the server has no saved dashboard for the account (new, or deleted from another browser), its states say `empty: true` and a replaying tab switches to `merge` instead of taking the empty copy. `import` follows a restored backup. A queue past 5000 ops falls back to `merge`.
+3. Local change. A module calls `mutate(fn, op)`; `on('op')` in `cloud.js` queues the op in `gh.cloudQueue`, tagged with the account (`sub`) it was made under, and sends it. Once `lastSub` is set, ops are queued with sync off and after sign-out too, but only sent when that account is connected again. A socket sends only its own account's ops. The server acks them and replies with the dashboard as `state`, which the client applies with `replaceData`. Ops are de-duplicated by id (the server remembers the last 500). Every tab follows `cloudSession`: when another tab signs out or in, it closes its socket and starts again with the saved session.
+4. Assistants. Claude or ChatGPT call tools at `/mcp` after the OAuth consent page. The Durable Object changes the dashboard and pushes `state` and `command` messages to every open tab.
+5. Errors arrive as `{ t: 'error', code, re }`; the client acts on `code` and `re`. Over the 5 MB cap, refused ops are dropped after three resends.
+6. Sign out and delete. Sign out calls `POST /auth/signout`, which ends that session and closes its open tabs' sync (4001). "Delete my cloud data" calls `DELETE /account`, which signs out every extension session and closes every open tab's sync with 4002, disconnects the connectors, and then erases the user's data. Every tab that gets 4002 signs out and clears its queue and `lastSub`. This browser keeps its copy.
+
+Limits per user: 5,000,000 bytes of data, 120 MCP calls a minute, 600 sync messages a minute.
+
+Local testing: `cd cloud && npx wrangler dev` with `cloud/.dev.vars` as described in the README, then `npm run smoke`.
 
 ## 9. Bridge reference
 
@@ -547,7 +588,7 @@ A 20 s `setInterval` at the bottom of `bridge/server.mjs`: `canvas.pruneExpired(
 
 ## 10. Agent cards pipeline
 
-1. Agent calls `put_card` (MCP or `POST /api/tools/put_card`). `callTool` runs `canvas.putCard(state, card, agent)` in `bridge/canvas.mjs`:
+1. Agent calls `put_card` (MCP or `POST /api/tools/put_card`). `callTool` runs `canvas.putCard(state, card, agent)` in `core/canvas.mjs`:
    - `clean` validates `place` (stack, center, tile, overlay), `kind` (text, list, stat, progress, chart, html), `accent`, html length (120,000), items (50), actions (4), chart type, dates; turns `ttlMinutes` into `expiresAt`; normalizes items and actions; sets `agent`.
    - Same `id` merges into the existing card. New cards get defaults `place: 'stack'`, `kind: 'text'`, `dismissible: true`, `priority: 'normal'`, plus `createdAt`/`updatedAt`. Max 40 cards.
 2. `commit()` writes and broadcasts SSE `state`; `bridge.js` calls `replaceData`, which emits `data`.
@@ -604,7 +645,7 @@ Optional permissions, requested with `ensurePermission` (`extension/js/ui.js`, u
 
 Code that uses these checks for the API object (`chrome.topSites`, `chrome.bookmarks`) and falls back quietly when the permission is missing.
 
-Host permissions: the bridge on localhost and 127.0.0.1:7788, Open-Meteo forecast and geocoding, `calendar.google.com`, `outlook.office365.com`, `outlook.live.com`, `*.icloud.com` (direct ICS fetch), Spotify API and accounts. Images (Wikimedia, Google favicons, Spotify covers) and Google Fonts load as normal page resources. Permission justifications for the store are in `store/LISTING.md`; `PRIVACY.md` is the privacy policy.
+Host permissions: the bridge on localhost and 127.0.0.1:7788, Open-Meteo forecast and geocoding, `calendar.google.com`, `outlook.office365.com`, `outlook.live.com`, `*.icloud.com` (direct ICS fetch), Spotify API and accounts. Images (Wikimedia, Google favicons, Spotify covers) and Google Fonts load as normal page resources. Permission justifications for the store are in `store/LISTING.md`; `cloud/public/privacy.html` is the privacy policy.
 
 ### Service worker (`extension/sw.js`)
 
@@ -629,9 +670,9 @@ On the bridge page there is no `chrome.*`: no storage backup, bookmarks bar is s
 5. **Settings section (optional).** Add an entry to `SECTIONS` and `NAV` in `settings.js`, built from `card`, `toggle`, `select`, `seg`, `number`, `text`.
 6. **React to changes.** `on('data', render)` for synced data, `on('settings', render)` for preferences. Emit a new bus event only if other modules need it, and add it to section 7.
 7. **Sync (if in `data`).** Pick op names like `<thing>.add`, `<thing>.update`. Handle them in `applyClientOp` in `bridge/server.mjs`, add the key to the initial `state` object, to `publicState()`, and to the `PUT /api/state` merge if offline edits should survive.
-8. **Agent control (optional).** Add a tool to `TOOLS` (name, description, `inputSchema`, `annotations`) and a `case` in `callTool` that changes `state` then calls `commit()`. For on-screen actions with no stored state, send `command({ type: '<thing>.do', ... })` and add the `case` to `runCommand` in `extension/js/bridge.js`. Add REST routes in `route` only if non-MCP clients need a specific shape (`POST /api/tools/<name>` already covers every tool), and update `openapi()` (including the `/api/commands` enum) if Custom GPTs should see it.
+8. **Agent control (optional).** Add a tool to `TOOLS` (name, description, `inputSchema`, `annotations`) and a `case` in `callTool` that changes `state` then calls `commit()`. For on-screen actions with no stored state, send `command({ type: '<thing>.do', ... })` and add the `case` to `runCommand` in `extension/js/remote.js`. Add REST routes in `route` only if non-MCP clients need a specific shape (`POST /api/tools/<name>` already covers every tool), and update `openapi()` (including the `/api/commands` enum) if Custom GPTs should see it.
 9. **Shortcut (optional).** Add the key to `shortcuts` in `app.js` (or the module's own keydown listener, skipping inputs and modifiers) and to `HOTKEYS` in `settings.js`.
-10. **Chrome APIs.** Prefer `optional_permissions` in `extension/manifest.json`. Request with `ensurePermission(name)` from a click, or add the setting path to `NEEDS` in `settings.js` if a toggle turns it on. Guard calls with `typeof chrome !== 'undefined' && chrome.runtime?.id` (or check the API object) so the bridge page still works. Add the justification to `store/LISTING.md` and update `PRIVACY.md` if new data leaves the device.
+10. **Chrome APIs.** Prefer `optional_permissions` in `extension/manifest.json`. Request with `ensurePermission(name)` from a click, or add the setting path to `NEEDS` in `settings.js` if a toggle turns it on. Guard calls with `typeof chrome !== 'undefined' && chrome.runtime?.id` (or check the API object) so the bridge page still works. Add the justification to `store/LISTING.md` and update `cloud/public/privacy.html` if new data leaves the device.
 11. **Tests.** Add a unit test in `tests/unit/` for bridge or parser logic, and a UI step in `tests/ui/ui.tests.js` that clicks the new control. Add a fixture to `tests/ui/stubs.js` if it calls a new external API.
 12. **Docs.** Update `README.md` (screen table, shortcuts, tool list, project layout), `bridge/AGENT_GUIDE.md` (tool table, formats) if agents use it, `CONNECTING.md` if the connection surface changes, and this file.
 
@@ -652,6 +693,7 @@ Unit tests (`node:test`):
 
 - `tests/unit/canvas.test.mjs`: cron parsing and next run, card create/update/validate/remove, TTL pruning, events (actions, checks, `removeOnAction`, delivered once per agent), schedules.
 - `tests/unit/ics.test.mjs`: time zones, weekly recurrence with EXDATE and moved instances, all-day, duration, cancelled, folded lines, escapes, meeting links, monthly rules with COUNT.
+- `tests/unit/core-*.test.mjs`, `cloud-*.test.mjs`: the shared `core/` logic, the cloud's sign-in, storage and sync protocol. `cloud/scripts/smoke.mjs` (`npm run smoke` in `cloud/`) checks the running Worker end to end.
 - `tests/unit/bridge.test.mjs`: spawns `bridge/server.mjs` on a random port with a temp `GOLDEN_HOUR_HOME`; covers health, guide, tool list, tasks and goal over `/api/tools`, cards and client events, schedules, MCP initialize/list/call/resources, and security (foreign origins, proxied requests, path traversal).
 
 UI suite (`tests/ui/`):
@@ -666,11 +708,11 @@ Release:
 1. `npm run package` checks that every manifest icon exists and the description is 132 characters or less, runs `npm test` (skip with `--skip-tests`), then zips `extension/` to `dist/golden-hour-<version>.zip`.
 2. `store/LISTING.md` has the Web Store copy and permission justifications. Store images live in `store/` (`promo-440x280.png`, `screenshot-1-main.png` to `screenshot-5-settings.png`).
 3. `node tools/screenshots.mjs` rebuilds the 1280x800 screenshots with headless Chrome via `tools/screenshots/shot.html` and the test server. `tools/build_icons.swift` renders the icons and promo tile (macOS, `swiftc`). `tools/build_photos.py` rebuilds `extension/js/photos.js`.
-4. Host `PRIVACY.md` at a public URL for the listing.
+4. The privacy policy is served at https://golden.ishaannarang.xyz/privacy from `cloud/public/privacy.html`; use that URL for the listing.
 
 ## Known issues
 
-- **Hosted bridge time zone.** The bridge uses its own clock and time zone for "today" (`today()` in `bridge/server.mjs`, used by `setGoal`, `goalDone`, `summary`) and for cron (`nextCron` in `bridge/canvas.mjs`). If the bridge's zone differs from the browser's, an agent-set goal can carry a date the dashboard does not treat as today, and cron fires at the wrong local hour. Mitigation: set `TZ` (the `Dockerfile` defaults to `TZ=UTC`).
+- **Hosted bridge time zone.** The bridge uses its own clock and time zone for "today" (`today()` in `bridge/server.mjs`, used by `setGoal`, `goalDone`, `summary`) and for cron (`nextCron` in `core/canvas.mjs`). If the bridge's zone differs from the browser's, an agent-set goal can carry a date the dashboard does not treat as today, and cron fires at the wrong local hour. Mitigation: set `TZ` (the `Dockerfile` defaults to `TZ=UTC`).
 - **Clock skew.** Sync is "newest `updatedAt` wins" (`onServerState` in `bridge.js`, `PUT /api/state` in `server.mjs`), comparing the browser's clock with the bridge's. With a hosted bridge and a skewed clock, a dashboard can keep pushing its whole copy, or have its offline edits rejected.
 - **Offline push is wholesale.** `PUT /api/state` replaces tasks, goal, focus logs, widgets and notes with the client copy when it is newer, so agent changes made while the dashboard was offline are dropped. Cards and schedules are not part of the push.
 - **Bookmarks listeners.** `initBookmarks` attaches `chrome.bookmarks` change listeners only if the permission was already granted at page load, so after first enabling the bar, edits to bookmarks show up only after a reload.

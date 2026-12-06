@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Golden Hour support</title>
+<meta name="description" content="Help for Golden Hour: connecting an assistant, signing in and deleting your data.">
+<link rel="icon" href="/icon.png">
+<link rel="stylesheet" href="/site.css">
+</head>
+<body>
+<header>
+<a class="brand" href="/"><img src="/icon.png" alt="" width="32" height="32">Golden Hour</a>
+<nav><a href="/">Home</a><a href="/support" aria-current="page">Support</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a></nav>
+</header>
+<main>
+<h1>Support</h1>
+<p class="lead">Questions, problems or ideas: write to <a href="mailto:ishaannarang22@gmail.com">ishaannarang22@gmail.com</a>.</p>
+
+<h2>Connect Claude or ChatGPT</h2>
+<ol>
+<li>In Claude: open Settings, then Connectors, then Add custom connector, and enter <code>https://golden.ishaannarang.xyz/mcp</code>.</li>
+<li>In ChatGPT: open Settings, then Apps &amp; Connectors, turn on developer mode, and add the same URL. Directory listings are coming.</li>
+<li>On the Golden Hour page that opens, click Allow, then sign in with Google.</li>
+</ol>
+<p>The extension is optional: an assistant works with just the connector, and the extension shows the dashboard it changes. You can install it before or after connecting.</p>
+<p>After that, ask your assistant something like "add three tasks for today" or "set my top three". The page updates within a moment.</p>
+
+<h2>Delete your data</h2>
+<p>Open a new tab, then Settings, then Connections, and choose <strong>Delete my cloud data</strong>. This removes everything stored on Cloudflare for your account, ends your sign-ins and disconnects every assistant you connected. What is on your device stays there. You can also write to the email above and ask for it to be deleted.</p>
+<p>If you only connected an assistant and never installed the extension, email <a href="mailto:ishaannarang22@gmail.com">ishaannarang22@gmail.com</a> to delete your data, or install the extension, sign in with the same Google account and use Settings, then Connections, then <strong>Delete my cloud data</strong>.</p>
+
+<h2>Questions</h2>
+<details><summary>Do I need an account?</summary><p>No. Golden Hour works on its own, with nothing sent to the developer. An account only exists if you sign in with Google, in the extension's Settings or when you connect an assistant. You need it only if you want an assistant to reach your dashboard.</p></details>
+<details><summary>What can the assistant see?</summary><p>Your tasks, goal, notes, your top three tasks and the ones you checked off, focus history, clocks, countdowns, metrics, cards and schedules, and a snapshot of your next 7 days of calendar events (title, time, location, event link and calendar name), plus what an open tab reports: the focus timer, the name of the sound or Spotify track playing and the photo title. Your location, photos, settings, calendar links and Spotify sign-in stay on your device.</p></details>
+<details><summary>The assistant cannot connect.</summary><p>Check that the URL is exactly <code>https://golden.ishaannarang.xyz/mcp</code>, that you signed in with Google, and that you clicked Allow on the consent page. Then remove the connector and add it again.</p></details>
+<details><summary>My changes do not show up on another computer.</summary><p>Sign in with the same Google account on each computer, in the extension's Settings.</p></details>
+<details><summary>Can I run it without the hosted service?</summary><p>Yes. The self-hosted bridge in the project's source is still an option and sends nothing to the developer.</p></details>
+<details><summary>Is it free?</summary><p>Yes. See the <a href="/terms">terms</a>.</p></details>
+</main>
+<footer>
+<span>Golden Hour</span>
+<a href="mailto:ishaannarang22@gmail.com">ishaannarang22@gmail.com</a>
+<a href="/privacy">Privacy</a>
+<a href="/terms">Terms</a>
+<a href="/support">Support</a>
+</footer>
+</body>
+</html>

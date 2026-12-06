@@ -3,3 +3,5 @@ node_modules/
 *.log
 .claude/
 dist/
+cloud/.wrangler/
+cloud/.dev.vars

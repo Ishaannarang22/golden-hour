@@ -14,10 +14,12 @@ Golden Hour is published as an **unlisted** item: only people with the link can 
 3. In the dashboard, click **New item** and upload `dist/golden-hour-<version>.zip`.
 4. Fill in each tab from [LISTING.md](LISTING.md):
    - **Store listing:** description, category, language, the icon (`extension/icons/icon128.png`), the screenshots and the promo tile in this folder.
-   - **Privacy:** single purpose, every permission justification, "No" for remote code, and the data usage answers. Use the privacy policy link from LISTING.md, and check that the gist matches `PRIVACY.md`.
+   - **Privacy:** single purpose, every permission justification, "No" for remote code, and the data usage answers. Use the privacy policy link https://golden.ishaannarang.xyz/privacy (also in LISTING.md).
    - **Distribution:** Unlisted, all regions.
 5. Click **Submit for review**. The first review usually takes from a day to a few days, and Google emails you when it is done.
 6. When it is approved, copy the item's link and its ID (32 letters, shown in the dashboard).
+
+Before this upload, deploy the Worker so the privacy policy and pages are live, and once the item has an ID, add it to `EXTENSION_IDS` in `cloud/wrangler.jsonc` and deploy again so sign-in works from the store copy. The order is in [DIRECTORIES.md](DIRECTORIES.md).
 
 ## 2. Move each Mac to the store version (once per Mac)
 
@@ -32,6 +34,13 @@ The store copy has a different ID from the copy you loaded unpacked, so it start
 Turn on Chrome sync for extensions and your other Macs signed in to the same Chrome profile install it by themselves. Each one still needs steps 3 to 5, because settings stay on each computer.
 
 **Spotify:** sign-in uses the extension ID. Add `https://<id>.chromiumapp.org/spotify` to your app's Redirect URIs in the Spotify developer dashboard, with the store ID.
+
+**Updating an existing unpacked install.** The extension has a pinned dev ID, `moebefmmgjkahejhjffdgnbofgidegpp`, set by the manifest `key`. An unpacked copy loaded before that gets a new ID after you pull, so its data does not carry over:
+
+1. Before pulling, go to Settings > Data > Export.
+2. Pull, then reload the extension.
+3. Go to Settings > Data > Import.
+4. If you use Spotify, add `https://moebefmmgjkahejhjffdgnbofgidegpp.chromiumapp.org/spotify` to the Spotify app's Redirect URIs.
 
 **Mac mini setup:** `Setup.command` still loads the unpacked copy. On a Mac that has the store version, skip its extension step, and import the settings file it writes instead.
 

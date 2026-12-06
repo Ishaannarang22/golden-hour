@@ -52,6 +52,54 @@ async function load() {
   d = frame.contentDocument;
 }
 
+// Cloud sync: the sign-in session lives in localStorage under the test page, settings switch it on.
+const SESSION = { token: 'test-token', email: 'test@example.com', sub: 'test-sub', name: 'Test' };
+const cloudQueue = () => JSON.parse(localStorage.getItem('gh.cloudQueue') || '[]');
+async function loadWithCloud({ enabled = true, session = SESSION, lastSub = '', bridge } = {}) {
+  const saved = JSON.parse(localStorage.getItem('gh.settings') || '{}');
+  saved.cloud = { enabled, lastSub };
+  if (bridge) saved.bridge = { ...saved.bridge, ...bridge };
+  localStorage.setItem('gh.settings', JSON.stringify(saved));
+  if (session) localStorage.setItem('gh-cloud-session', JSON.stringify(session));
+  else localStorage.removeItem('gh-cloud-session');
+  ['gh.cloudQueue', 'gh.cloudPendingMode'].forEach((k) => localStorage.removeItem(k));
+  await load();
+}
+// Settings > Connections. Returns the account card once it shows a button (it reads the session first).
+const cardTitled = (title) => $$('.settings-body .card').find((c) => $('h4', c)?.textContent === title);
+async function openConnections() {
+  if (!$('#settings.open')) click(await until(() => $('.settings-btn'), 'the settings button'));
+  await until(() => $('#settings.open'), 'settings open');
+  click('#settings nav [data-s="connections"]');
+  return until(() => { const c = cardTitled('Golden Hour account'); return $('button', c) && c; }, 'the account card');
+}
+// chrome.identity as in the extension: launchWebAuthFlow answers with `reply` (a URL, or an Error to reject).
+const EXT_ID = 'moebefmmgjkahejhjffdgnbofgidegpp';
+function fakeIdentity() {
+  const flow = { urls: [], reply: null };
+  w.chrome = w.chrome || {};
+  w.chrome.runtime = { id: EXT_ID };
+  w.chrome.identity = {
+    launchWebAuthFlow: async ({ url, interactive }) => {
+      flow.urls.push({ url, interactive });
+      if (flow.reply instanceof Error) throw flow.reply;
+      return flow.reply;
+    },
+  };
+  return flow;
+}
+const savedSession = () => JSON.parse(localStorage.getItem('gh-cloud-session') || 'null');
+const back = (fragment) => `https://${EXT_ID}.chromiumapp.org/cloud#${fragment}`;
+
+async function addTask(title) {
+  click(await until(() => $('[data-widget="todo"] .tile'), 'tasks button'));
+  const pop = await until(() => $('.tasks-pop.open'), 'tasks panel');
+  click(byText('.list-switch .chip', 'Today', pop));
+  type($('.new-task input', pop), title);
+  await until(() => byText('.task', title, pop), `task ${title}`);
+  closeAll();
+}
+
 export const TESTS = [
   ['Onboarding asks for a name and greets you', async () => {
     localStorage.clear();
@@ -522,6 +570,630 @@ export const TESTS = [
     saveSettings({ show: { ...settings.show, agenda: false } });
     emit('calendar-sources');
     await until(() => $('.agenda').classList.contains('off'), 'hidden when switched off');
+  }],
+
+  ['Cloud: signed out or switched off, nothing goes to the server', async () => {
+    // Switched off with a session saved, then switched on with no session.
+    for (const setup of [{ enabled: false }, { enabled: true, session: null }]) {
+      await loadWithCloud(setup);
+      const store = await modules('store');
+      const cloud = await modules('cloud');
+      await addTask(`Private ${setup.enabled ? 'on' : 'off'}`);
+      store.emit('local-import');
+      store.emit('timer', {});
+      store.emit('events', [{ title: 'Dentist', start: Date.now() + 3600_000, end: Date.now() + 7200_000 }]);
+      w.dispatchEvent(new w.Event('online'));
+      await sleep(2500);
+      expect(cloud.cloudStatus() === (setup.enabled ? 'signed-out' : 'off'), `status ${cloud.cloudStatus()}`);
+      expect(!w.__ghSockets.length, `no socket opened (saw ${w.__ghSockets.length})`);
+      expect(!w.__ghCloudFetches.length, `no request made (saw ${w.__ghCloudFetches.join(', ')})`);
+      expect(!cloudQueue().length, 'nothing queued');
+    }
+  }],
+
+  ['Cloud: connects, says hello, replays queued ops in order', async () => {
+    await loadWithCloud();
+    let ws = await until(() => w.__ghSockets[0], 'a socket to the cloud');
+    expect(ws.url === 'wss://golden.ishaannarang.xyz/sync', `url ${ws.url}`);
+    expect(JSON.stringify(ws.protocols) === '["golden-hour","token.test-token"]', `protocols ${JSON.stringify(ws.protocols)}`);
+    await addTask('Queued first');
+    await until(() => cloudQueue().length === 1, 'op queued while the socket is not open');
+    // The queue survives a reload.
+    await load();
+    ws = await until(() => w.__ghSockets[0], 'a socket after the reload');
+    await addTask('Queued second');
+    await until(() => cloudQueue().length === 2, 'second op queued');
+    const store = await modules('store');
+    const cloud = await modules('cloud');
+    expect(cloud.cloudStatus() === 'connecting', `status ${cloud.cloudStatus()}`);
+    ws.open();
+    await until(() => ws.sent.length >= 2, 'hello and ops');
+    const [hello, batch] = ws.sent;
+    expect(hello.t === 'hello' && hello.mode === 'replay' && hello.timeZone && !('data' in hello), `hello ${JSON.stringify(hello)}`);
+    expect(batch.t === 'ops' && batch.ops.map((o) => o.task?.title).join() === 'Queued first,Queued second', `ops in order, got ${JSON.stringify(batch)}`);
+    expect(batch.ops.every((o) => o.type === 'task.add' && o.opId && typeof o.at === 'number'), 'each op has an opId and a time');
+    expect(cloud.cloudStatus() === 'connected', `status ${cloud.cloudStatus()}`);
+    // A state that arrives before the ack would undo the queued tasks, so it waits.
+    ws.serverSend({ t: 'state', state: { ...store.data, tasks: [] } });
+    expect(store.data.tasks.some((t) => t.title === 'Queued second'), 'state held back while ops are queued');
+    ws.serverSend({ t: 'ack', opIds: batch.ops.map((o) => o.opId) });
+    await until(() => !cloudQueue().length, 'queue empty after the ack');
+    // Once connected, a change goes out at once.
+    await addTask('Sent at once');
+    await until(() => ws.sent.at(-1).t === 'ops' && ws.sent.at(-1).ops[0].task?.title === 'Sent at once', 'op sent at once');
+    ws.serverSend({ t: 'ack', opIds: [ws.sent.at(-1).ops[0].opId] });
+    await until(() => !cloudQueue().length, 'queue empty again');
+  }],
+
+  ['Cloud: server state and commands update the open tab', async () => {
+    const ws = w.__ghSockets.at(-1);
+    const store = await modules('store');
+    const cloud = await modules('cloud');
+    const task = { id: 'cloud1', title: 'Added by Claude', done: false, list: 'today', createdAt: Date.now(), doneAt: null, source: 'claude' };
+    ws.serverSend({ t: 'state', state: { ...store.data, tasks: [...store.data.tasks, task] } });
+    click('[data-widget="todo"] .tile');
+    const pop = await until(() => $('.tasks-pop.open'), 'tasks panel');
+    await until(() => byText('.task', 'Added by Claude', pop), 'task from the server shows');
+    closeAll();
+    ws.serverSend({ t: 'command', command: { type: 'notify', text: 'Hi from Claude' } });
+    await until(() => byText('.toast', 'Hi from Claude'), 'toast from a command');
+    // Bad messages are ignored.
+    ws.serverSend('not json');
+    ws.serverSend({ t: 'mystery' });
+    ws.serverSend({ t: 'state', state: 'nope' });
+    expect(cloud.cloudStatus() === 'connected' && store.data.tasks.some((t) => t.id === 'cloud1'), 'still connected, state kept');
+    // Presence, the next 7 days of the calendar, and an imported backup go out.
+    store.emit('timer', {});
+    const now = Date.now();
+    store.emit('events', [
+      { id: 'x', title: 'Standup', start: now + 3600_000, end: now + 5400_000, allDay: false, location: 'Room 2', link: '', calendar: 'Work' },
+      { id: 'y', title: 'Far away', start: now + 10 * 86_400_000, end: now + 10 * 86_400_000 + 3600_000, allDay: false, location: '', link: '', calendar: 'Work' },
+    ]);
+    const presence = await until(() => ws.sent.find((m) => m.t === 'presence'), 'presence sent');
+    expect('focusMode' in presence && presence.timeZone, `presence ${JSON.stringify(presence)}`);
+    const cal = await until(() => ws.sent.find((m) => m.t === 'calendar'), 'calendar sent');
+    expect(cal.events.length === 1 && cal.events[0].title === 'Standup' && !('id' in cal.events[0]) && cal.at, `calendar ${JSON.stringify(cal)}`);
+    store.emit('local-import');
+    const imp = await until(() => ws.sent.find((m) => m.t === 'import'), 'import sent');
+    expect(imp.data.tasks.some((t) => t.id === 'cloud1') && !('settings' in imp.data), 'import carries the data');
+    ws.serverSend({ t: 'state', state: { ...store.data, tasks: [task] } });
+    await until(() => store.data.tasks.length === 1, 'import reply applied');
+  }],
+
+  ['Cloud: a revoked session signs out and the page keeps working', async () => {
+    let cloud = await modules('cloud');
+    let store = await modules('store');
+    const ws = w.__ghSockets.at(-1);
+    const sockets = w.__ghSockets.length;
+    ws.serverClose(4001);
+    await until(() => cloud.cloudStatus() === 'signed-out' && !localStorage.getItem('gh-cloud-session'), 'signed out, session cleared');
+    await addTask('Still works');
+    expect(store.data.tasks.some((t) => t.title === 'Still works') && store.data.tasks.some((t) => t.id === 'cloud1'), 'local data kept and still editable');
+    expect(!cloudQueue().length, 'nothing queued after signing out');
+    await sleep(2500);
+    expect(w.__ghSockets.length === sockets, 'no reconnect');
+    // Three failed connects, then /auth/session says 401: also signed out.
+    await loadWithCloud();
+    w.__ghSessionStatus = 401;
+    cloud = await modules('cloud');
+    store = await modules('store');
+    for (let i = 0; i < 3; i++) (await until(() => w.__ghSockets[i], `connect ${i + 1}`, 10_000)).serverClose(1006);
+    await until(() => cloud.cloudStatus() === 'signed-out' && !localStorage.getItem('gh-cloud-session'), 'signed out after a 401', 6000);
+    expect(w.__ghCloudFetches.some((u) => u === 'https://golden.ishaannarang.xyz/auth/session'), 'checked the session');
+    await sleep(2500);
+    expect(w.__ghSockets.length === 3, 'stopped trying');
+    store.saveSettings({ cloud: { enabled: false, lastSub: '' } });
+  }],
+
+  ['Cloud: a first sign-in merge survives a reload', async () => {
+    await loadWithCloud();
+    await until(() => w.__ghSockets[0], 'a socket');
+    await addTask('Made before sign-in');
+    (await modules('cloud')).connect('merge');
+    expect(localStorage.getItem('gh.cloudPendingMode') === 'merge', 'merge remembered');
+    await load();
+    const ws = await until(() => w.__ghSockets[0], 'a socket after the reload');
+    const store = await modules('store');
+    ws.open();
+    const hello = await until(() => ws.sent[0], 'hello');
+    expect(hello.t === 'hello' && hello.mode === 'merge' && hello.data?.tasks.some((t) => t.title === 'Made before sign-in'), `hello ${JSON.stringify(hello).slice(0, 200)}`);
+    expect(!ws.sent.some((m) => m.t === 'ops') && !cloudQueue().length, 'the merge data carries the queue');
+    // The state sent on connect is from before the merge: it must not replace the local tasks.
+    ws.serverSend({ t: 'state', state: { ...store.data, tasks: [] } });
+    expect(store.data.tasks.some((t) => t.title === 'Made before sign-in'), 'local tasks survive');
+    expect(localStorage.getItem('gh.cloudPendingMode') === 'merge', 'still waiting for the merge');
+    const fromCloud = { id: 'cloud2', title: 'Already in the cloud', done: false, list: 'today', createdAt: Date.now(), doneAt: null, source: 'claude' };
+    ws.serverSend({ t: 'state', state: { ...store.data, tasks: [...store.data.tasks, fromCloud] } });
+    await until(() => store.data.tasks.some((t) => t.id === 'cloud2'), 'merged state applied');
+    expect(store.data.tasks.some((t) => t.title === 'Made before sign-in'), 'local task kept in the merge');
+    expect(!localStorage.getItem('gh.cloudPendingMode'), 'pending merge cleared');
+  }],
+
+  ['Cloud: refused ops are sent again until they pass; only over_cap drops them', async () => {
+    await loadWithCloud();
+    const ws = await until(() => w.__ghSockets[0], 'a socket');
+    const store = await modules('store');
+    ws.open();
+    const opsWith = (title) => ws.sent.filter((m) => m.t === 'ops' && m.ops.some((o) => o.task?.title === title));
+    const refuse = (code, re = 'ops') => ws.serverSend({ t: 'error', code, re, message: `Refused: ${code}` });
+    await addTask('Refused');
+    const [first] = await until(() => opsWith('Refused').length === 1 && opsWith('Refused'), 'ops sent');
+    // An error that answers another message (here presence) is not about the ops.
+    refuse('bad_message', 'presence');
+    await sleep(11_000);
+    expect(opsWith('Refused').length === 1, 'an error about presence resends nothing');
+    // A rate limit and failed saves: refused 4 times (more than over_cap is allowed), never dropped.
+    const codes = ['rate_limited', 'save_failed', 'save_failed', 'save_failed'];
+    for (let i = 0; i < codes.length; i++) {
+      await until(() => opsWith('Refused').length === i + 1, `send ${i + 1}`, 45_000);
+      refuse(codes[i]);
+    }
+    expect(opsWith('Refused').every((m) => m.ops[0].opId === first.ops[0].opId), 'the same op each time');
+    expect(cloudQueue().some((o) => o.task?.title === 'Refused'), 'still queued after 4 refusals');
+    ws.serverSend({ t: 'state', state: { ...store.data, tasks: [] } });
+    expect(store.data.tasks.some((t) => t.title === 'Refused'), 'state held while the op is unacked');
+    ws.serverSend({ t: 'ack', opIds: [first.ops[0].opId] });
+    await until(() => !cloudQueue().length, 'queue empty after the ack');
+    // Over the 5 MB cap: refused, resent 3 times (10, 20, 40 s), then dropped for the server copy.
+    await addTask('Too big');
+    for (let i = 1; i <= 4; i++) {
+      await until(() => opsWith('Too big').length === i, `over-cap send ${i}`, 45_000);
+      refuse('over_cap');
+    }
+    expect(!cloudQueue().length, 'queue dropped');
+    expect(ws.sent.at(-1).t === 'hello' && ws.sent.at(-1).mode === 'replay', 'asks for the server copy');
+    ws.serverSend({ t: 'state', state: { ...store.data, tasks: store.data.tasks.filter((t) => t.title !== 'Too big') } });
+    await until(() => !store.data.tasks.some((t) => t.title === 'Too big'), 'tab shows the server copy');
+  }],
+
+  ['Cloud: an import survives a rate limit and a reload', async () => {
+    await loadWithCloud();
+    let ws = await until(() => w.__ghSockets[0], 'a socket');
+    let store = await modules('store');
+    ws.open();
+    const backup = { id: 'imp1', title: 'From the backup', done: false, list: 'today', createdAt: Date.now(), doneAt: null, source: 'me' };
+    store.replaceData({ ...store.data, tasks: [backup] });
+    store.emit('local-import');
+    await until(() => ws.sent.some((m) => m.t === 'import'), 'import sent');
+    expect(localStorage.getItem('gh.cloudPendingMode') === 'import', 'import remembered');
+    ws.serverSend({ t: 'error', code: 'rate_limited', re: 'import', message: 'Too many requests.' });
+    ws.serverSend({ t: 'state', state: { ...store.data, tasks: [] } });
+    expect(store.data.tasks.some((t) => t.id === 'imp1'), 'the backup stays while the import waits');
+    expect(localStorage.getItem('gh.cloudPendingMode') === 'import', 'still pending after a rate limit');
+    await load();
+    ws = await until(() => w.__ghSockets[0], 'a socket after the reload');
+    store = await modules('store');
+    ws.open();
+    await until(() => ws.sent.length >= 2, 'hello and import');
+    expect(ws.sent[0].t === 'hello' && ws.sent[0].mode === 'replay', `hello ${JSON.stringify(ws.sent[0])}`);
+    expect(ws.sent[1].t === 'import' && ws.sent[1].data.tasks.some((t) => t.id === 'imp1'), 'the import goes again');
+    ws.serverSend({ t: 'state', state: { ...store.data, tasks: [] } });   // on connect
+    ws.serverSend({ t: 'state', state: { ...store.data, tasks: [] } });   // reply to hello
+    expect(store.data.tasks.some((t) => t.id === 'imp1'), 'older states do not undo the backup');
+    ws.serverSend({ t: 'state', state: { ...store.data, tasks: [backup] } });
+    await until(() => !localStorage.getItem('gh.cloudPendingMode'), 'import answered');
+    // "Nothing to import" also ends it.
+    store.emit('local-import');
+    await until(() => ws.sent.filter((m) => m.t === 'import').length === 2, 'second import');
+    ws.serverSend({ t: 'error', code: 'nothing_to_import', re: 'import', message: 'Nothing to import' });
+    await until(() => !localStorage.getItem('gh.cloudPendingMode'), 'nothing to import ends it');
+  }],
+
+  ['Cloud: offline edits are coalesced, and too many switch to a merge', async () => {
+    await loadWithCloud();
+    await until(() => w.__ghSockets[0], 'a socket');
+    const store = await modules('store');
+    const note = { id: 'n1', text: 'Draft', updatedAt: Date.now() };
+    store.mutate((d) => { d.notes.push(note); }, { type: 'note.add', note });
+    for (let i = 1; i <= 50; i++) {
+      store.mutate((d) => { d.notes.find((n) => n.id === 'n1').text = `Draft ${i}`; }, { type: 'note.update', id: 'n1', text: `Draft ${i}` });
+    }
+    store.mutate(() => {}, { type: 'note.update', id: 'n2', text: 'Other note' });
+    for (let i = 0; i < 3; i++) store.mutate(() => {}, { type: 'widgets.set', kind: 'clocks', items: [{ id: `c${i}` }] });
+    const q = cloudQueue();
+    expect(q.map((o) => o.type).join() === 'note.add,note.update,note.update,widgets.set', `queue ${q.map((o) => o.type).join()}`);
+    expect(q[1].id === 'n1' && q[1].text === 'Draft 50' && q[2].id === 'n2' && q[3].items[0].id === 'c2', 'only the newest of each is kept');
+    // One op past the cap: the queue goes and a merge carries the local data.
+    localStorage.setItem('gh.cloudQueue', JSON.stringify(Array.from({ length: 5000 }, (_, i) => ({ type: 'focus.session', day: '2026-12-01', opId: `fill${i}`, at: 1, sub: 'test-sub' }))));
+    await addTask('One too many');
+    await until(() => localStorage.getItem('gh.cloudPendingMode') === 'merge' && !cloudQueue().length, 'switched to a merge');
+    const ws = await until(() => w.__ghSockets[1], 'a fresh socket for the merge');
+    ws.open();
+    const hello = await until(() => ws.sent[0], 'hello');
+    expect(hello.mode === 'merge' && hello.data.tasks.some((t) => t.title === 'One too many') && hello.data.notes.some((n) => n.text === 'Draft 50'), 'the merge carries every change');
+    // During a pending replace (another account), an overflow keeps the replace.
+    (await modules('cloud')).connect('replace');
+    await until(() => w.__ghSockets[2], 'a socket for the replace');
+    localStorage.setItem('gh.cloudQueue', JSON.stringify(Array.from({ length: 5000 }, (_, i) => ({ type: 'focus.session', day: '2026-12-01', opId: `fill${i}`, at: 1, sub: 'test-sub' }))));
+    await addTask('Past the cap again');
+    await until(() => !cloudQueue().length, 'queue let go');
+    expect(localStorage.getItem('gh.cloudPendingMode') === 'replace', `still a replace, got ${localStorage.getItem('gh.cloudPendingMode')}`);
+  }],
+
+  ['Cloud: reordering Today and then Inbox offline sends both orders', async () => {
+    await loadWithCloud();
+    const first = await until(() => w.__ghSockets[0], 'a socket');
+    const store = await modules('store');
+    const cloud = await modules('cloud');
+    w.__ghOffline = true;
+    w.dispatchEvent(new w.Event('offline'));
+    first.serverClose(1006);
+    await until(() => cloud.cloudStatus() === 'offline', 'offline');
+    const task = (id, list) => ({ id, title: `Task ${id}`, done: false, list, createdAt: Date.now(), doneAt: null, source: 'me' });
+    store.replaceData({ ...store.data, tasks: [task('a', 'today'), task('b', 'today'), task('c', 'inbox'), task('d', 'inbox')] });
+    click(await until(() => $('[data-widget="todo"] .tile'), 'tasks button'));
+    const pop = await until(() => $('.tasks-pop.open'), 'tasks panel');
+    // Drag the last row of the list above the first.
+    const lastToTop = () => {
+      const rows = $$('.task', pop);
+      const [top, last] = [rows[0], rows.at(-1)];
+      last.dispatchEvent(new w.DragEvent('dragstart', { bubbles: true }));
+      top.dispatchEvent(new w.DragEvent('dragover', { bubbles: true, cancelable: true, clientY: top.getBoundingClientRect().top + 1 }));
+      last.dispatchEvent(new w.DragEvent('dragend', { bubbles: true }));
+    };
+    const ids = () => $$('.task', pop).map((el) => el.dataset.id).join();
+    click(byText('.list-switch .chip', 'Today', pop));
+    await until(() => ids() === 'a,b', 'Today list');
+    lastToTop();
+    await until(() => ids() === 'b,a', 'Today reordered');
+    click(byText('.list-switch .chip', 'Inbox', pop));
+    await until(() => ids() === 'c,d', 'Inbox list');
+    lastToTop();
+    await until(() => ids() === 'd,c', 'Inbox reordered');
+    click(byText('.list-switch .chip', 'Today', pop));
+    closeAll();
+    const orders = () => cloudQueue().filter((o) => o.type === 'task.order').map((o) => o.ids.join());
+    expect(orders().join('|') === 'b,a|d,c', `queued orders ${orders().join('|')}`);
+    expect(!w.__ghSockets[1], 'no socket while offline');
+    w.__ghOffline = false;
+    w.dispatchEvent(new w.Event('online'));
+    const ws = await until(() => w.__ghSockets[1], 'a socket once back online');
+    ws.open();
+    const batch = await until(() => ws.sent.find((m) => m.t === 'ops'), 'ops sent');
+    const sent = batch.ops.filter((o) => o.type === 'task.order').map((o) => o.ids.join());
+    expect(sent.join('|') === 'b,a|d,c', `both orders reach the server, got ${sent.join('|')}`);
+    ws.serverSend({ t: 'ack', opIds: batch.ops.map((o) => o.opId) });
+    await until(() => !cloudQueue().length, 'acked');
+  }],
+
+  ['Cloud: at most 500 ops wait for an ack', async () => {
+    await loadWithCloud();
+    const ws = await until(() => w.__ghSockets[0], 'a socket');
+    const store = await modules('store');
+    localStorage.setItem('gh.cloudQueue', JSON.stringify(Array.from({ length: 1200 }, (_, i) => ({ type: 'focus.session', day: '2026-12-01', opId: `op${i}`, at: 1, sub: 'test-sub' }))));
+    ws.open();
+    const batches = () => ws.sent.filter((m) => m.t === 'ops');
+    const sent = () => batches().flatMap((m) => m.ops.map((o) => o.opId));
+    await until(() => sent().length === 500, '500 sent');
+    await sleep(100);
+    expect(sent().length === 500 && sent()[499] === 'op499' && batches().every((m) => m.ops.length <= 100), `sent ${sent().length}`);
+    ws.serverSend({ t: 'ack', opIds: sent().slice(0, 100) });
+    await until(() => sent().length === 600 && sent()[599] === 'op599', 'the next 100 after an ack of 100');
+    ws.serverSend({ t: 'ack', opIds: sent().slice(100) });
+    await until(() => sent().length === 1100, 'up to 500 more');
+    ws.serverSend({ t: 'ack', opIds: sent().slice(600) });
+    await until(() => sent().length === 1200, 'the rest');
+    ws.serverSend({ t: 'ack', opIds: sent().slice(1100) });
+    await until(() => !cloudQueue().length, 'all acked');
+    store.saveSettings({ cloud: { enabled: false, lastSub: '' } });
+  }],
+
+  ['Cloud: a tab follows another tab signing in as someone else, and sends each account only its own ops', async () => {
+    await loadWithCloud({ lastSub: 'test-sub' });
+    const a = await until(() => w.__ghSockets[0], 'a socket for account A');
+    a.open();
+    await addTask('Made as A');
+    const madeAsA = await until(() => cloudQueue().find((o) => o.task?.title === 'Made as A'), 'queued as A');
+    expect(madeAsA.sub === 'test-sub', `op tagged ${madeAsA.sub}`);
+    // Another tab signs in as B: this one hears of it (a storage event here, chrome.storage in the
+    // extension), closes A's socket and connects as B.
+    localStorage.setItem('gh-cloud-session', JSON.stringify({ token: 'tok-b', email: 'b@example.com', sub: 'sub-b', name: 'B' }));
+    const b = await until(() => w.__ghSockets[1], 'a socket for account B');
+    expect(a.readyState === 3, 'A closed');
+    expect(JSON.stringify(b.protocols) === '["golden-hour","token.tok-b"]', `protocols ${JSON.stringify(b.protocols)}`);
+    b.open();
+    await until(() => b.sent.some((m) => m.t === 'hello'), 'hello as B');
+    await addTask('Made as B');
+    const toB = await until(() => b.sent.find((m) => m.t === 'ops'), 'ops to B');
+    expect(toB.ops.every((o) => o.sub === 'sub-b') && toB.ops.some((o) => o.task?.title === 'Made as B'), `B got ${JSON.stringify(toB.ops.map((o) => [o.sub, o.task?.title]))}`);
+    expect(!b.sent.some((m) => m.t === 'ops' && m.ops.some((o) => o.sub !== 'sub-b')), 'A\'s op never goes to B');
+    expect(cloudQueue().some((o) => o.opId === madeAsA.opId), 'A\'s op stays queued for A');
+    // B's session ends with a 4001 while yet another session is saved: this tab keeps the saved one
+    // and connects with it instead of signing it out. (Set through the frame, so it hears nothing.)
+    w.localStorage.setItem('gh-cloud-session', JSON.stringify({ token: 'tok-c', email: 'b@example.com', sub: 'sub-b', name: 'B' }));
+    b.serverClose(4001);
+    const c = await until(() => w.__ghSockets[2], 'a socket with the saved session');
+    expect(JSON.stringify(c.protocols) === '["golden-hour","token.tok-c"]', `protocols ${JSON.stringify(c.protocols)}`);
+    expect(savedSession()?.token === 'tok-c', 'the saved session is kept');
+    // Signed out in another tab: this one closes its socket and stays signed out.
+    localStorage.removeItem('gh-cloud-session');
+    const cloud = await modules('cloud');
+    await until(() => c.readyState === 3 && cloud.cloudStatus() === 'signed-out', 'stopped after a sign-out elsewhere');
+    await sleep(2500);
+    expect(w.__ghSockets.length === 3, 'no reconnect');
+    (await modules('store')).saveSettings({ cloud: { enabled: false, lastSub: '' } });
+  }],
+
+  ['Settings: account card signed out offers Google sign-in', async () => {
+    await loadWithCloud({ enabled: false, session: null });
+    let account = await openConnections();
+    const titles = $$('.settings-body .card h4').map((x) => x.textContent);
+    expect(titles.join('|') === 'Golden Hour account|Advanced: run your own bridge', `cards ${titles.join('|')}`);
+    expect(account.textContent.includes('Let ChatGPT and Claude read and update this dashboard. Your tasks and notes are kept in sync.'), 'explains the account');
+    let signIn = byText('button', 'Sign in with Google', account);
+    expect(signIn?.disabled && account.textContent.includes('Sign-in works in the Chrome extension.'), 'disabled outside the extension, with a note');
+    // In the extension.
+    const flow = fakeIdentity();
+    account = await openConnections();
+    signIn = byText('button', 'Sign in with Google', account);
+    expect(signIn && !signIn.disabled && !account.textContent.includes('Sign-in works in the Chrome extension.'), 'enabled in the extension');
+    // Closing the window: still signed out, nothing alarming.
+    flow.reply = new Error('The user did not approve access.');
+    click(signIn);
+    await until(() => flow.urls.length === 1, 'the auth window opened');
+    expect(flow.urls[0].url === `https://golden.ishaannarang.xyz/auth/extension?ext=${EXT_ID}` && flow.urls[0].interactive, `auth url ${JSON.stringify(flow.urls[0])}`);
+    await sleep(200);
+    expect(!savedSession() && !$('.toast.in'), 'still signed out, no message');
+    // No token in the reply: a calm message.
+    flow.reply = back('error=access_denied');
+    click(signIn);
+    await until(() => byText('.toast', 'Sign-in did not finish'), 'a short message');
+    expect(!savedSession() && !w.__ghSockets.length, 'still signed out');
+    // Signed in: merges this browser's data into the account, and the bridge turns off.
+    await addTask('Made before signing in');
+    flow.reply = back('token=tok-a&email=a%40example.com&sub=sub-a&name=A');
+    click(signIn);
+    const ws = await until(() => w.__ghSockets[0], 'a socket after signing in');
+    const store = await modules('store');
+    expect(savedSession()?.token === 'tok-a' && savedSession().email === 'a@example.com', `session ${JSON.stringify(savedSession())}`);
+    expect(store.settings.cloud.enabled && store.settings.cloud.lastSub === 'sub-a', `cloud ${JSON.stringify(store.settings.cloud)}`);
+    expect(!store.settings.bridge.enabled && store.settings.bridge.optedOut && !store.bridgeConfig().enabled, 'bridge off');
+    expect(JSON.stringify(ws.protocols) === '["golden-hour","token.tok-a"]', `protocols ${JSON.stringify(ws.protocols)}`);
+    ws.open();
+    const hello = await until(() => ws.sent[0], 'hello');
+    expect(hello.mode === 'merge' && hello.data.tasks.some((t) => t.title === 'Made before signing in'), `hello ${JSON.stringify(hello).slice(0, 200)}`);
+    expect(w.__ghSockets.length === 1, `one socket, saw ${w.__ghSockets.length}`);
+    await until(() => byText('.settings-body .card', 'a@example.com'), 'the card shows the account');
+  }],
+
+  ['Settings: signing in as another account asks first, then replaces', async () => {
+    await loadWithCloud({ enabled: false, session: null, lastSub: 'sub-old' });
+    const flow = fakeIdentity();
+    const asked = [];
+    let answer = false;
+    w.confirm = (msg) => { asked.push(msg); return answer; };
+    const account = await openConnections();
+    flow.reply = back('token=tok-b&email=b%40example.com&sub=sub-b&name=B');
+    click(byText('button', 'Sign in with Google', account));
+    await until(() => w.__ghCloudCalls.some((c) => c.method === 'POST' && c.path === '/auth/signout'), 'the new session is signed out on a No');
+    expect(asked[0] === "Use b@example.com's Golden Hour here? The tasks and notes in this browser will be replaced.", `asked ${asked[0]}`);
+    expect(w.__ghCloudCalls.find((c) => c.path === '/auth/signout').auth === 'Bearer tok-b', 'with the new token');
+    const store = await modules('store');
+    expect(!savedSession() && !store.settings.cloud.enabled && store.settings.cloud.lastSub === 'sub-old' && !w.__ghSockets.length, 'nothing changed');
+    answer = true;
+    click(byText('button', 'Sign in with Google', await openConnections()));
+    const ws = await until(() => w.__ghSockets[0], 'a socket after a Yes');
+    ws.open();
+    const hello = await until(() => ws.sent[0], 'hello');
+    expect(hello.mode === 'replace' && !('data' in hello), `hello ${JSON.stringify(hello).slice(0, 200)}`);
+    expect(store.settings.cloud.lastSub === 'sub-b' && savedSession()?.token === 'tok-b', 'now the other account');
+  }],
+
+  ['Settings: signed in shows email, status and the MCP URL; sign out keeps the queue for the same account', async () => {
+    await loadWithCloud({ lastSub: 'test-sub' });
+    const ws = await until(() => w.__ghSockets[0], 'a socket');
+    const account = await openConnections();
+    const status = () => $('#cloud-status', account)?.textContent;
+    expect(account.textContent.includes('test@example.com'), 'shows the email');
+    expect(status() === 'Connecting', `status ${status()}`);
+    ws.open();
+    await until(() => status() === 'Connected', 'status follows the socket');
+    expect($('code', account)?.textContent === 'https://golden.ishaannarang.xyz/mcp', 'the MCP URL');
+    let copied = null;
+    Object.defineProperty(w.navigator, 'clipboard', { configurable: true, value: { writeText: async (t) => { copied = t; } } });
+    click(byText('button', 'Copy', account));
+    await until(() => copied === 'https://golden.ishaannarang.xyz/mcp', 'copied');
+    const steps = $('.steps', account).textContent;
+    expect(steps.includes('Settings > Connectors > Add custom connector') && steps.includes('Settings > Apps & Connectors') && steps.includes('developer mode'), `steps ${steps}`);
+    expect(byText('button', 'Delete my cloud data', account), 'offers to delete');
+    // Offline.
+    w.__ghOffline = true;
+    ws.serverClose(1006);
+    await until(() => status() === "Offline, changes will sync when you're back", `offline status, got ${status()}`);
+    await addTask('Waiting to sync');
+    await until(() => cloudQueue().length === 1, 'queued');
+    w.__ghOffline = false;
+    // Sign out: tells the server and clears the session; local data, lastSub and the queue stay.
+    click(byText('button', 'Sign out', account));
+    const store = await modules('store');
+    await until(() => !savedSession(), 'session cleared');
+    expect(w.__ghCloudCalls.some((c) => c.method === 'POST' && c.path === '/auth/signout' && c.auth === 'Bearer test-token'), 'signed out on the server');
+    expect(!store.settings.cloud.enabled && store.settings.cloud.lastSub === 'test-sub', `cloud ${JSON.stringify(store.settings.cloud)}`);
+    expect(cloudQueue().some((o) => o.task?.title === 'Waiting to sync') && !localStorage.getItem('gh.cloudPendingMode'), 'queue kept, nothing pending');
+    expect(store.data.tasks.some((t) => t.title === 'Waiting to sync'), 'local data kept');
+    await until(() => byText('button', 'Sign in with Google', cardTitled('Golden Hour account')), 'signed out card');
+    // Signed out, changes are still queued for the account, and nothing is sent.
+    const sockets = w.__ghSockets.length;
+    await addTask('Made while signed out');
+    const queued = await until(() => cloudQueue().find((o) => o.task?.title === 'Made while signed out'), 'queued while signed out');
+    expect(queued.sub === 'test-sub' && w.__ghSockets.length === sockets, 'queued for the account, no socket');
+    // Signing in again as the same account replays them all, in order.
+    fakeIdentity().reply = back('token=tok-2&email=test%40example.com&sub=test-sub&name=Test');
+    click(byText('button', 'Sign in with Google', await openConnections()));
+    const ws2 = await until(() => w.__ghSockets[1], 'a socket after signing in again');
+    ws2.open();
+    await until(() => ws2.sent.length >= 2, 'hello and ops');
+    const [hello, batch] = ws2.sent;
+    expect(hello.mode === 'replay' && !('data' in hello), `hello ${JSON.stringify(hello).slice(0, 200)}`);
+    const titles = batch.ops.map((o) => o.task?.title).filter(Boolean).join();
+    expect(batch.t === 'ops' && titles === 'Waiting to sync,Made while signed out', `replayed ${titles}`);
+    store.saveSettings({ cloud: { enabled: false, lastSub: '' } });
+  }],
+
+  ['Settings: signing back in to an account emptied elsewhere merges instead of replaying, and 4002 forgets it', async () => {
+    // Signed out, with changes queued for the account; meanwhile its cloud data was deleted elsewhere.
+    await loadWithCloud({ enabled: false, session: null, lastSub: 'test-sub' });
+    await addTask('Kept through a delete elsewhere');
+    await until(() => cloudQueue().some((o) => o.task?.title === 'Kept through a delete elsewhere'), 'queued while signed out');
+    fakeIdentity().reply = back('token=tok-4&email=test%40example.com&sub=test-sub&name=Test');
+    click(byText('button', 'Sign in with Google', await openConnections()));
+    const ws = await until(() => w.__ghSockets[0], 'a socket after signing in');
+    const store = await modules('store');
+    ws.open();
+    await until(() => ws.sent.some((m) => m.t === 'ops'), 'hello and the queue');
+    expect(ws.sent[0].mode === 'replay', `hello ${JSON.stringify(ws.sent[0]).slice(0, 120)}`);
+    // The server says it has no saved dashboard: the tab must not take that empty copy.
+    ws.serverSend({ t: 'state', state: { ...store.data, tasks: [], notes: [] }, empty: true });
+    const again = await until(() => w.__ghSockets[1], 'a fresh socket for a merge');
+    expect(ws.readyState === 3, 'the replay socket is closed');
+    expect(store.data.tasks.some((t) => t.title === 'Kept through a delete elsewhere'), 'local tasks survive');
+    expect(localStorage.getItem('gh.cloudPendingMode') === 'merge' && !cloudQueue().length, 'a merge is pending and the queue is dropped');
+    again.open();
+    const hello = await until(() => again.sent[0], 'hello');
+    expect(hello.mode === 'merge' && hello.data.tasks.some((t) => t.title === 'Kept through a delete elsewhere'), `hello ${JSON.stringify(hello).slice(0, 200)}`);
+    expect(!again.sent.some((m) => m.t === 'ops'), 'no replay on top of the merge');
+    again.serverSend({ t: 'state', state: { ...store.data, tasks: [], notes: [] }, empty: true });   // on connect
+    expect(store.data.tasks.some((t) => t.title === 'Kept through a delete elsewhere'), 'the state on connect is passed over');
+    again.serverSend({ t: 'state', state: store.data });   // the merged copy
+    await until(() => !localStorage.getItem('gh.cloudPendingMode'), 'merge answered');
+    expect(store.data.tasks.some((t) => t.title === 'Kept through a delete elsewhere'), 'still there after the merge');
+    // Deleted again from another browser while this tab is open (close code 4002): the tab signs out
+    // and forgets the account, so its next sign-in is a first one.
+    await addTask('Made just before the delete');
+    again.serverClose(4002);
+    await until(() => !savedSession() && store.settings.cloud.lastSub === '' && !cloudQueue().length, 'signed out, account forgotten');
+    expect(store.data.tasks.some((t) => t.title === 'Made just before the delete'), 'local data kept');
+    store.saveSettings({ cloud: { enabled: false, lastSub: '' } });
+  }],
+
+  ['Settings: sync off, an edit, then on again: the edit replays', async () => {
+    await loadWithCloud({ lastSub: 'test-sub' });
+    (await until(() => w.__ghSockets[0], 'a socket')).open();
+    const cloudSwitch = () => $('input.switch', byText('label.row', 'Cloud sync', cardTitled('Golden Hour account')));
+    await openConnections();
+    click(cloudSwitch());
+    const cloud = await modules('cloud');
+    await until(() => cloud.cloudStatus() === 'off', 'sync off');
+    await addTask('Made with sync off');
+    await until(() => cloudQueue().some((o) => o.task?.title === 'Made with sync off' && o.sub === 'test-sub'), 'queued for the account');
+    expect(w.__ghSockets.length === 1, 'nothing sent while off');
+    await openConnections();
+    click(cloudSwitch());
+    const ws = await until(() => w.__ghSockets[1], 'a socket with sync back on');
+    ws.open();
+    await until(() => ws.sent.length >= 2, 'hello and ops');
+    expect(ws.sent[0].mode === 'replay' && ws.sent[1].ops.some((o) => o.task?.title === 'Made with sync off'), `sent ${JSON.stringify(ws.sent).slice(0, 200)}`);
+    // Too many changes while signed out: the next sign-in of the same account merges instead.
+    click(byText('button', 'Sign out', await openConnections()));
+    await until(() => !savedSession(), 'signed out');
+    localStorage.setItem('gh.cloudQueue', JSON.stringify(Array.from({ length: 5000 }, (_, i) => ({ type: 'focus.session', day: '2026-12-01', opId: `fill${i}`, at: 1, sub: 'test-sub' }))));
+    await addTask('Past the cap while signed out');
+    await until(() => localStorage.getItem('gh.cloudPendingMode') === 'merge' && !cloudQueue().length, 'a merge waits for the next sign-in');
+    fakeIdentity().reply = back('token=tok-3&email=test%40example.com&sub=test-sub&name=Test');
+    click(byText('button', 'Sign in with Google', await openConnections()));
+    const again = await until(() => w.__ghSockets[2], 'a socket after signing in');
+    again.open();
+    const hello = await until(() => again.sent[0], 'hello');
+    expect(hello.mode === 'merge' && hello.data.tasks.some((t) => t.title === 'Past the cap while signed out'), `hello ${JSON.stringify(hello).slice(0, 200)}`);
+    (await modules('store')).saveSettings({ cloud: { enabled: false, lastSub: '' } });
+  }],
+
+  ['Settings: turning on the local bridge turns the cloud off', async () => {
+    await loadWithCloud({ lastSub: 'test-sub' });
+    const ws = await until(() => w.__ghSockets[0], 'a socket');
+    ws.open();
+    let store = await modules('store');
+    let cloud = await modules('cloud');
+    await openConnections();
+    const advanced = cardTitled('Advanced: run your own bridge');
+    expect(advanced.textContent.includes('Only one sync runs at a time'), 'says so');
+    const bridgeSwitch = () => $('input.switch', byText('label.row', 'Connect to the bridge', cardTitled('Advanced: run your own bridge')));
+    expect(!bridgeSwitch().checked, 'bridge shows off while the cloud is on');
+    await until(() => $('#bridge-status').textContent === 'Off', 'the bridge is not running');
+    click(bridgeSwitch());
+    await until(() => cloud.cloudStatus() === 'off' && ws.readyState === 3, 'cloud off, socket closed');
+    expect(store.settings.bridge.enabled && !store.settings.cloud.enabled && store.bridgeConfig().enabled, 'bridge on');
+    expect(savedSession()?.token === 'test-token', 'the session stays');
+    await until(() => $('#cloud-status', cardTitled('Golden Hour account'))?.textContent === 'Off', 'the card says the cloud is off');
+    // After a reload the cloud stays off.
+    await load();
+    await openConnections();
+    await sleep(300);
+    cloud = await modules('cloud');
+    expect(!w.__ghSockets.length && cloud.cloudStatus() === 'off', 'no socket after a reload');
+    expect(bridgeSwitch().checked, 'bridge still on');
+    // Turning the cloud back on turns the bridge off, and replays the changes queued meanwhile.
+    await addTask('Made while the bridge was on');
+    click($('input.switch', byText('label.row', 'Cloud sync', cardTitled('Golden Hour account'))));
+    const ws2 = await until(() => w.__ghSockets[0], 'a socket');
+    store = await modules('store');
+    expect(store.settings.cloud.enabled && !store.bridgeConfig().enabled, 'cloud on, bridge off');
+    ws2.open();
+    await until(() => ws2.sent.length >= 2, 'hello and ops');
+    const [hello, batch] = ws2.sent;
+    expect(hello.mode === 'replay' && batch.t === 'ops' && batch.ops.some((o) => o.task?.title === 'Made while the bridge was on'), `sent ${JSON.stringify(ws2.sent).slice(0, 200)}`);
+    // Both switched on (say, from an old backup): the cloud runs and the bridge stays off.
+    await loadWithCloud({ lastSub: 'test-sub', bridge: { enabled: true, optedOut: false } });
+    await until(() => w.__ghSockets[0], 'the cloud connects');
+    await openConnections();
+    await until(() => $('#bridge-status').textContent === 'Off', 'the bridge stays off');
+    expect(!bridgeSwitch().checked, 'and shows off');
+    (await modules('store')).saveSettings({ cloud: { enabled: false, lastSub: '' }, bridge: { enabled: false, optedOut: false } });
+  }],
+
+  ['Settings: delete asks first and signs out', async () => {
+    await loadWithCloud({ lastSub: 'test-sub' });
+    (await until(() => w.__ghSockets[0], 'a socket')).open();
+    const asked = [];
+    let answer = false;
+    w.confirm = (msg) => { asked.push(msg); return answer; };
+    w.__ghCloudStatus['DELETE /account'] = 204;
+    const account = await openConnections();
+    click(byText('button', 'Delete my cloud data', account));
+    await sleep(200);
+    expect(asked[0] === 'Delete everything Golden Hour keeps in the cloud for test@example.com? ChatGPT and Claude will be disconnected. This browser keeps its copy.', `asked ${asked[0]}`);
+    expect(!w.__ghCloudCalls.some((c) => c.method === 'DELETE') && savedSession(), 'nothing deleted on a No');
+    answer = true;
+    await addTask('Kept here');
+    click(byText('button', 'Delete my cloud data', account));
+    await until(() => !savedSession(), 'session cleared');
+    expect(w.__ghCloudCalls.some((c) => c.method === 'DELETE' && c.path === '/account' && c.auth === 'Bearer test-token'), 'DELETE /account with the token');
+    const store = await modules('store');
+    await until(() => store.settings.cloud.lastSub === '', 'lastSub cleared');
+    expect(!store.settings.cloud.enabled && !cloudQueue().length && !localStorage.getItem('gh.cloudPendingMode'), 'cloud off, queue cleared');
+    expect(store.data.tasks.some((t) => t.title === 'Kept here'), 'local data kept');
+    await until(() => byText('.toast', 'Your cloud data is deleted'), 'a short confirmation');
+    await until(() => byText('button', 'Sign in with Google', cardTitled('Golden Hour account')), 'signed out card');
+    // The account is gone: nothing is queued for it now, and the next sign-in is a first one (merge).
+    await addTask('After the delete');
+    await sleep(100);
+    expect(!cloudQueue().length, 'nothing queued after the delete');
+    store.saveSettings({ cloud: { enabled: false, lastSub: '' } });
+  }],
+
+  ['Settings: the export never includes the cloud session, and a reset clears it', async () => {
+    await loadWithCloud({ lastSub: 'test-sub' });
+    await until(() => w.__ghSockets[0], 'a socket');
+    let blob = null;
+    const realCreate = w.URL.createObjectURL;
+    const realClick = w.HTMLAnchorElement.prototype.click;
+    w.URL.createObjectURL = (b) => { blob = b; return 'blob:test'; };
+    w.HTMLAnchorElement.prototype.click = function noDownload() {};
+    try {
+      if (!$('#settings.open')) click(await until(() => $('.settings-btn'), 'the settings button'));
+      click('#settings nav [data-s="data"]');
+      click(await until(() => byText('.settings-body button', 'Export'), 'export button'));
+      await until(() => blob, 'the export');
+    } finally {
+      w.URL.createObjectURL = realCreate;
+      w.HTMLAnchorElement.prototype.click = realClick;
+    }
+    const text = await blob.text();
+    const json = JSON.parse(text);
+    expect(json.settings.cloud.lastSub === 'test-sub', 'lastSub may be exported');
+    expect(!text.includes('test-token') && !text.includes('cloudSession') && !text.includes('gh-cloud-session'), 'no session in the export');
+    (await modules('store')).resetAll();
+    expect(!localStorage.getItem('gh-cloud-session') && !localStorage.getItem('gh.settings'), 'reset clears the session');
   }],
 
   ['No uncaught errors during the whole run', async () => {

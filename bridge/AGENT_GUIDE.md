@@ -102,7 +102,7 @@ and `do`, one of:
 - `{ "type": "message", "text": "Stand up and stretch" }`: a top message if a tab is open, otherwise a short card.
 - `{ "type": "task", "title": "Review PRs", "list": "today" }`: adds a task.
 
-Schedules run on the user's Mac while the bridge is running.
+Schedules run in the cloud when the user is signed in to Golden Hour, or on the user's Mac while the bridge is running.
 
 ## Limits
 
