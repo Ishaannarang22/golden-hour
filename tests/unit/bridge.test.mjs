@@ -2,6 +2,7 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
+import http from 'node:http';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -278,4 +279,108 @@ test('routine over HTTP: wishes, check-in, routine, then a pause that sticks', a
   assert.equal(status.routine.owner, 'Dot');
   assert.ok(Date.now() - status.routine.lastCheckIn < 10_000);
   assert.equal(status.routine.staleSince, 0);
+});
+
+const secrets = () => JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
+async function startBridge(port, home) {
+  const p = spawn(process.execPath, ['bridge/server.mjs'], { env: { ...process.env, PORT: String(port), GOLDEN_HOUR_HOME: home }, stdio: 'ignore' });
+  for (let i = 0; i < 50; i++) {
+    try { if ((await fetch(`http://127.0.0.1:${port}/api/health`)).ok) return p; } catch { /* starting */ }
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  p.kill();
+  throw new Error('second bridge did not start');
+}
+
+test('public address: a wrong one is refused without sending it any secret, this bridge is accepted', async () => {
+  const put = async (url, headers = json) => {
+    const r = await fetch(`${BASE}/api/public-url`, { method: 'PUT', headers, body: JSON.stringify({ url }) });
+    return { status: r.status, body: r.status === 204 ? null : await r.json() };
+  };
+  const prompt = (form) => fetch(`${BASE}/api/agent-prompt?form=${form}`);
+  assert.equal((await prompt('commands')).status, 409);
+  assert.deepEqual(await (await prompt('commands')).json(), { error: 'Set the public address first' });
+  assert.equal((await prompt('fax')).status, 400);
+  for (const bad of ['', 'ftp://mini.example', 'http://mini.example.ts.net', 'https://mini.example/path', 'https://user@mini.example']) {
+    assert.equal((await put(bad)).status, 400, bad);
+  }
+  // Another server: it answers health, but it is not this bridge. Record what it is sent.
+  const seen = [];
+  const other = http.createServer((req, res) => { seen.push(JSON.stringify({ url: req.url, headers: req.headers })); res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify({ ok: true, instance: 'someone-else' })); });
+  await new Promise((r) => other.listen(0, '127.0.0.1', r));
+  const { token, agentKey } = secrets();
+  try {
+    const r = await put(`http://127.0.0.1:${other.address().port}`, { ...json, Authorization: `Bearer ${token}` });
+    assert.deepEqual(r, { status: 400, body: { error: "That address doesn't reach this bridge" } });
+    assert.equal(seen.length, 1);
+    assert.match(JSON.parse(seen[0]).url, /^\/api\/health\?probe=[\w-]{20,}$/);
+    assert.ok(!seen[0].includes(token) && !seen[0].includes(agentKey), 'no token or agent key sent to the address being checked');
+    assert.equal(JSON.parse(seen[0]).headers.authorization, undefined);
+  } finally { other.close(); }
+  // A second bridge on this computer: it answers health with its own instance.
+  const home2 = fs.mkdtempSync(path.join(os.tmpdir(), 'gh-second-'));
+  const port2 = PORT + 2500;
+  const second = await startBridge(port2, home2);
+  try {
+    assert.equal((await put(`http://127.0.0.1:${port2}`)).status, 400);
+  } finally { second.kill(); fs.rmSync(home2, { recursive: true, force: true }); }
+  assert.equal(secrets().publicUrl, undefined, 'nothing saved');
+  // This bridge's own address is accepted and saved privately.
+  assert.equal((await put(`${BASE}/`)).status, 204);
+  assert.equal(secrets().publicUrl, BASE);
+  assert.equal(fs.statSync(path.join(HOME, 'config.json')).mode & 0o777, 0o600);
+  const { prompt: text } = await (await prompt('commands')).json();
+  assert.ok(text.includes(`${BASE}/api/tools/check_in`) && text.includes(agentKey) && !text.includes(token));
+  const { prompt: viaTools } = await (await prompt('tools')).json();
+  assert.ok(!viaTools.includes(agentKey) && !viaTools.includes(token));
+  // Health: a stale or made-up probe gets nothing from outside; the instance is only for authorized callers.
+  const health = await (await fetch(`${BASE}/api/health`)).json();
+  assert.ok(health.ok && health.instance);
+  assert.equal((await fetch(`${BASE}/api/health?probe=made-up`, { headers: { 'cf-connecting-ip': '1.2.3.4' } })).status, 401);
+  assert.equal((await fetch(`${BASE}/api/agent-prompt?form=tools`, { headers: { Origin: 'https://evil.example' } })).status, 401);
+});
+
+test('agent key: the prompt commands run as they are, as "Your agent"', async () => {
+  const { prompt } = await (await fetch(`${BASE}/api/agent-prompt?form=commands`)).json();
+  const curls = prompt.split('\n').filter((l) => l.startsWith('curl '));
+  assert.equal(curls.length, 8);
+  for (const line of curls) {
+    const out = spawnSync('sh', ['-c', line], { encoding: 'utf8' });
+    assert.equal(out.status, 0, line.split(' -H')[0]);
+    assert.ok(JSON.parse(out.stdout).result, `${line.split(' -H')[0]}: ${out.stdout}`);
+  }
+  const state = await (await fetch(`${BASE}/api/state`)).json();
+  assert.equal(state.routine.owner, 'Your agent');
+  assert.deepEqual(state.routine.items.map((x) => x.id), ['morning']);
+  assert.equal(state.cards.some((c) => c.id === 'brief'), false, 'the sample card was put, shown and removed');
+  assert.equal(state.top.items[0].title, '...');
+});
+
+test('agent key: calls the display tools; no prompt, notes, deleting, schedules, Spotify or raw state', async () => {
+  const { agentKey } = secrets();
+  const auth = { ...json, Authorization: `Bearer ${agentKey}`, 'x-forwarded-for': '1.2.3.4' };
+  const post = async (name, body = {}) => (await fetch(`${BASE}/api/tools/${name}`, { method: 'POST', headers: auth, body: JSON.stringify(body) })).status;
+  const allowed = {
+    get_guide: {}, check_in: {}, list_cards: {}, get_events: {}, get_dashboard: {}, get_layout: {}, list_tasks: {}, get_calendar: {},
+    set_routine: { items: [{ id: 'm', when: '0 9 * * *', what: 'Plan' }] },
+    put_card: { card: { id: 'k', title: 'From the key' } }, show_view: { layout: 'single', cards: ['k'] }, clear_view: {}, remove_card: { id: 'k' },
+    set_top_tasks: { tasks: [{ title: 'Key task' }] }, customize: { changes: { 'show.quote': true } },
+    add_tasks: { tasks: [{ title: 'Key added' }] }, update_task: { task: 'Key added', list: 'inbox' }, complete_task: { task: 'Key added' },
+    set_main_goal: { text: 'Key goal' }, set_metric: { label: 'Steps', value: '9k' }, add_countdown: { title: 'Trip', date: '2027-03-01' }, show_message: { text: 'Hi' },
+  };
+  for (const [name, body] of Object.entries(allowed)) assert.equal(await post(name, body), 200, name);
+  for (const name of ['add_note', 'list_notes', 'delete_task', 'clear_completed', 'schedule', 'cancel_schedule', 'list_schedules', 'play_spotify', 'stop_spotify', 'start_focus', 'stop_focus', 'play_sound', 'next_photo', 'complete_main_goal', 'show_today_board']) {
+    assert.equal(await post(name), 403, name);
+  }
+  const r = await fetch(`${BASE}/api/tools/add_note`, { method: 'POST', headers: auth, body: '{}' });
+  assert.match((await r.json()).error, /This key can only call these tools.*check_in/);
+  for (const [method, p] of [['GET', '/api/agent-prompt?form=commands'], ['GET', '/api/agent-prompt?form=tools'], ['GET', '/api/state'], ['PUT', '/api/public-url'], ['GET', '/api/tools'], ['GET', '/api/guide'], ['GET', '/api/health'], ['POST', '/api/ops']]) {
+    assert.equal((await fetch(BASE + p, { method, headers: auth, body: method === 'GET' ? undefined : '{}' })).status, 403, `${method} ${p}`);
+  }
+  assert.equal((await fetch(`${BASE}/mcp`, { method: 'POST', headers: auth, body: '{}' })).status, 401);
+  assert.equal((await fetch(`${BASE}/api/tools/check_in`, { method: 'POST', headers: { ...auth, Origin: 'https://evil.example' }, body: '{}' })).status, 401);
+  assert.equal((await fetch(`${BASE}/api/tools/check_in?token=${agentKey}`, { method: 'POST', headers: { ...json, 'x-forwarded-for': '1.2.3.4' }, body: '{}' })).status, 401, 'only as a Bearer header');
+  const state = await (await fetch(`${BASE}/api/state`)).json();
+  assert.equal(state.routine.owner, 'Your agent');
+  assert.ok(state.tasks.some((t) => t.title === 'Key added' && t.done));
 });

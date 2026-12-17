@@ -119,7 +119,7 @@ The ChatGPT desktop app runs the bridge as a local MCP server, and its schedules
 
 ### E. Top three tasks from your Dot, with your own computer off
 
-A ChatGPT Dot runs in the cloud, so the bridge needs a public HTTPS address on a Mac that stays on. Your Dot posts with its own key, which can only read the dashboard (tasks, main goal, calendar events) and set the top three.
+A ChatGPT Dot runs in the cloud, so the bridge needs a public HTTPS address on a Mac that stays on. Your Dot posts with its own key, as a Bearer header on `POST /api/tools/<name>` only. That key can keep your screen: `get_guide`, `get_dashboard`, `check_in`, `set_routine`, `put_card`, `remove_card`, `list_cards`, `get_events`, `show_view`, `clear_view`, `set_top_tasks`, `get_layout`, `customize`, `find_bus_stops`, `list_tasks`, `add_tasks`, `update_task`, `complete_task`, `set_main_goal`, `set_metric`, `add_countdown`, `get_calendar` and `show_message`. It can't read notes, delete tasks, schedule, control focus, sounds or Spotify, or fetch the prompt, and it doesn't work over MCP.
 
 **One file for another Mac:** `npm run mac-setup` builds `dist/golden-hour-mac-setup.zip`. Send it over (AirDrop works), unzip it and run `Setup.command`. It installs the bridge in public mode, asks before turning on the public address, and walks through the extension, the Dot prompt and the status page. The steps by hand:
 
@@ -138,13 +138,15 @@ On that Mac, with Node and [Tailscale](https://tailscale.com/download) installed
    ```
 
 3. In Golden Hour, put the token from `~/.golden-hour/config.json` in Settings > Connections and turn the bridge on. On that Mac keep the default URL; elsewhere use the public address. Pick Top three in Settings > General > Below the center.
-4. Copy the prompt, with the key already in it, and paste it into your Dot:
+4. Copy the prompt, with the key already in its commands, and paste it into your Dot. It hands your screen to the Dot: it writes a routine from your wishes and checks in every 15 minutes. Cards and the routine it writes show "Your agent" as the sender.
 
    ```bash
    node bridge/server.mjs --dot https://<your-mac>.<your-tailnet>.ts.net | pbcopy
    ```
 
-The status page at `http://127.0.0.1:7788/status` shows whether the bridge and public address work, when your Dot last called and the current top three.
+   The bridge also serves the same prompt at `GET /api/agent-prompt?form=commands` (token only), once the public address is saved with `--dot` or `PUT /api/public-url`. That call first checks the address reaches this same bridge, without sending it the token or the key. `form=tools` gives the prompt for an agent that uses the tools directly.
+
+The status page at `http://127.0.0.1:7788/status` shows whether the bridge and public address work, when your Dot last called, who keeps your routine and when it last checked in, and the current top three.
 
 If that key ever leaks, delete `agentKey` from `config.json`, restart the bridge and copy the prompt again.
 

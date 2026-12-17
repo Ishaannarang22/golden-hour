@@ -18,11 +18,19 @@ let dirty = false;
 const base = () => bridgeConfig().url;
 const headers = () => ({ 'Content-Type': 'application/json', ...(settings.bridge.token ? { Authorization: `Bearer ${settings.bridge.token}` } : {}) });
 
+// Throws an Error with the bridge's own message when it refuses.
 async function api(method, path, body) {
-  const r = await fetch(base() + path, { method, headers: headers(), body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(5000) });
-  if (!r.ok && r.status !== 204) throw new Error(`${r.status}`);
+  const r = await fetch(base() + path, { method, headers: headers(), body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(5000) })
+    .catch(() => { throw new Error("The bridge isn't answering"); });
+  if (!r.ok) throw new Error((await r.json().catch(() => null))?.error || `${r.status}`);
   return r.status === 204 ? null : r.json();
 }
+
+// For Settings and onboarding: the prompt that hands the screen to an agent (form tools or commands),
+// and the public address a cloud agent uses, which the bridge checks before saving.
+export const getAgentPrompt = async (form) => (await api('GET', `/api/agent-prompt?form=${encodeURIComponent(form)}`)).prompt;
+export const setPublicUrl = async (url) => { await api('PUT', '/api/public-url', { url }); };
+export const isConnected = () => connected;
 
 function setStatus(ok) {
   connected = ok;
