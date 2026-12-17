@@ -179,7 +179,7 @@ const SECTIONS = {
         settings.weather.place && h('button', { class: 'btn', onclick: () => { saveSettings({ weather: { ...settings.weather, place: null } }); localStorage.removeItem('gh.weather'); render(); } }, 'Use my location'))),
   ],
   bus: () => [
-    ...head('Bus', 'Live CATA departures for a State College stop.'),
+    ...head('Bus', 'Live CATA departures for a State College stop. Pick your stop below, or ask your agent.'),
     card('Bus times',
       toggle('show.transit', 'Show bus times', 'The next buses. Updates every 15 seconds. Drag the panel\'s corner down to see more.'),
       busStop(),
@@ -307,7 +307,7 @@ function tipCard() {
 
 // Pick any CATA stop by name. The panel offers the stop across the street as the other direction.
 function busStop() {
-  const current = h('div', { class: 'row-desc' }, `Stop ${settings.transit.stop}`);
+  const current = h('div', { class: 'row-desc' }, settings.transit.stop ? `Stop ${settings.transit.stop}` : 'No stop yet');
   const input = h('input', { class: 'field', placeholder: 'Search stops, e.g. Vairo or Pattee', 'aria-label': 'Search CATA stops' });
   const results = h('div', { class: 'city-results' });
   let all = [];

@@ -1,0 +1,103 @@
+// What a connected agent may change on the dashboard: which pieces show, where the glass panels sit, the look and the clock.
+// Shared by the bridge (to check an agent's request) and the dashboard (to check it again before applying it).
+// Anything private or risky stays out: the bridge token, calendar links, Spotify, the site blocker list, custom UI cards.
+// Pure: no DOM, so the bridge can import it.
+
+const bool = (about) => ({ type: 'boolean', about });
+const pick = (values, about) => ({ type: 'enum', values, about });
+const num = (min, max, about) => ({ type: 'number', min, max, about });
+const spot = (about) => ({ type: 'spot', about });   // 0 to 1 across or down the window, or null for the default spot
+
+const SHOW = {
+  links: 'Links menu (top left)', focusButton: 'Focus button', search: 'Search box', weather: 'Weather', focusStat: 'Minutes focused today',
+  greeting: 'Greeting', goal: 'Area under the greeting', quote: 'Quote', todo: 'Tasks button', calendar: 'Next event (top right)',
+  sounds: 'Sounds button', notes: 'Notes button', widgets: 'Clocks, countdowns and metrics', transit: 'Bus times panel (CATA, State College)',
+  agenda: 'Calendar panel',
+};
+
+export const LAYOUT = {
+  ...Object.fromEntries(Object.entries(SHOW).map(([k, about]) => [`show.${k}`, bool(`Show: ${about}`)])),
+  'below.mode': pick(['goal', 'top', 'search', 'events'], 'Under the greeting: main goal, top three tasks, search and links, or next events'),
+  'below.launchpad': bool('A row of sites under the clock'),
+  'below.launchpadSource': pick(['top', 'links'], 'Launchpad shows most visited sites or the user\'s links'),
+  'search.engine': pick(['google', 'duckduckgo', 'bing', 'chatgpt'], 'Search engine'),
+  name: { type: 'string', max: 40, about: 'Name in the greeting' },
+  clockStyle: pick(['digital', 'percent', 'analog'], 'Clock style'),
+  clock24: bool('24-hour clock'),
+  showSeconds: bool('Seconds on the clock'),
+  showAmPm: bool('AM/PM on the clock'),
+  'appearance.theme': pick(['dark', 'light', 'system', 'photo'], 'Color of panels and menus'),
+  'appearance.font': pick(['classic', 'neutral', 'modern', 'future', 'retro', 'quirky', 'writer', 'cute'], 'Font style'),
+  'appearance.labels': pick(['always', 'hover'], 'Text under the corner icons'),
+  'appearance.contrast': pick(['off', 'low', 'high'], 'Darken the photo behind text'),
+  'appearance.lowPerformance': bool('Fewer blurs and animations'),
+  'photos.region': pick(['ca', 'pa', 'both'], 'Photos from California, Pennsylvania or both'),
+  'photos.frequency': pick(['daily', 'hourly', 'tab'], 'How often the photo changes'),
+  'photos.motion': bool('Slow drift on the photo'),
+  'photos.favoritesOnly': bool('Only favorite photos'),
+  'weather.units': pick(['f', 'c'], 'Fahrenheit or Celsius'),
+  'agenda.x': spot('Calendar panel: left edge'),
+  'agenda.y': spot('Calendar panel: top edge'),
+  'agenda.scale': num(0.75, 1.6, 'Calendar panel size'),
+  'transit.stop': { type: 'integer', min: 1, max: 999999, about: 'Bus stop id. Find one with find_bus_stops' },
+  'transit.x': spot('Bus panel: left edge'),
+  'transit.y': spot('Bus panel: top edge'),
+  'transit.scale': num(0.75, 1.6, 'Bus panel size'),
+  'transit.rows': { type: 'integer', min: 1, max: 10, about: 'How many buses the bus panel lists' },
+  'focusMode.blurBackground': bool('Blur the photo during focus'),
+  'focusMode.mantras': bool('Calm mantras during focus'),
+  'focusExtras.countUp': bool('Focus timer counts up instead of Pomodoro'),
+  'timer.work': num(1, 180, 'Focus session minutes'),
+  'timer.short': num(1, 60, 'Short break minutes'),
+  'timer.long': num(1, 90, 'Long break minutes'),
+  'timer.autoBreaks': bool('Start breaks and next sessions automatically'),
+  'mantras.enabled': bool('Mantras in place of the greeting now and then'),
+  'balance.enabled': bool('Balance mode: hide work features outside work hours'),
+};
+
+function fits(spec, v) {
+  switch (spec.type) {
+    case 'boolean': return typeof v === 'boolean';
+    case 'enum': return spec.values.includes(v);
+    case 'string': return typeof v === 'string' && v.length <= spec.max;
+    case 'number': return typeof v === 'number' && v >= spec.min && v <= spec.max;
+    case 'integer': return Number.isInteger(v) && v >= spec.min && v <= spec.max;
+    case 'spot': return v === null || (typeof v === 'number' && v >= 0 && v <= 1);
+    default: return false;
+  }
+}
+
+// Splits a request into the changes that are allowed and readable reasons for the rest.
+export function checkChanges(changes) {
+  const ok = {};
+  const errors = [];
+  if (!changes || typeof changes !== 'object' || Array.isArray(changes)) return { ok, errors: ['changes must be an object like {"show.agenda": true}'] };
+  for (const [key, v] of Object.entries(changes)) {
+    const spec = LAYOUT[key];
+    if (!spec) errors.push(`${key} can't be changed by an agent`);
+    else if (!fits(spec, v)) errors.push(`${key}: ${describe(spec)}, got ${JSON.stringify(v)}`);
+    else ok[key] = v;
+  }
+  return { ok, errors };
+}
+
+export function describe(spec) {
+  switch (spec.type) {
+    case 'enum': return `one of ${spec.values.join(', ')}`;
+    case 'number': case 'integer': return `${spec.type === 'integer' ? 'a whole number' : 'a number'} from ${spec.min} to ${spec.max}`;
+    case 'spot': return 'a number from 0 to 1, or null for the default spot';
+    case 'string': return `text up to ${spec.max} characters`;
+    default: return 'true or false';
+  }
+}
+
+const get = (obj, key) => key.split('.').reduce((o, k) => o?.[k], obj);
+export function applyChanges(settings, changes) {
+  for (const [key, v] of Object.entries(changes)) {
+    const parts = key.split('.');
+    const last = parts.pop();
+    const parent = parts.reduce((o, k) => (o[k] ??= {}), settings);
+    parent[last] = v;
+  }
+}
+export const currentLayout = (settings) => Object.fromEntries(Object.keys(LAYOUT).map((k) => [k, get(settings, k) ?? null]));

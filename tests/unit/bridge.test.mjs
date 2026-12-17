@@ -115,7 +115,32 @@ test('security: foreign origins, proxied requests and path traversal are refused
   assert.notEqual(trav.status, 200);
 });
 
-test('agent key: only reads the dashboard and sets the top three', async () => {
+test('customize: an agent changes the layout, dashboards get it now or when they open', async () => {
+  const { tools } = await (await fetch(`${BASE}/api/tools`)).json();
+  assert.ok(['get_layout', 'customize', 'find_bus_stops'].every((n) => tools.some((t) => t.name === n)));
+  const before = JSON.parse((await tool('get_layout')).body.result);
+  assert.match(before.canChange['show.agenda'], /Calendar panel/);
+  assert.equal(before.now, null);
+  const r = await tool('customize', { changes: { 'show.agenda': true, 'appearance.theme': 'light', 'bridge.token': 'x' } }, 'Claude');
+  assert.equal(r.status, 200);
+  assert.match(r.body.result, /Changed show\.agenda, appearance\.theme\. No dashboard is open.*Skipped: bridge\.token/);
+  assert.equal((await tool('customize', { changes: { 'bridge.token': 'x' } })).status, 400);
+  // A dashboard that opens now gets the change on its stream.
+  const ctrl = new AbortController();
+  const res = await fetch(`${BASE}/api/stream`, { signal: ctrl.signal });
+  const reader = res.body.getReader();
+  let got = '';
+  while (!got.includes('event: layout')) got += new TextDecoder().decode((await reader.read()).value);
+  ctrl.abort();
+  const entry = JSON.parse(got.split('event: layout\ndata: ')[1].split('\n')[0]).at(-1);
+  assert.deepEqual(entry.changes, { 'show.agenda': true, 'appearance.theme': 'light' });
+  assert.equal(entry.source, 'Claude');
+  // What the dashboard reports is what get_layout shows.
+  await fetch(`${BASE}/api/presence`, { method: 'POST', headers: json, body: JSON.stringify({ layout: { 'show.agenda': true } }) });
+  assert.deepEqual(JSON.parse((await tool('get_layout')).body.result).now, { 'show.agenda': true });
+});
+
+test('agent key: reads the dashboard, sets the top three and the layout, nothing else', async () => {
   const { agentKey } = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
   const auth = { ...json, Authorization: `Bearer ${agentKey}`, 'x-forwarded-for': '1.2.3.4' };
   const post = async (p, body = {}, headers = auth) => (await fetch(BASE + p, { method: 'POST', headers, body: JSON.stringify(body) })).status;
@@ -125,6 +150,7 @@ test('agent key: only reads the dashboard and sets the top three', async () => {
   assert.ok(Date.now() - status.agentAt < 10_000 && status.top.items[0].title === 'From my Dot');
   assert.equal((await fetch(`${BASE}/api/status`, { headers: auth })).status, 403);
   assert.match(await (await fetch(`${BASE}/status`)).text(), /Golden Hour status/);
+  assert.equal(await post('/api/tools/customize', { changes: { 'show.agenda': false } }), 200);
   assert.equal(await post('/api/tools/list_notes'), 403);
   assert.equal(await post('/api/ops', { op: { type: 'goal.clear' } }), 403);
   assert.equal((await fetch(`${BASE}/api/state`, { headers: auth })).status, 403);

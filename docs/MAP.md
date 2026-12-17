@@ -22,7 +22,7 @@ flowchart LR
   SW["sw.js service worker<br/>declarativeNetRequest + alarms"]
   MODS -- "chrome.runtime.sendMessage block/unblock" --> SW
   BR -- "POST /api/ops, PUT /api/state,<br/>POST /api/presence, PUT /api/calendar/sources" --> BRIDGE
-  BRIDGE -- "SSE /api/stream: state, command" --> BR
+  BRIDGE -- "SSE /api/stream: state, command, layout" --> BR
   subgraph Node["bridge/server.mjs + canvas.mjs"]
     BRIDGE["HTTP router, ops, scheduler"] <--> FILES[("~/.golden-hour/state.json, config.json")]
   end
@@ -274,6 +274,7 @@ Bus events: "listens" means `on(...)`, "emits" means `emit(...)`. `mutate` in `s
 | `agenda.js` | Calendar panel. Redraws only when its content changes | `initAgenda` | `store.js`, `ui.js`, `panel.js`, `calendar.js` | `events`, `settings` | none |
 | `transit.js` | Bus times panel. Polls departures and vehicles every 15 s while the tab is visible (and at once on focus or back online); ticks every second from the last reply so a departed bus is replaced right away; keyed rows slide in and out. Stop search | `initTransit`, `cataStops` | `store.js`, `ui.js`, `panel.js`, `cata.js` | `settings` | `settings` (direction switch) |
 | `cata.js` | CATA InfoPoint feed (`realtime.catabus.com/InfoPoint/rest`, public, CORS open): fetches plus pure helpers | `fetchDepartures`, `fetchVehicles`, `fetchRoutes`, `fetchStops`, `routeIndex`, `routeIdsIn`, `upcoming`, `countdown`, `clockTime`, `oppositeStop`, `splitStopName`, `msOf` | none | none | none |
+| `layout.js` | What agents may change (`LAYOUT` allowlist) and pure helpers, shared with the bridge | `LAYOUT`, `checkChanges`, `describe`, `applyChanges`, `currentLayout` | none | none | none |
 | `top.js` | Top three tasks set by an agent | `buildTop` | `store.js`, `ui.js`, `settings.js` | `data` | `data`, `op` |
 | `below.js` | Below-greeting switcher, search mode, events mode, Launchpad | `initBelow` | `store.js`, `ui.js`, `calendar.js`, `settings.js`, `top.js` | `settings`, `events` | `settings` |
 | `appearance.js` | Theme, fonts, labels, low performance, contrast, photo tint | `FONTS`, `tintFromImage`, `apply`, `initAppearance` | `store.js`, `background.js` | `settings`, `photo` | none |
@@ -281,7 +282,7 @@ Bus events: "listens" means `on(...)`, "emits" means `emit(...)`. `mutate` in `s
 | `bookmarks.js` | Chrome bookmarks bar (extension only) | `initBookmarks` | `store.js`, `ui.js` | `settings`; `chrome.bookmarks` change events | none |
 | `cards.js` | Agent cards in stack, center, tile, overlay; HTML frames | `initCards` | `store.js`, `ui.js` | `data`, `settings` | `data`, `op` |
 | `settings.js` | Settings panel and all sections | `setBridgeStatus`, `openSettings`, `initSettings` | `store.js`, `sounds.js`, `ui.js`, `background.js`, `userphotos.js`, `quote.js`, `quotes.js`, `mantras.js`, `appearance.js`, `focus.js` | none | `settings`, `calendar-sources`, `local-import`, `data`, `op` |
-| `bridge.js` | Sync with the bridge, SSE commands, presence | `initBridge` | `store.js`, `ui.js`, `settings.js`, `focus.js`, `sounds.js`, `background.js`, `board.js`, `soundsui.js` | `op`, `calendar-sources`, `local-import`, `timer`, `sound`, `photo`, `spotify-now`, `settings` | `data` (via `replaceData`) |
+| `bridge.js` | Sync with the bridge, SSE commands, agent layout changes, presence | `initBridge`, `applyLayout` | `store.js`, `ui.js`, `settings.js`, `focus.js`, `sounds.js`, `background.js`, `board.js`, `soundsui.js` | `op`, `calendar-sources`, `local-import`, `timer`, `sound`, `photo`, `spotify-now`, `settings` | `data` (via `replaceData`) |
 
 Boot order in `start()` (`extension/js/app.js`): `restoreFromBackup` (reloads the page if it restored), `completeRedirect` (Spotify, bridge page), `initBackground` (awaited), `initAppearance`, `initBalance`, `initBookmarks`, `initSettings`, `mountPhotoInfo`, `initClock`, `initGoal`, `initQuote`, `initLinks`, `initFocus`, `initSoundsUI`, `initNotes`, `initSearch`, `initTasks`, `initWeather`, `initCalendar`, `initWidgets`, `initTransit`, `initAgenda`, `initBelow`, `initCards`, `initBoard`, `initBridge`, `applyVisibility`, `shortcuts`, then `askName` if needed. `initCards` must run after `initBelow` because it inserts `.center-card` right after `.below-wrap`.
 
@@ -317,7 +318,8 @@ Boot order in `start()` (`extension/js/app.js`): `restoreFromBackup` (reloads th
 | `focusExtras` | `{ showTasks: true, topTaskInCenter: false, countUp: false, showLinks: true, showCalendar: true, showWidgets: false }` |
 | `search` | `{ engine: 'google' }` (also `duckduckgo`, `bing`, `chatgpt`) |
 | `agenda` | `{ x: null, y: null, scale: 1 }`: spot and size of the calendar panel, as for `transit` |
-| `transit` | `{ stop: 511, x: null, y: null, scale: 1 }`: CATA stop id (511 Vairo Blvd at The Pointe Inbound, 512 Outbound); panel top-left as a fraction of the window (null = default spot); size. Placement is written by assigning to `settings.transit` then `saveSettings()`, since a patch can't clear a value back to null |
+| `transit` | `{ stop: null, x: null, y: null, scale: 1 }`: CATA stop id, `null` until the user or their agent picks one (the panel then says "Pick a stop"); panel top-left as a fraction of the window (null = default spot); size. Placement is written by assigning to `settings.transit` then `saveSettings()`, since a patch can't clear a value back to null |
+| `layoutAt` | `0`: bridge time of the last agent layout change applied in this browser (`applyLayout`) |
 
 ### `data` (synced with the bridge)
 
@@ -434,9 +436,13 @@ Agents trigger `command(cmd)` in `bridge/server.mjs`, which broadcasts SSE `comm
 | `spotify.stop` | | `stopSpotify` |
 | `notify` | `text` | `toast(text, { timeout: 7000, kind: 'ai' })` |
 
+### Layout changes over SSE
+
+`customize` checks `changes` with `checkChanges` from `extension/js/layout.js` (the `LAYOUT` allowlist: `show.*`, `below.*`, clock, appearance, photos, panel spots and sizes, `transit.stop`, timer lengths, Balance), appends `{ at, changes, source }` to `state.layout` (last 50) and broadcasts SSE `layout` with that entry. A new stream gets all of `state.layout` right after `state`. `applyLayout` in `bridge.js` applies, oldest first, every entry newer than `settings.layoutAt`, checking it again with `checkChanges`, then saves `layoutAt` and shows a toast naming the agent. Each change applies once per browser, so the user can undo it in Settings and it stays undone.
+
 ### Presence
 
-`presence()` POSTs `/api/presence` with `{ focusMode, timer: { phase, running, minutesLeft }, sound, photo }`. Triggered on SSE open, on `timer`, `sound`, `photo`, `spotify-now` events and every 30 s. The server stores it in memory (`presence`) and `summary()` uses it for `get_dashboard` if it is under 90 s old.
+`presence()` POSTs `/api/presence` with `{ focusMode, timer: { phase, running, minutesLeft }, sound, photo, layout }` (`layout` is `currentLayout(settings)`, what `get_layout` returns as `now`). Triggered on SSE open, on `timer`, `sound`, `photo`, `spotify-now` events, 1 s after a settings change, and every 30 s. The server stores it in memory (`presence`) and `summary()` uses it for `get_dashboard` if it is under 90 s old.
 
 ### Calendar through the bridge
 
@@ -453,7 +459,7 @@ Agents trigger `command(cmd)` in `bridge/server.mjs`, which broadcasts SSE `comm
 1. If an `Origin` header is present it must match `ALLOWED_ORIGIN`: `chrome-extension://<32 letters a-p>` or `http(s)://localhost` / `127.0.0.1` with any port. Otherwise 401.
 2. If the server listens on 127.0.0.1/localhost and the request comes from loopback without proxy headers (`x-forwarded-for`, `cf-connecting-ip`, `cf-ray`), it is allowed with no token. `public: true` in `config.json` (set by `--public`) turns this off.
 3. Otherwise the token is required: path token (`/mcp/<token>`), `Authorization: Bearer`, or `?token=`. Compared with `timingSafeEqual`.
-4. `agentKey` (Bearer only, never from a page with an `Origin`) is checked first on `/api/`: POST `get_dashboard` and `set_top_tasks` work, anything else is 403. It does not work on `/mcp`. `--dot <https url>` prints a prompt with it.
+4. `agentKey` (Bearer only, never from a page with an `Origin`) is checked first on `/api/`: POST `get_dashboard`, `set_top_tasks`, `get_layout`, `customize` and `find_bus_stops` work (`AGENT_TOOLS`), anything else is 403. It does not work on `/mcp`. `--dot <https url>` prints a prompt with it.
 
 CORS headers are set for allowed origins. OPTIONS returns 204 with no auth.
 
@@ -472,7 +478,7 @@ CORS headers are set for allowed origins. OPTIONS returns 204 with no auth.
 | `GET /api/status` | authorized | `{ startedAt, public, publicUrl, dashboards, agentAt, top }` |
 | `GET /api/tools` | authorized | Tool list with input schemas |
 | `GET /api/guide` | authorized | `bridge/AGENT_GUIDE.md` |
-| `POST /api/tools/<name>` | authorized, or `agentKey` for `get_dashboard` and `set_top_tasks` | Call a tool; agent name from `X-Agent` header or `body.agent` |
+| `POST /api/tools/<name>` | authorized, or `agentKey` for `AGENT_TOOLS` | Call a tool; agent name from `X-Agent` header or `body.agent` |
 | `GET /api/state` | authorized | `publicState()` |
 | `PUT /api/state` | authorized | Client push after offline; newest `updatedAt` wins |
 | `POST /api/ops` | authorized | Apply client ops, commit, broadcast |
@@ -529,6 +535,9 @@ CORS headers are set for allowed origins. OPTIONS returns 204 with no auth.
 | `next_photo` | Command `photo.next` |
 | `show_message` | Command `notify` (160 chars max) |
 | `show_today_board` | Command `board` |
+| `get_layout` | `LAYOUT` with a description of what each key accepts, plus the last layout a dashboard reported |
+| `customize` | Append to `state.layout` and broadcast SSE `layout` (see section 8); 400 if nothing in `changes` is allowed |
+| `find_bus_stops` | Fetch CATA stops (cached a day) and `matchStops` |
 
 Agent identity: `sourceFor(clientName)` maps to `chatgpt`, `claude`, `friday` or `ai` (task `source`, shown as a label in Tasks). `displayAgent` gives the card sender name.
 
@@ -541,9 +550,9 @@ A 20 s `setInterval` at the bottom of `bridge/server.mjs`: `canvas.pruneExpired(
 | File | Contents |
 | --- | --- |
 | `config.json` | `{ token, agentKey, public?, publicUrl? }`, created on first run, mode 0600 |
-| `state.json` | `tasks, goal, top, focusLog, focusSessions, widgets, notes, updatedAt, calendarSources, cards, events, schedules`. Written atomically via `state.json.tmp` |
+| `state.json` | `tasks, goal, top, layout, focusLog, focusSessions, widgets, notes, updatedAt, calendarSources, cards, events, schedules`. Written atomically via `state.json.tmp` |
 
-`publicState()` (what dashboards receive) excludes `events` and `calendarSources`.
+`publicState()` (what dashboards receive) excludes `events`, `calendarSources` and `layout` (sent as its own SSE event).
 
 ## 10. Agent cards pipeline
 

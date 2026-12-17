@@ -148,6 +148,14 @@ The status page at `http://127.0.0.1:7788/status` shows whether the bridge and p
 
 If that key ever leaks, delete `agentKey` from `config.json`, restart the bridge and copy the prompt again.
 
+The same key can also shape your screen: `get_layout`, `customize` and `find_bus_stops`. Ask your Dot something like "show my calendar panel on the right and bus times for College and Allen", and give it the commands in the same form as the prompt, for example:
+
+```bash
+curl -sS -X POST https://<your-mac>.<your-tailnet>.ts.net/api/tools/customize -H 'Authorization: Bearer <agent key>' -H 'Content-Type: application/json' -d '{"changes":{"show.agenda":true}}'
+```
+
+Connections, tokens, calendar links and other private settings are not on the list, so that key cannot change them.
+
 ## 3. Host the bridge
 
 The bridge runs anywhere Node 18+ runs. Hosted, it listens on all interfaces and requires the token for every request.

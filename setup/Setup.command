@@ -98,7 +98,7 @@ step "4. Chrome extension"
 IMPORT="$APP/golden-hour-settings.json"
 (umask 077; "$NODE" -e '
   const [token, file, port] = [require("fs").readFileSync(0, "utf8").trim(), ...process.argv.slice(1)];
-  require("fs").writeFileSync(file, JSON.stringify({ settings: { bridge: { enabled: true, url: `http://localhost:${port}`, token }, show: { transit: true, agenda: true }, below: { mode: "top" } } }));
+  require("fs").writeFileSync(file, JSON.stringify({ settings: { bridge: { enabled: true, url: `http://localhost:${port}`, token }, show: { agenda: true }, below: { mode: "top" } } }));
 ' "$IMPORT" "$PORT" <<< "$TOKEN")
 cat <<TXT
 In Chrome:
@@ -107,7 +107,7 @@ In Chrome:
      If Golden Hour is already there from another folder, remove or turn off that copy first.
   c. Open a new tab, enter your name, then open Settings > Data > Import from a backup and pick:
      $IMPORT
-     This connects the bridge and turns on the bus times, the calendar panel and the top three.
+     This connects the bridge and turns on the calendar panel and the top three.
 TXT
 open -a "Google Chrome" "chrome://extensions" 2>/dev/null || echo "Chrome was not found. Install it from https://www.google.com/chrome, then follow the steps above."
 open "$APP" || true
