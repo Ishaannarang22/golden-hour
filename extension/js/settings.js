@@ -13,6 +13,7 @@ import { cataStops } from './transit.js';
 import { resetPlacement } from './panel.js';
 import { matchStops } from './cata.js';
 import { getAgentPrompt, setPublicUrl, getPublicUrl, isConnected } from './bridge.js';
+import { tailscaleHelper } from './tailscale.js';
 import { cronWords, sinceWords } from './routine.js';
 import { runOnboarding } from './onboarding.js';
 
@@ -452,8 +453,10 @@ function promptRow([form, title, desc]) {
   const url = h('input', { class: 'field', type: 'url', placeholder: 'https://your-mac.your-tailnet.ts.net', 'aria-label': 'Public address' });
   const error = h('div', { class: 'pa-error', role: 'alert' });
   const save = h('button', { class: 'btn primary', onclick: () => saveAddress() }, 'Save and copy');
+  const ts = form === 'commands' ? tailscaleHelper({ onSaved: (u) => { current = u; paintWhere(); copy(); } }) : '';
   const box = h('div', { class: 'pa-box', hidden: true },
-    h('div', { class: 'row-desc' }, 'A cloud agent reaches this bridge through its public address, like a Tailscale Funnel or a Cloudflare Tunnel. Golden Hour checks it before saving.'),
+    h('div', { class: 'row-desc' }, 'A cloud agent reaches this bridge through a public address.'), ts,
+    h('div', { class: 'row-desc' }, 'Or any public address that reaches this same bridge, like a Cloudflare Tunnel. Golden Hour checks it before saving.'),
     h('div', { class: 'pa-line' }, url, save), error);
   url.addEventListener('keydown', (e) => { if (e.key === 'Enter') saveAddress(); });
   url.addEventListener('input', () => { error.textContent = ''; });
@@ -463,7 +466,7 @@ function promptRow([form, title, desc]) {
   const paintWhere = () => {
     where.hidden = !current;
     where.replaceChildren(h('span', {}, 'Public address: ', h('b', {}, current.replace(/^https:\/\//, '')), LOCAL.test(current) ? ', which works only for an agent on this computer.' : ''),
-      h('button', { class: 'pa-change', onclick: () => { box.hidden = !box.hidden; if (!box.hidden) { url.value = current; url.focus(); } } }, 'Change'));
+      h('button', { class: 'pa-change', onclick: () => { box.hidden = !box.hidden; if (!box.hidden) { url.value = current; ts.refresh(); url.focus(); } } }, 'Change'));
   };
   if (form === 'commands') getPublicUrl().then((u) => { current = u; paintWhere(); }, () => {});
   async function copy() {
@@ -472,7 +475,7 @@ function promptRow([form, title, desc]) {
       await navigator.clipboard.writeText(await getAgentPrompt(form));
     } catch (e) {
       show('copy', 'Copy prompt');
-      if (form === 'commands' && /public address/i.test(e.message)) { box.hidden = false; url.focus(); }   // the bridge needs it first
+      if (form === 'commands' && /public address/i.test(e.message)) { box.hidden = false; ts.refresh(); url.focus(); }   // the bridge needs it first
       else toast(e.name === 'NotAllowedError' ? "Couldn't copy. Try once more." : e.message);
       return;
     }

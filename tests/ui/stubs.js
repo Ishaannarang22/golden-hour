@@ -73,8 +73,10 @@
   //   stop()                        switch off and forget everything (then reload)
   //   setUp(bool)                   start or stop answering, as if the bridge started or quit. The dashboard
   //                                 finds a bridge that appears on its next quiet probe (15 s).
-  //   set({ refuse, publicUrl, failOps })  change options: `refuse` is the error PUT /api/public-url answers with;
-  //                                 `failOps` makes POST /api/ops fail (503) while the stream stays open
+  //   set({ refuse, publicUrl, failOps, tailscale, setupFail })  change options: `refuse` is the error PUT /api/public-url
+  //                                 answers with; `failOps` makes POST /api/ops fail (503) while the stream stays open;
+  //                                 `tailscale` ({ found, running, address, funnel }) answers GET /api/public-setup, which
+  //                                 is a 404 without it; `setupFail` ({ error, step, url }) is what POST answers instead of success
   //   on, up, connected, publicUrl  whether it's on, answering, and has a dashboard stream open; the saved address
   //   state                         its state (the same shape as GET /api/state)
   //   ops, requests, events         every op received, every request as { method, path, body }, and the events
@@ -84,7 +86,7 @@
   //   checkIn(agent, at = now)      as if the routine's keeper called check_in
   window.__ghBridge = (() => {
     const KEY = 'gh-test-bridge';
-    const fresh = () => ({ on: false, up: true, publicUrl: '', refuse: '', failOps: false, token: '', paused: [], deleted: [], ops: [], requests: [], events: [], state: null });
+    const fresh = () => ({ on: false, up: true, publicUrl: '', refuse: '', failOps: false, tailscale: null, setupFail: null, public: false, token: '', paused: [], deleted: [], ops: [], requests: [], events: [], state: null });
     let b = { ...fresh(), ...JSON.parse(sessionStorage.getItem(KEY) || '{}') };
     const streams = new Set();
     const save = () => (b.on ? sessionStorage.setItem(KEY, JSON.stringify(b)) : sessionStorage.removeItem(KEY));
@@ -172,6 +174,13 @@
         if (form === 'commands' && !b.publicUrl) return json(409, { error: 'Set the public address first' });
         return json(200, { prompt: form === 'tools' ? 'You are now in charge of my Golden Hour screen. Call check_in.'
           : `You are now in charge of my Golden Hour screen. curl -sS -X POST ${b.publicUrl}/api/tools/check_in -H 'Authorization: Bearer test-agent-key'` });
+      }
+      if (key === 'GET /api/public-setup' && b.tailscale) return json(200, { public: b.public, publicUrl: b.publicUrl, port: 7788, tailscale: b.tailscale });
+      if (key === 'POST /api/public-setup' && b.tailscale) {
+        if (b.setupFail) return json(400, b.setupFail);
+        Object.assign(b, { public: true, publicUrl: b.tailscale.address, tailscale: { ...b.tailscale, funnel: true } });
+        save();
+        return json(200, { url: b.publicUrl, token: 'token-from-the-bridge' });
       }
       if (key === 'PUT /api/public-url') {
         const base = String(body.url || '').trim().replace(/\/+$/, '');

@@ -1495,6 +1495,48 @@ export const TESTS = [
     } finally { frame.style.width = '1440px'; frame.style.height = '900px'; }
   }],
 
+  ['Onboarding: Tailscale on this computer gives a public address in one click, and the dashboard keeps the token', async () => {
+    const store = await modules('store');
+    store.saveSettings({ appearance: { ...store.settings.appearance, theme: 'dark' }, onboarding: { done: false, started: true, step: 3, agent: '', publicUrl: '' } });
+    w.__ghBridge.start({});
+    w.__ghBridge.set({ tailscale: { found: false, running: false, address: '', funnel: false } });
+    await load();
+    const b = w.__ghBridge;
+    const { settings } = await modules('store');
+    await until(() => byText('.ob-bstate', 'Bridge running') && b.connected, 'connected', 8000);
+    click(byText('.ob-form', 'Commands'));
+    const pub = $('.ob-pub');
+    const ts = await until(() => !$('.ts', pub).hidden && $('.ts', pub), 'the Tailscale panel');
+    expect(ts.textContent.includes('Install it on this computer and sign in') && $('a[href="https://tailscale.com/download"]', ts), 'not installed: how to get it');
+    b.set({ tailscale: { found: true, running: false, address: '', funnel: false } });
+    click(byText('.ob-link', 'Check again', ts));
+    await until(() => ts.textContent.includes('Open it and sign in'), 'installed, signed out');
+    b.set({ tailscale: { found: true, running: true, address: 'https://sams-mac.tail1.ts.net', funnel: false }, setupFail: { error: 'Allow Funnel for your tailnet, then try again', step: 'allow', url: 'https://login.tailscale.com/f/funnel?node=abc' } });
+    click(byText('.ob-link', 'Check again', ts));
+    await until(() => ts.textContent.includes('sams-mac.tail1.ts.net') && ts.textContent.includes('Every request then needs your token'), 'found, with what turning it on does');
+    const manual = $('.ob-manual', pub);
+    expect(manual.hidden && !$('.ob-another', pub).hidden, 'with Tailscale ready, the address box folds behind a link');
+    frame.style.width = '1280px'; frame.style.height = '720px';
+    await sleep(1100);
+    d.getAnimations().filter((a) => a.timeline === d.timeline && a.effect?.getTiming().iterations !== Infinity).forEach((a) => a.finish());
+    const stage = $('.ob-stage');
+    const over = stage.scrollHeight - stage.clientHeight;
+    frame.style.width = '1440px'; frame.style.height = '900px';
+    expect(over <= 1, `the scene still fits at 1280x720, ${over}px over`);
+    click($('.ob-another', pub));
+    expect(!manual.hidden && $('.ob-another', pub).hidden, 'the link opens the address box');
+    click(byText('.ob-btn', 'Turn on public address', ts));
+    await until(() => ts.textContent.includes('Allow Funnel for your tailnet') && $('a[href="https://login.tailscale.com/f/funnel?node=abc"]', ts), 'a link to allow Funnel');
+    expect($('.ob-cta').disabled, 'not ready yet');
+    b.set({ setupFail: null });
+    click(byText('.ob-link', 'Try again', ts));
+    click(await until(() => byText('.ob-btn', 'Turn on public address', ts), 'the button again'));
+    await until(() => ts.hidden && $('.ob-msg.ok', pub)?.textContent === 'Saved. Your agent reaches this bridge there.' && !$('.ob-cta').disabled, 'saved, ready to go on');
+    expect($('input', pub).value === 'https://sams-mac.tail1.ts.net' && b.publicUrl === 'https://sams-mac.tail1.ts.net', 'the address is the one saved');
+    expect(settings.bridge.token === 'token-from-the-bridge', 'the dashboard keeps the token it needs from now on');
+    expect(settings.onboarding.publicUrl === 'https://sams-mac.tail1.ts.net', 'kept for the scene');
+  }],
+
   ['Onboarding: when the routine arrives the headline stays whole, a long routine scrolls in its panel, and Done sits clear of the edge', async () => {
     const items = (n) => Array.from({ length: n }, (_, i) => routineItem(`i${i}`, `${(i * 7) % 60} ${7 + (i % 12)} * * 1-5`, `Item ${i + 1}: meetings, the top three and anything urgent`));
     const box = (el) => el.getBoundingClientRect();

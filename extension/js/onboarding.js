@@ -8,6 +8,7 @@ import { partOfDay } from './clock.js';
 import { cataStops } from './transit.js';
 import { matchStops } from './cata.js';
 import { getAgentPrompt, setPublicUrl, isConnected, reconnect } from './bridge.js';
+import { tailscaleHelper } from './tailscale.js';
 import { routineList } from './settings.js';
 
 const ORDER = ['welcome', 'screen', 'look', 'agent', 'day', 'hand', 'finale'];
@@ -53,7 +54,7 @@ const FORMS = [
 ];
 const CHIPS = ['Morning update when I start', 'My work board during work hours', 'Top three every hour', 'Midday check-in', 'Evening wrap-up', 'Sunday week ahead'];
 const PASTE = {
-  tools: ['Add Golden Hour to ChatGPT, Claude or your app. The README shows how.', 'Start a new chat and paste the prompt.', 'It writes a routine from your day and checks in every 15 minutes.'],
+  tools: ['Start a new chat with ChatGPT, Claude or another agent on this computer.', 'Paste the prompt. It shows your agent how to connect.', 'It writes a routine from your day and checks in every 15 minutes.'],
   commands: ['Open your Dot or cloud agent.', 'Send it the prompt as a message.', 'It writes a routine from your day and checks in every 15 minutes.'],
 };
 
@@ -408,7 +409,7 @@ const SCENES = {
     // How your agent connects. Commands needs the public address that reaches this same bridge.
     const forms = FORMS.map(([value, icon, title, line]) => {
       const b = h('button', { class: 'ob-form', role: 'radio' }, h('span', { class: 'ob-radio' }), h('span', { class: 'ob-form-text' }, h('b', {}, title), h('small', {}, line)), iconEl(icon));
-      b.addEventListener('click', () => { form = value; ob({ agent: value }); paint(); if (value === 'commands' && !saved()) url.focus(); });
+      b.addEventListener('click', () => { form = value; ob({ agent: value }); paint(); if (value === 'commands' && !saved()) { ts.refresh(); url.focus(); } });
       b.dataset.form = value;
       return b;
     });
@@ -439,9 +440,20 @@ const SCENES = {
     save.addEventListener('click', saveUrl);
     url.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); saveUrl(); } });
     url.addEventListener('input', () => { msg.textContent = ''; paint(); });
-    const pub = h('div', { class: 'ob-pub' },
-      h('p', { class: 'small' }, 'The public address that reaches this same bridge, like a Tailscale Funnel or a Cloudflare Tunnel. Golden Hour checks it before saving.'),
-      h('div', { class: 'ob-pub-line' }, url, save), msg);
+    // Tailscale first: one click finds the address, turns on Funnel and saves it.
+    // With Tailscale ready, the address box folds behind a link so the scene still fits.
+    const manual = h('div', { class: 'ob-manual' });
+    const another = h('button', { class: 'ob-link small ob-another', hidden: true, onclick: () => { manual.hidden = false; another.hidden = true; url.focus(); } }, 'Use another address');
+    const ts = tailscaleHelper({ btn: 'ob-btn', link: 'ob-link', extra: another, onReady: (ready) => { const fold = ready && !clean(url.value); manual.hidden = fold; another.hidden = !fold; }, onSaved: (u) => {
+      url.value = u;
+      ob({ publicUrl: u });
+      msg.className = 'ob-msg ok';
+      msg.replaceChildren(iconEl('check'), savedLine(u));
+      paint();
+    } });
+    manual.append(h('p', { class: 'small' }, 'Or any public address that reaches this same bridge, like a Cloudflare Tunnel. Golden Hour checks it before saving.'),
+      h('div', { class: 'ob-pub-line' }, url, save));
+    const pub = h('div', { class: 'ob-pub' }, ts, manual, msg);
     if (saved()) { msg.classList.add('ok'); msg.replaceChildren(iconEl('check'), savedLine(settings.onboarding.publicUrl)); }
     const connects = h('div', { class: 'ob-panel ob-glass ob-g' }, h('h3', {}, iconEl('spark'), 'How your agent connects'),
       h('div', { class: 'ob-forms', role: 'radiogroup', 'aria-label': 'How your agent connects' }, ...forms), pub,
