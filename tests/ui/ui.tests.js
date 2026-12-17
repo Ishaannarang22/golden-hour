@@ -44,6 +44,8 @@ const card = (id, extra) => {
 };
 const view = (extra, ms = 3_600_000) => ({ id: 'v', title: '', layout: 'single', cards: [], keep: ['clock'], agent: 'QA',
   startedAt: new Date().toISOString(), until: new Date(Date.now() + ms).toISOString(), ...extra });
+// Headless frames are sparse, so a transition left from an earlier test can still be at its start: jump those to their end.
+const settle = () => d.getAnimations().filter((a) => a instanceof w.CSSTransition).forEach((a) => a.finish());
 function closeAll() { key('Escape'); d.body.dispatchEvent(new w.PointerEvent('pointerdown', { bubbles: true })); }
 // The pretend bridge in stubs.js: switched on, then the page reloads and finds it the way it finds a real one.
 async function withBridge(opts) {
@@ -438,6 +440,20 @@ export const TESTS = [
     await until(() => !$('.acard[data-id="a"]'), 'card dismissed');
   }],
 
+  ['An HTML card in a view hears its frame, even before the frame has loaded', async () => {
+    const store = await modules('store');
+    store.replaceData({ ...store.data, cards: [card('h')], view: view({ cards: ['h'] }) });
+    await until(() => d.body.classList.contains('view-on') && $('.view .acard[data-id="h"]'), 'the view');
+    // In the extension card.html is a sandbox page, and its first message can come before its load event.
+    store.replaceData({ ...store.data, cards: [card('h', { kind: 'html', html: '<p>Hi</p>' })] });
+    const frameEl = $('.view .acard[data-id="h"] iframe');
+    expect(frameEl, 'the frame is in the view');
+    w.dispatchEvent(new w.MessageEvent('message', { data: { type: 'gh-size', height: 200 }, source: frameEl.contentWindow }));
+    expect(frameEl.style.height === '202px', `the frame is sized, got "${frameEl.style.height}"`);
+    store.replaceData({ ...store.data, cards: [], view: null });
+    await until(() => !d.body.classList.contains('viewing'), 'view over');
+  }],
+
   ['Balance mode hides work features during downtime', async () => {
     const { settings, saveSettings } = await modules('store');
     saveSettings({ balance: { ...settings.balance, enabled: true, hours: 'custom', customStart: 24, customEnd: 24, days: 'every' } });
@@ -598,6 +614,29 @@ export const TESTS = [
     store.replaceData({ ...store.data, cards: [] });
   }],
 
+  ['A card that changes in a view crossfades, and a changed card keeps nothing stale', async () => {
+    const store = await modules('store');
+    const set = (id, patch) => store.replaceData({ ...store.data, cards: store.data.cards.map((c) => (c.id === id ? { ...c, ...patch, updatedAt: new Date().toISOString() } : c)) });
+    store.replaceData({ ...store.data, cards: [card('m'), card('t', { kind: 'stat', title: 'Steps', value: '9,000', place: 'tile' }), card('s')], view: view({ cards: ['m'] }) });
+    const el = await until(() => d.body.classList.contains('view-on') && $('.view .acard[data-id="m"]'), 'the view');
+    await sleep(1200);
+    set('m', { text: 'Something new' });
+    const text = await until(() => $('.view .acard[data-id="m"] > .ac-text'), 'the new content');
+    const cs = getComputedStyle(text);
+    expect(el.classList.contains('swap') && $('.ac-ghost', el), 'the old content fades out over the new');
+    expect(cs.animationName === 'gh-fade' && cs.animationDelay === '0s', `the new content fades in at once, got ${cs.animationName} after ${cs.animationDelay}`);
+    set('t', { title: 'Distance', value: '4.2', unit: ' mi' });
+    const tile = await until(() => $('.agent-tiles [data-id="t"]')?.textContent.includes('4.2') && $('.agent-tiles [data-id="t"]'), 'the tile updated');
+    expect(tile.title === 'Distance · QA', `the tooltip follows the card, got "${tile.title}"`);
+    // A card that changes while it fades out of the stack into a view keeps fading.
+    store.replaceData({ ...store.data, view: view({ id: 'w2', cards: ['s'] }) });
+    const s = await until(() => $('.card-stack .acard[data-id="s"].view-hide'), 'the card fading out of the stack');
+    set('s', { text: 'Changed on its way' });
+    expect(s.classList.contains('view-hide'), 'it keeps fading out when it changes');
+    store.replaceData({ ...store.data, cards: [], view: null });
+    await until(() => !d.body.classList.contains('viewing'), 'view over');
+  }],
+
   ['A single view shows one card, keeps the clock, hides the rest, and the pill ends it', async () => {
     const store = await modules('store');
     const ops = [];
@@ -616,7 +655,7 @@ export const TESTS = [
     key('f');
     await until(() => !d.body.classList.contains('focus-mode') && getComputedStyle($('.view')).display === 'flex', 'the view after focus mode');
     click(byText('.view-back', 'Back to my dashboard'));
-    expect(ops.some((o) => o.type === 'view.end') && store.data.view === null, 'view.end sent and ended here at once');
+    expect(ops.some((o) => o.type === 'view.end' && o.viewId === 'v') && store.data.view === null, 'view.end sent, naming the view, and ended here at once');
     off();
     store.replaceData({ ...store.data, view: v });   // the bridge sends it once more before it hears
     await until(() => !d.body.classList.contains('viewing') && $('.card-stack .acard[data-id="m"]'), 'dashboard and card back');
@@ -631,13 +670,110 @@ export const TESTS = [
     const { settings, saveSettings } = store;
     saveSettings({ show: { ...settings.show, quote: false } });
     store.replaceData({ ...store.data, cards: [card('a', { kind: 'board', columns: [{ id: 'c', title: 'Doing', items: [{ id: 'i', text: 'Ship' }] }] }), card('b'), card('c', { place: 'center' })],
-      view: view({ layout: 'columns', cards: ['a', 'b', 'c'], keep: ['weather', 'quote'] }, 1500) });
+      view: view({ layout: 'columns', cards: ['a', 'b', 'c'], keep: ['weather', 'quote'] }) });
     await until(() => $$('.view .view-slot').length === 3 && d.body.classList.contains('view-columns'), 'three cards side by side');
     expect(!$('#weather').classList.contains('view-hide') && $('#clock-wrap').classList.contains('view-hide'), 'weather kept, clock hidden');
     expect($('#quote').classList.contains('off') && getComputedStyle($('#quote')).display === 'none', 'keep never shows a piece that is switched off');
+    store.replaceData({ ...store.data, view: { ...store.data.view, until: new Date(Date.now() + 300).toISOString() } });
     await until(() => !d.body.classList.contains('viewing'), 'ended by itself', 6000);
     expect(store.data.view && !$('.view .acard') && $('.center-card .acard[data-id="c"]'), 'without waiting for the bridge');
     saveSettings({ show: { ...settings.show, quote: true } });
+  }],
+
+  ['Another view takes over without the dashboard in between; the same view sent again updates in place', async () => {
+    const store = await modules('store');
+    const seen = new Set();
+    let again = false;   // sent again: then not even the view's own cards leave
+    const watch = new w.MutationObserver(() => {
+      for (const sel of ['#greeting', '#weather', '.card-stack']) if (!$(sel).classList.contains('view-hide')) seen.add(sel);
+      if (!d.body.classList.contains('view-on')) seen.add('the dashboard');
+      if (again && $('.view').classList.contains('leaving')) seen.add('a leave');
+    });
+    store.replaceData({ ...store.data, cards: [card('a'), card('b'), card('c'), card('s')], view: view({ id: 'one', cards: ['a'] }) });
+    await until(() => d.body.classList.contains('view-on') && $('.view .acard[data-id="a"]'), 'the first view');
+    await sleep(1000);
+    watch.observe(d.body, { attributes: true, subtree: true, attributeFilter: ['class'] });
+    store.replaceData({ ...store.data, view: view({ id: 'two', title: 'Work', layout: 'columns', cards: ['b', 'c'] }) });
+    await until(() => $$('.view .acard').map((e) => e.dataset.id).join() === 'b,c' && d.body.classList.contains('view-columns'), 'the second view');
+    await sleep(1000);
+    expect(!seen.size, `nothing of the dashboard showed in between, got ${[...seen]}`);
+    // An agent sends the same view again on its next check-in: a new start, a new title and end, the same id.
+    const slotsWere = $$('.view .view-slot');
+    const [b] = $$('.view .acard');
+    again = true;
+    store.replaceData({ ...store.data, view: { ...store.data.view, title: 'Work, later', startedAt: new Date(Date.now() + 1000).toISOString(), until: new Date(Date.now() + 7_200_000).toISOString() } });
+    await sleep(700);
+    expect(!seen.size, `it stays on screen, got ${[...seen]}`);
+    expect($$('.view .view-slot').every((el, i) => el === slotsWere[i]) && $('.view-bar').textContent.includes('Work, later'), 'the same cards, the new title');
+    store.replaceData({ ...store.data, view: { ...store.data.view, cards: ['b', 'c', 'a'] } });
+    await until(() => $$('.view .acard').length === 3, 'a card added');
+    expect($('.view .acard[data-id="b"]') === b, 'the others stay');
+    const moved = [];   // a card moved in the page would start its entrance again
+    const order = new w.MutationObserver((ms) => ms.forEach((m) => m.removedNodes.forEach((n) => n.classList.contains('gone') || moved.push(n))));
+    order.observe($('.view'), { childList: true });
+    store.replaceData({ ...store.data, view: { ...store.data.view, cards: ['b', 'a'] } });
+    await until(() => $('.view .view-slot.gone .acard[data-id="c"]'), 'a removed card leaves on its own');
+    await until(() => $$('.view .acard').length === 2, 'removed');
+    order.disconnect();
+    expect($('.view .acard[data-id="b"]') === b && !seen.size && !moved.length, `the rest stays where it is, got ${[...seen]} ${moved.length} moved`);
+    watch.disconnect();
+    store.replaceData({ ...store.data, cards: [], view: null });
+    await until(() => !d.body.classList.contains('viewing'), 'view over');
+  }],
+
+  ['A view from an agent the person hid is ignored', async () => {
+    const store = await modules('store');
+    const { settings, saveSettings } = store;
+    saveSettings({ agents: { ...settings.agents, hidden: ['ChatGPT'] } });
+    store.replaceData({ ...store.data, cards: [], view: view({ agent: 'ChatGPT', layout: 'normal', keep: ['clock'] }) });
+    await sleep(800);
+    expect(!d.body.classList.contains('viewing') && !$('.view-hide') && !$('.view-bar.open'), 'the screen stays as it is');
+    saveSettings({ agents: { ...settings.agents, hidden: [] } });
+    await until(() => d.body.classList.contains('view-on') && $('#greeting').classList.contains('view-hide'), 'shown once the agent is no longer hidden');
+    store.replaceData({ ...store.data, view: null });
+    await until(() => !d.body.classList.contains('viewing'), 'view over');
+  }],
+
+  ['In a view, titles read in full, board columns keep their headers and rows fade under the table header', async () => {
+    const store = await modules('store');
+    const items = Array.from({ length: 30 }, (_, i) => ({ id: String(i), text: `Item ${i + 1}`, sub: 'Due Fri' }));
+    store.replaceData({ ...store.data, cards: [
+      card('b', { kind: 'board', title: 'Everything on the launch', columns: [{ id: 'x', title: 'Backlog', items }, { id: 'y', title: 'Done', items: items.slice(0, 2) }] }),
+      card('t', { kind: 'table', title: 'All accounts this quarter', columns: ['Account', 'Owner'], rows: Array.from({ length: 40 }, (_, i) => [`Customer ${i}`, 'Sam']) }),
+      card('l', { title: 'Top three for today' }), card('m', { title: 'Good morning, Sam' })],
+    view: view({ layout: 'columns', cards: ['b', 't', 'l', 'm'] }) });
+    await until(() => $$('.view .view-slot').length === 4, 'four columns');
+    await sleep(1200);
+    for (const t of $$('.view .ac-title')) expect(t.scrollWidth <= t.clientWidth + 1 && t.getClientRects().length, `"${t.textContent}" reads in full`);
+    // A narrow board scrolls as one with each column's header staying on top; a wide one scrolls each column under its header.
+    for (const layout of ['narrow', 'wide']) {
+      if (layout === 'wide') {
+        store.replaceData({ ...store.data, view: { ...store.data.view, cards: ['b', 'l'] } });
+        await until(() => $$('.view .view-slot:not(.gone)').length === 2 && !$('.view .view-slot.gone'), 'two columns');
+        await sleep(300);
+      }
+      const col = $('.view .ac-col');
+      const list = $('ul', col);
+      const scroller = layout === 'wide' ? list : $('.view .ac-board');
+      expect(scroller.scrollHeight > scroller.clientHeight + 200, `${layout}: a long column scrolls`);
+      const top = $('header', col).getBoundingClientRect().top;
+      scroller.scrollTop = 200;
+      expect(Math.abs($('header', col).getBoundingClientRect().top - top) < 1, `${layout}: its header stays in place`);
+    }
+    store.replaceData({ ...store.data, view: { ...store.data.view, cards: ['t', 'l'] } });
+    const wrap = await until(() => !$('.view .view-slot.gone') && $('.view .ac-table-wrap'), 'the table');
+    wrap.scrollTop = $('tbody tr', wrap).offsetHeight * 5.4;   // the sixth row is part way under the header
+    await sleep(100);
+    const th = $('.view .ac-table th');
+    const line = th.getBoundingClientRect().bottom;
+    const under = $$('td', wrap).find((td) => td.getBoundingClientRect().top < line && td.getBoundingClientRect().bottom > line);
+    const ths = getComputedStyle(th);
+    expect(ths.position === 'sticky' && ths.backgroundColor === 'rgba(0, 0, 0, 0)' && ths.backdropFilter === 'none', `the header is the card's own glass, got ${ths.backgroundColor} ${ths.backdropFilter}`);
+    // Scroll-driven, so it can't be timed here: check that the row crossing the header line is on its scroll timeline.
+    const fade = under && getComputedStyle(under);
+    expect(fade?.animationName === 'under' && fade.animationTimeline.startsWith('view('), `a row fades as it slides under the header, got ${fade?.animationName} on ${fade?.animationTimeline}`);
+    store.replaceData({ ...store.data, cards: [], view: null });
+    await until(() => !d.body.classList.contains('viewing'), 'view over');
   }],
 
   ['A view skips missing cards, and shows the dashboard when none are left', async () => {
@@ -664,9 +800,42 @@ export const TESTS = [
     expect($('.agent-tiles [data-id="t"]') && $('.center-card .acard[data-id="c"]') && $('.ac-pill[data-id="o"]'), 'back in their places');
   }],
 
+  ['A normal view fits in the space left: the corners stay in place and the stack stays clear', async () => {
+    const store = await modules('store');
+    const rows = Array.from({ length: 8 }, (_, i) => [`Task number ${i + 1}`, 'Sam', 'Fri', String(i + 1)]);
+    const table = (id) => card(id, { kind: 'table', columns: ['Task', 'Owner', 'Due', 'Hours'], rows });
+    const box = (sel) => $(sel).getBoundingClientRect();
+    const fits = async (size) => {
+      await sleep(1200);
+      const vh = w.innerHeight;
+      for (const sel of ['.settings-btn', '.photo-info', '#quote', '.dock-item', '.view']) {
+        const r = box(sel);
+        expect(r.top >= 0 && r.bottom <= vh + 0.5, `${size}: ${sel} stays in the window, got ${Math.round(r.top)} to ${Math.round(r.bottom)} of ${vh}`);
+      }
+      expect(box('.view').bottom <= box('.region.bottom').top + 1, `${size}: the view stays above the bottom row`);
+      expect(box('.view').right <= box('.card-stack').left, `${size}: the view stays clear of the card stack`);
+    };
+    const resize = (width, height) => { frame.style.width = `${width}px`; frame.style.height = `${height}px`; };
+    store.replaceData({ ...store.data, cards: [table('t'), table('u'), card('s')],
+      view: view({ layout: 'normal', cards: ['t'], keep: ['clock', 'greeting', 'goal', 'quote', 'todo'] }) });
+    await until(() => d.body.classList.contains('view-on') && $('.view .acard[data-id="t"]'), 'the view');
+    try {
+      await fits('1440x900');
+      resize(1000, 650);
+      await fits('1000x650');
+      store.replaceData({ ...store.data, view: { ...store.data.view, cards: ['t', 'u'] } });
+      await fits('1000x650, two cards');
+      resize(1280, 720);
+      await fits('1280x720, two cards');
+    } finally { resize(1440, 900); }
+    store.replaceData({ ...store.data, cards: [], view: null });
+    await until(() => !d.body.classList.contains('viewing'), 'view over');
+  }],
+
   ['Low performance turns a view into plain fades', async () => {
     const store = await modules('store');
     const { settings, saveSettings } = store;
+    settle();
     saveSettings({ appearance: { ...settings.appearance, lowPerformance: true } });
     store.replaceData({ ...store.data, cards: [card('a')], view: view({ cards: ['a'] }) });
     const el = await until(() => $('.view .acard'), 'the view');
@@ -677,6 +846,35 @@ export const TESTS = [
     await until(() => !d.body.classList.contains('viewing'), 'view over');
     saveSettings({ appearance: { ...settings.appearance, lowPerformance: false } });
     expect(!d.body.classList.contains('fades'), 'motion is back');
+  }],
+
+  ['Reduce motion gives the same plain fades, in and out', async () => {
+    const store = await modules('store');
+    const { settings, saveSettings } = store;
+    const anim = (el) => { const cs = getComputedStyle(el); return `${cs.animationName} ${cs.animationDuration}`; };
+    settle();
+    w.__ghReduceMotion(true);
+    expect(d.body.classList.contains('fades'), 'fades as soon as the setting changes');
+    store.replaceData({ ...store.data, cards: [card('a')], view: view({ cards: ['a'] }) });
+    const el = await until(() => $('.view .acard'), 'the view');
+    const weather = getComputedStyle($('#weather'));
+    expect(weather.translate === 'none' && weather.filter === 'none', `pieces only fade, got ${weather.translate} ${weather.filter}`);
+    const inward = anim(el);
+    expect(inward.startsWith('gh-fade ') && anim($('.ac-text', el)).startsWith('none '), `the card fades in as one, got ${inward} and ${anim($('.ac-text', el))} inside`);
+    store.replaceData({ ...store.data, view: null });
+    await until(() => $('.view.leaving'), 'leaving');
+    expect(anim(el) === inward.replace('gh-fade', 'gh-fade-out') && anim($('.ac-text', el)).startsWith('none '), `and out the same way, got ${anim(el)} and ${anim($('.ac-text', el))} inside`);
+    await until(() => !d.body.classList.contains('viewing'), 'view over');
+    w.__ghReduceMotion(false);
+    expect(!d.body.classList.contains('fades'), 'motion is back');
+    // Low performance also drops the frosted glass on the large view cards.
+    saveSettings({ appearance: { ...settings.appearance, lowPerformance: true } });
+    store.replaceData({ ...store.data, view: view({ cards: ['a'] }) });
+    const big = await until(() => $('.view .acard'), 'the view again');
+    expect(getComputedStyle(big).backdropFilter === 'none', `no backdrop blur, got ${getComputedStyle(big).backdropFilter}`);
+    store.replaceData({ ...store.data, cards: [], view: null });
+    await until(() => !d.body.classList.contains('viewing'), 'view over');
+    saveSettings({ appearance: { ...settings.appearance, lowPerformance: false } });
   }],
 
   ['A page opened during a view shows it at once', async () => {
@@ -690,6 +888,23 @@ export const TESTS = [
     await until(() => !d.body.classList.contains('viewing'), 'back to the dashboard');
     const s = await modules('store');
     s.replaceData({ ...s.data, cards: [] });
+  }],
+
+  ['Ending a view names it, so an end that races a newer view leaves the newer one', async () => {
+    const b = await withBridge({ state: { cards: [card('m')], view: view({ id: 'old', cards: ['m'] }) } });
+    await until(() => d.body.classList.contains('view-on') && $('.view .acard[data-id="m"]'), 'the view');
+    click(byText('.view-back', 'Back to my dashboard'));
+    await until(() => b.events.some((e) => e.type === 'view-ended' && e.viewId === 'old' && e.by === 'person'), 'the bridge hears which view ended');
+    expect(b.ops.find((o) => o.type === 'view.end').viewId === 'old' && !b.state.view, 'view.end names the view');
+    b.push({ view: view({ id: 'new', cards: ['m'] }) });
+    await until(() => d.body.classList.contains('view-on'), 'a newer view');
+    await w.fetch(`${w.location.origin}/api/ops`, { method: 'POST', body: JSON.stringify({ op: { type: 'view.end', viewId: 'old' } }) });
+    expect(b.state.view?.id === 'new' && b.events.filter((e) => e.type === 'view-ended').length === 1, 'a late end for the old view leaves the new one');
+    b.push({ cards: [], view: null });
+    await until(() => !d.body.classList.contains('viewing'), 'view over');
+    b.stop();
+    await load();
+    await until(() => $('.settings-btn') && !w.__ghBridge.on, 'the dashboard without the bridge');
   }],
 
   ['Settings > Agents: without a bridge, a calm line leads to Connections', async () => {
