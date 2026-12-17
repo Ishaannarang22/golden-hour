@@ -14,6 +14,7 @@ import { resetPlacement } from './panel.js';
 import { matchStops } from './cata.js';
 import { getAgentPrompt, setPublicUrl, isConnected } from './bridge.js';
 import { cronWords, sinceWords } from './routine.js';
+import { runOnboarding } from './onboarding.js';
 
 const CATEGORIES = [
   ['parks', 'Parks'], ['waterfalls', 'Waterfalls'], ['greenery', 'Forests & greenery'], ['lakes', 'Mountains & lakes'],
@@ -110,6 +111,9 @@ const SECTIONS = {
       seg('below.launchpadSource', 'Launchpad shows', [['top', 'Most visited'], ['links', 'My links']])),
     card('Search',
       select('search.engine', 'Search engine', [['google', 'Google'], ['duckduckgo', 'DuckDuckGo'], ['bing', 'Bing'], ['chatgpt', 'ChatGPT']])),
+    card('Setup',
+      h('div', { class: 'row' }, h('div', {}, h('div', { class: 'row-title' }, 'Run setup again'), h('div', { class: 'row-desc' }, 'Your screen, the look and your agent, one step at a time.')),
+        h('button', { class: 'btn', onclick: () => { setOpen(panel, false); runOnboarding({ from: 'settings' }); } }, 'Run setup again'))),
   ],
   focus: () => [
     h('div', { class: 'head-row' }, ...head('Focus Mode', 'Timers, sounds and fewer distractions.'),

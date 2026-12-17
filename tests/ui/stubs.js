@@ -67,8 +67,9 @@
   // agent-prompt, public-url), applies ops the way bridge/server.mjs does and sends `state` back.
   //
   // Control surface, window.__ghBridge in the dashboard's window:
-  //   start({ up = true, state, publicUrl = '', refuse = '' })  switch on (then reload the page). `state` is merged
-  //                                 over the page's own saved data; `up: false` is a bridge that isn't running yet.
+  //   start({ up = true, state, publicUrl = '', refuse = '', token = '' })  switch on (then reload the page). `state` is merged
+  //                                 over the page's own saved data; `up: false` is a bridge that isn't running yet;
+  //                                 `token` is a bridge that answers 401 until the dashboard sends that access token.
   //   stop()                        switch off and forget everything (then reload)
   //   setUp(bool)                   start or stop answering, as if the bridge started or quit. The dashboard
   //                                 finds a bridge that appears on its next quiet probe (15 s).
@@ -82,7 +83,7 @@
   //   checkIn(agent, at = now)      as if the routine's keeper called check_in
   window.__ghBridge = (() => {
     const KEY = 'gh-test-bridge';
-    const fresh = () => ({ on: false, up: true, publicUrl: '', refuse: '', paused: [], deleted: [], ops: [], requests: [], events: [], state: null });
+    const fresh = () => ({ on: false, up: true, publicUrl: '', refuse: '', token: '', paused: [], deleted: [], ops: [], requests: [], events: [], state: null });
     let b = { ...fresh(), ...JSON.parse(sessionStorage.getItem(KEY) || '{}') };
     const streams = new Set();
     const save = () => (b.on ? sessionStorage.setItem(KEY, JSON.stringify(b)) : sessionStorage.removeItem(KEY));
@@ -144,6 +145,7 @@
       b.requests.push({ method, path: u.pathname + u.search, body });
       save();
       if (!b.up) throw new TypeError('Failed to fetch');
+      if (b.token && init.headers?.Authorization !== `Bearer ${b.token}`) return json(401, { error: 'Unauthorized' });
       const key = `${method} ${u.pathname}`;
       if (key === 'GET /api/health') return json(200, { ok: true, version: 'test', dashboards: streams.size, instance: 'pretend' });
       if (key === 'GET /api/state') return json(200, b.state);
@@ -185,7 +187,7 @@
       const es = new EventTarget();
       es.close = () => streams.delete(es);
       setTimeout(() => {
-        if (!b.up) return es.dispatchEvent(new Event('error'));
+        if (!b.up || (b.token && new URL(url).searchParams.get('token') !== b.token)) return es.dispatchEvent(new Event('error'));
         streams.add(es);
         es.dispatchEvent(new Event('open'));
         send(es, 'state', b.state);

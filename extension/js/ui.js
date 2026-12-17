@@ -59,6 +59,12 @@ export const icon = {
   flag: svg(P('M5 21V4') + P('M5 4h11l-2 4 2 4H5')),
   board: svg('<rect x="3" y="4" width="18" height="16" rx="2"/>' + P('M7 9h10M7 13h7')),
   plug: svg(P('M9 3v5M15 3v5') + P('M6 8h12v3a6 6 0 0 1-12 0z') + P('M12 17v4')),
+  bus: svg('<rect x="5" y="3.5" width="14" height="14" rx="3"/>' + P('M5 11h14') + P('M8 20.5v-3M16 20.5v-3') + '<circle cx="8.5" cy="14.3" r=".7"/><circle cx="15.5" cy="14.3" r=".7"/>'),
+  quote: svg(P('M10 7.5c-2.6.8-4 2.8-4 5.6V17h4.2v-4.2H8') + P('M18.5 7.5c-2.6.8-4 2.8-4 5.6V17h4.2v-4.2h-2.2')),
+  note: svg(P('M6 4h9l4 4v12H6z') + P('M14 4v5h5') + P('M9 13h7M9 16.5h5')),
+  clock: svg('<circle cx="12" cy="12" r="8"/>' + P('M12 7.5V12l3 2')),
+  spark: svg(P('M12 3.5l1.9 5.1 5.1 1.9-5.1 1.9L12 17.5l-1.9-5.1L5 10.5l5.1-1.9z') + P('M18.5 15.5l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z')),
+  laptop: svg('<rect x="5" y="5" width="14" height="10" rx="1.5"/>' + P('M3 19h18')),
 };
 
 export function iconEl(name, cls = 'ico') {

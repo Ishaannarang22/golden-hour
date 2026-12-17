@@ -43,6 +43,8 @@ async function api(method, path, body) {
 export const getAgentPrompt = async (form) => (await api('GET', `/api/agent-prompt?form=${encodeURIComponent(form)}`)).prompt;
 export const setPublicUrl = async (url) => { await api('PUT', '/api/public-url', { url }); };
 export const isConnected = () => connected;
+// Look again right away (onboarding, when the person has just started their bridge).
+export const reconnect = () => { if (!connected && !es) probe(); };
 
 function setStatus(ok) {
   connected = ok;

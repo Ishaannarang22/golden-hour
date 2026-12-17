@@ -54,6 +54,7 @@ export const DEFAULT_SETTINGS = {
   search: { engine: 'google' },
   agenda: { x: null, y: null, scale: 1 },   // spot (0-1) and size of the calendar panel
   transit: { stop: null, x: null, y: null, scale: 1 },   // CATA stop id, picked by the user or their agent; spot (0-1) and size of the panel
+  onboarding: { done: false, step: 0, started: false, agent: '', publicUrl: '' },   // first-run setup: the scene you're on, how your agent connects
   layoutAt: 0,                   // time of the last agent layout change applied here (bridge clock)
 };
 
