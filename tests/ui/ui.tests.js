@@ -458,6 +458,35 @@ export const TESTS = [
     await until(() => !d.body.classList.contains('viewing'), 'view over');
   }],
 
+  ['An HTML card reads on the light theme, and follows the theme when it changes', async () => {
+    const store = await modules('store');
+    const { settings, saveSettings } = store;
+    const appearance = settings.appearance;
+    saveSettings({ appearance: { ...appearance, theme: 'light' } });
+    store.replaceData({ ...store.data, cards: [card('h', { kind: 'html', html: '<p class="gh-sun">Launch in 3 days</p>' })], view: view({ cards: ['h'] }) });
+    const frameEl = await until(() => d.body.classList.contains('view-on') && $('.view .acard[data-id="h"] iframe'), 'the frame in the view');
+    try {
+      // Headless Chrome doesn't deliver messages between these frames, so the same page runs unsandboxed here
+      // and the messages are handed over by hand, both ways.
+      const open = d.createElement('iframe');
+      open.className = 'ac-frame';
+      open.srcdoc = frameEl.srcdoc;
+      frameEl.replaceWith(open);
+      const cw = await until(() => open.contentWindow?.gh && open.contentWindow, 'the frame page');
+      cw.postMessage = (msg) => cw.dispatchEvent(new cw.MessageEvent('message', { data: msg, source: w }));
+      w.dispatchEvent(new w.MessageEvent('message', { data: { type: 'gh-ready' }, source: cw }));
+      const ink = () => { const p = cw.document.querySelector('p'); return p && [getComputedStyle(cw.document.body).color, getComputedStyle(p).color].join(' '); };
+      await until(() => ink(), 'the card drawn in its frame');
+      expect(ink() === 'rgb(29, 31, 30) rgb(154, 91, 18)', `dark text on the light theme, got ${ink()}`);
+      saveSettings({ appearance: { ...appearance, theme: 'dark' } });
+      await until(() => ink()?.startsWith('rgb(255, 255, 255)'), 'light text once the theme is dark');
+    } finally {
+      saveSettings({ appearance });
+      store.replaceData({ ...store.data, cards: [], view: null });
+      await until(() => !d.body.classList.contains('viewing'), 'view over').catch(() => {});
+    }
+  }],
+
   ['Balance mode hides work features during downtime', async () => {
     const { settings, saveSettings } = await modules('store');
     saveSettings({ balance: { ...settings.balance, enabled: true, hours: 'custom', customStart: 24, customEnd: 24, days: 'every' } });

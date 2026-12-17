@@ -36,8 +36,13 @@
     gh.resize();
   }
 
+  // On the light theme the cards are pale glass: kit.css turns the text dark under .gh-light.
+  const theme = (light) => document.documentElement.classList.toggle('gh-light', !!light);
   addEventListener('message', (e) => {
-    if (e.source !== parent || e.data?.type !== 'gh-render') return;
+    if (e.source !== parent) return;
+    if (e.data?.type === 'gh-theme') theme(e.data.light);
+    if (e.data?.type !== 'gh-render') return;
+    theme(e.data.light);
     cardId = e.data.cardId;
     // The design kit arrives with the card, so the frame needs no network access to the dashboard.
     const style = document.createElement('style');

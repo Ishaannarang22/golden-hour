@@ -20,6 +20,7 @@ fetch('css/kit.css').then((r) => r.text()).then((t) => { kitCss = t; }).catch(()
 // In the extension, card.html is a registered sandbox page. On the bridge page, sandboxed frames can't load
 // documents from the local server, so the same page is inlined with srcdoc.
 const inExtension = location.protocol === 'chrome-extension:';
+const lightTheme = () => document.body.classList.contains('theme-light');
 if (!inExtension) fetch('card.html').then((r) => r.text()).then((t) => { frameDoc = t; render(); }).catch(() => {});
 
 // ---------- helpers ----------
@@ -282,10 +283,18 @@ export function initCards() {
     const card = iframe && (data.cards || []).find((c) => c.id === iframe.closest('.acard')?.dataset.id);
     if (!card) return;
     const msg = e.data || {};
-    if (msg.type === 'gh-ready') e.source.postMessage({ type: 'gh-render', cardId: card.id, html: card.html, css: kitCss }, '*');
+    if (msg.type === 'gh-ready') e.source.postMessage({ type: 'gh-render', cardId: card.id, html: card.html, css: kitCss, light: lightTheme() }, '*');
     if (msg.type === 'gh-size' && !card.height) iframe.style.height = `${Math.min(msg.height + 2, card.place === 'overlay' ? 2000 : 420)}px`;
     if (msg.type === 'gh-action') { send(card, { eventType: 'action', action: msg.action, value: msg.value }); toast(`Sent to ${card.agent}`); }
   });
+
+  // Frames follow the theme as it changes, keeping what they show.
+  let light = lightTheme();
+  new MutationObserver(() => {
+    if (light === lightTheme()) return;
+    light = lightTheme();
+    document.querySelectorAll('iframe.ac-frame').forEach((f) => f.contentWindow?.postMessage({ type: 'gh-theme', light }, '*'));
+  }).observe(document.body, { attributes: true, attributeFilter: ['class'] });
 
   render();
   on('data', render);

@@ -1,5 +1,6 @@
 /* Golden Hour design kit for agent-made HTML cards.
-   Cards sit on a translucent dark panel over a photo: keep backgrounds transparent, text light, motion calm. */
+   Cards sit on a translucent panel over a photo, dark or pale with the theme: keep backgrounds transparent, take
+   colors from the --gh- names (they turn dark on the light theme), keep motion calm. */
 @import url('https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600;800&family=Inter:wght@400;500;600&display=swap');
 
 :root {
@@ -18,6 +19,20 @@
   --gh-sand: #d9c7a7;
   --gh-radius: 10px;
   --gh-ease: cubic-bezier(0.22, 0.7, 0.18, 1);
+}
+/* The light theme: the same names, dark on pale glass */
+:root.gh-light {
+  --gh-ink: #1d1f1e;
+  --gh-ink-soft: rgba(0, 0, 0, 0.7);
+  --gh-ink-faint: rgba(0, 0, 0, 0.5);
+  --gh-line: rgba(0, 0, 0, 0.12);
+  --gh-fill: rgba(0, 0, 0, 0.05);
+  --gh-fill-strong: rgba(0, 0, 0, 0.09);
+  --gh-sage: #2f6b45;
+  --gh-sun: #9a5b12;
+  --gh-sky: #2a5f80;
+  --gh-rose: #a3383a;
+  --gh-sand: #75603c;
 }
 
 * { box-sizing: border-box; }
@@ -43,8 +58,8 @@ p { margin: 0 0 8px; }
   font: 500 13.5px var(--gh-sans); color: var(--gh-ink); background: var(--gh-fill-strong); border: 0; border-radius: 999px;
   padding: 7px 14px; cursor: pointer; transition: background 180ms var(--gh-ease);
 }
-.gh-btn:hover { background: rgba(255, 255, 255, 0.22); }
-.gh-btn.primary { background: #5f8a6c; }
+.gh-btn:hover { background: color-mix(in srgb, var(--gh-ink) 22%, transparent); }
+.gh-btn.primary { background: #5f8a6c; color: #fff; }
 .gh-btn.primary:hover { background: #6d9a7a; }
 .gh-btn.danger { background: rgba(214, 92, 92, 0.35); }
 .gh-chip { display: inline-block; font-size: 12px; padding: 3px 9px; border-radius: 999px; background: var(--gh-fill-strong); }
@@ -52,7 +67,7 @@ p { margin: 0 0 8px; }
   width: 100%; font: 14px var(--gh-sans); color: var(--gh-ink); background: var(--gh-fill); border: 1px solid var(--gh-line);
   border-radius: 9px; padding: 8px 11px; outline: none;
 }
-.gh-input:focus { border-color: rgba(255, 255, 255, 0.35); }
+.gh-input:focus { border-color: var(--gh-ink-faint); }
 
 .gh-list { list-style: none; margin: 0; padding: 0; }
 .gh-list li { padding: 7px 0; border-bottom: 1px solid var(--gh-line); }
