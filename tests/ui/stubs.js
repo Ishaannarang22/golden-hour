@@ -268,6 +268,18 @@
     reduceLists.forEach((list) => list.dispatchEvent(new Event('change')));
   };
 
+  // Test-only autoplay hold: with gh-test-hold-audio in sessionStorage, the page loads as if the browser holds audio
+  // back until the person interacts (the runner itself allows autoplay), and the first pointerdown or key lets it go.
+  if (sessionStorage.getItem('gh-test-hold-audio')) {
+    let allowed = false;
+    ['pointerdown', 'keydown'].forEach((t) => addEventListener(t, () => { allowed = true; }, true));
+    const RealAudioContext = window.AudioContext;
+    window.AudioContext = class extends RealAudioContext {
+      get state() { return allowed ? super.state : 'suspended'; }
+      resume() { return allowed ? super.resume() : new Promise(() => {}); }
+    };
+  }
+
   const pos = { coords: { latitude: 37.77, longitude: -122.42 } };
   Object.defineProperty(navigator, 'geolocation', { value: { getCurrentPosition: (ok) => setTimeout(() => ok(pos), 10) } });
   window.Notification = Object.assign(function Notification() {}, { permission: 'denied', requestPermission: async () => 'denied' });

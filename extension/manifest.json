@@ -23,7 +23,8 @@
     "notifications",
     "identity",
     "storage",
-    "declarativeNetRequest"
+    "declarativeNetRequest",
+    "offscreen"
   ],
   "optional_permissions": [
     "bookmarks",

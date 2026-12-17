@@ -1,4 +1,5 @@
-// Service worker: blocks distracting sites during focus sessions and lifts the block when the timer ends.
+// Service worker: blocks distracting sites during focus sessions and lifts the block when the timer ends,
+// and tells the offscreen sound player (offscreen.js) when a tab closes, so a sound started there stops at once.
 const RULE_BASE = 1000;
 const ALARM = 'unblock';
 
@@ -28,3 +29,8 @@ chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
 });
 
 chrome.alarms.onAlarm.addListener((a) => { if (a.name === ALARM) clearRules(); });
+
+chrome.tabs.onRemoved.addListener(async (tabId) => {
+  const players = await chrome.runtime.getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT'] });
+  if (players.length) chrome.runtime.sendMessage({ type: 'sounds.tab-closed', tabId }).catch(() => {});
+});

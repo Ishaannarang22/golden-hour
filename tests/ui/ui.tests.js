@@ -79,6 +79,15 @@ async function load() {
   w = frame.contentWindow;
   d = frame.contentDocument;
 }
+// Reloads the dashboard in place, as the reload button does (a fresh frame from load() is a new visit, not a reload).
+async function reload() {
+  const loaded = new Promise((r) => frame.addEventListener('load', r, { once: true }));
+  w.location.reload();
+  await loaded;
+  w = frame.contentWindow;
+  d = frame.contentDocument;
+  await until(() => $('.scene'), 'the dashboard after the reload');
+}
 
 export const TESTS = [
   ['Onboarding asks for a name and greets you', async () => {
@@ -237,6 +246,84 @@ export const TESTS = [
     click('.sound-pill [title="Stop"]');
     await until(() => !isOpen($('.sound-pill')), 'stopped', 3000);
     closeAll();
+  }],
+
+  ['Sounds: a soundscape picks back up after a reload, same scene and volume', async () => {
+    click('[data-widget="sounds"] .tile');
+    await until(() => $('.sounds-pop.open'), 'sounds panel');
+    click(byText('.scene', 'Ocean'));
+    await until(() => $('.sound-pill .sp-label')?.textContent === 'Ocean', 'Ocean playing');
+    const vol = $('.sound-pill .sp-vol');
+    vol.value = '0.3';
+    vol.dispatchEvent(new w.Event('input', { bubbles: true }));
+    await reload();
+    await until(() => $('.sound-pill .sp-label')?.textContent === 'Ocean' && isOpen($('.sound-pill')), 'the pill shows Ocean again');
+    const engine = await modules('soundengine');
+    await until(() => engine.state().id === 'ocean' && engine.state().running, 'Ocean sounding again');
+    expect(engine.state().volume === 0.3, `same volume (${engine.state().volume})`);
+    const sounds = await modules('sounds');
+    expect(!sounds.isPaused(), 'shown playing');
+    expect($('.sound-pill .sp-vol').value === '0.3', 'the volume slider kept its place');
+    click('.sound-pill .sp-label');
+    await until(() => $('.sounds-pop.open'), 'sounds panel');
+    expect($('.scene.on .scene-name')?.textContent === 'Ocean', 'Ocean marked on in the panel');
+    closeAll();
+  }],
+
+  ['Sounds: paused stays paused after a reload, and plays when pressed', async () => {
+    click('.sound-pill .sp-toggle');
+    let sounds = await modules('sounds');
+    await until(() => sounds.isPaused(), 'paused');
+    await reload();
+    await until(() => isOpen($('.sound-pill')) && $('.sound-pill .sp-label').textContent === 'Ocean', 'the pill stays');
+    sounds = await modules('sounds');
+    const engine = await modules('soundengine');
+    expect(sounds.isPaused() && !engine.state().id, 'shown paused, nothing sounding');
+    click('.sound-pill .sp-toggle');
+    await until(() => engine.state().id === 'ocean' && engine.state().running && !sounds.isPaused(), 'Ocean plays');
+    click('.sound-pill [title="Stop"]');
+    await until(() => !isOpen($('.sound-pill')), 'stopped', 3000);
+    await reload();
+    expect(!isOpen($('.sound-pill')) && !(await modules('soundengine')).state().id, 'a stopped sound stays stopped after a reload');
+  }],
+
+  ['Sounds: if the browser holds audio back after a reload, the first click brings it back', async () => {
+    click('[data-widget="sounds"] .tile');
+    await until(() => $('.sounds-pop.open'), 'sounds panel');
+    click(byText('.scene', 'Forest'));
+    await until(() => $('.sound-pill .sp-label')?.textContent === 'Forest', 'Forest playing');
+    closeAll();
+    w.sessionStorage.setItem('gh-test-hold-audio', '1');
+    await reload();
+    w.sessionStorage.removeItem('gh-test-hold-audio');
+    const sounds = await modules('sounds');
+    const engine = await modules('soundengine');
+    await until(() => sounds.playing() === 'forest' && sounds.isPaused() && isOpen($('.sound-pill')), 'shown waiting, with a play button');
+    expect(!engine.state().running, 'the browser is holding it');
+    d.body.dispatchEvent(new w.PointerEvent('pointerdown', { bubbles: true }));
+    await until(() => engine.state().running && !sounds.isPaused(), 'playing after the first click');
+    click('.sound-pill [title="Stop"]');
+    await until(() => !isOpen($('.sound-pill')), 'stopped', 3000);
+  }],
+
+  ['Sounds: focus mode’s sound carries on after a reload', async () => {
+    const { settings, saveSettings } = await modules('store');
+    settings.timer.focusSound = 'rain';
+    saveSettings();
+    key('f');
+    await until(() => d.body.classList.contains('focus-mode'), 'focus mode');
+    await until(() => $('.sound-pill .sp-label')?.textContent === 'Rainfall', 'rain starts with focus');
+    await reload();
+    await until(() => d.body.classList.contains('focus-mode'), 'still focusing');
+    const engine = await modules('soundengine');
+    await until(() => engine.state().id === 'rain' && engine.state().running, 'rain sounding again');
+    expect($('.sound-pill .sp-label').textContent === 'Rainfall', 'the pill shows it');
+    click('.focus-pill .stop');
+    await until(() => !d.body.classList.contains('focus-mode'), 'out of focus');
+    click('.sound-pill [title="Stop"]');
+    await until(() => !isOpen($('.sound-pill')), 'stopped', 3000);
+    settings.timer.focusSound = 'none';
+    saveSettings();
   }],
 
   ['Notes: create a note that saves', async () => {

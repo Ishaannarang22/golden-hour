@@ -1,7 +1,7 @@
 // Sounds pill (top left) and the Sounds panel: Soundscapes and Spotify tabs.
 import { settings, saveSettings, on, emit } from './store.js';
 import { h, iconEl, setOpen, toggleOpen, dismissible, toast } from './ui.js';
-import { SCENES, play, stop, setVolume, playing, sceneLabel, togglePause, isPaused } from './sounds.js';
+import { SCENES, play, stop, setVolume, playing, sceneLabel, togglePause, isPaused, restoreSounds } from './sounds.js';
 import * as sp from './spotify.js';
 
 let panel;
@@ -232,6 +232,7 @@ export function initSoundsUI(container) {
   on('sound', (e) => { if (e?.error) toast(e.error); renderAll(false); });
   on('spotify', () => { library = null; renderAll(); });
   renderAll();
+  restoreSounds().catch(() => {});
   if (sp.isLoggedIn()) sp.loadProfile().catch(() => {});
 }
 
