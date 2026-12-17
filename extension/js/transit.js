@@ -6,7 +6,7 @@ import { settings, saveSettings, on } from './store.js';
 import { h, iconEl } from './ui.js';
 import { glassPanel } from './panel.js';
 import {
-  DEFAULT_STOP, fetchDepartures, fetchVehicles, fetchRoutes, fetchStops,
+  fetchDepartures, fetchVehicles, fetchRoutes, fetchStops,
   routeIndex, routeIdsIn, upcoming, countdown, clockTime, oppositeStop, splitStopName, matchStops,
 } from './cata.js';
 
@@ -33,9 +33,9 @@ let lastOk = 0;
 let failed = false;
 let pollTimer;
 let polling = false;
-let shownStop = null;
+let shownStop;                   // stop the list was last drawn for (undefined before the first draw)
 
-const stopId = () => Number(settings.transit?.stop) || DEFAULT_STOP;
+const stopId = () => Number(settings.transit?.stop) || null;   // no stop until the user or their agent picks one
 const enabled = () => !!settings.show.transit;
 
 // Routes and stops rarely change: keep them for a week.
@@ -66,8 +66,8 @@ async function poll() {
     try {
       if (!Object.keys(routes).length) routes = await loadRoutes().catch(() => ({}));
       if (!stops.length) stops = await cataStops().catch(() => []);
-      const next = await fetchDepartures(id);
-      if (id === stopId()) {
+      const next = id && await fetchDepartures(id);
+      if (id && id === stopId()) {
         reply = next;
         vehicles = await fetchVehicles(routeIdsIn(next)).catch(() => vehicles);
         lastOk = Date.now();
@@ -141,6 +141,7 @@ function reconcile(list, now) {
 
 function renderHeader() {
   const id = stopId();
+  if (!id) { setText(stopEl.firstChild, 'Pick a stop'); dirEl.replaceChildren(); delete dirEl.dataset.key; return; }
   const me = stops.find((s) => s.StopId === id);
   const { place, direction } = splitStopName(me?.Name || '');
   setText(stopEl.firstChild, place || `Stop ${id}`);
@@ -163,9 +164,15 @@ function render() {
   const now = Date.now();
   if (shownStop !== stopId()) {
     shownStop = stopId();
-    message('Loading live times…');
+    message(shownStop ? 'Loading live times…' : 'Pick a stop above, or ask your agent to set one.');
   }
   renderHeader();
+  if (!shownStop) {
+    noteEl.hidden = true;
+    footEl.classList.add('stale');
+    setText(footEl.querySelector('span'), 'No stop picked');
+    return;
+  }
   if (!reply) {
     if (failed) message("Can't reach CATA right now.");
   } else {

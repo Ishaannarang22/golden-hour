@@ -1,6 +1,7 @@
 // Sync with the local bridge (bridge/server.mjs): tasks and goal stay in step with what
-// ChatGPT, Claude or Friday change, and the bridge can send commands to this dashboard.
-import { settings, data, replaceData, on, bridgeConfig } from './store.js';
+// ChatGPT, Claude or Friday change, and the bridge can send commands and layout changes to this dashboard.
+import { settings, saveSettings, data, replaceData, on, bridgeConfig } from './store.js';
+import { checkChanges, applyChanges, currentLayout } from './layout.js';
 import { toast } from './ui.js';
 import { setBridgeStatus } from './settings.js';
 import * as focus from './focus.js';
@@ -57,6 +58,17 @@ function runCommand(cmd) {
   }
 }
 
+// Layout changes an agent made with customize, oldest first. Each is applied once per browser, checked again here,
+// so a change the user makes afterwards in Settings sticks.
+export function applyLayout(entries) {
+  const fresh = entries.filter((e) => e.at > settings.layoutAt).sort((a, b) => a.at - b.at);
+  if (!fresh.length) return;
+  for (const e of fresh) applyChanges(settings, checkChanges(e.changes).ok);
+  settings.layoutAt = fresh.at(-1).at;
+  saveSettings();
+  toast(`${fresh.at(-1).source || 'Your agent'} changed your dashboard`, { timeout: 5000, kind: 'ai' });
+}
+
 function presence() {
   if (!connected) return;
   const t = focus.timerState();
@@ -65,6 +77,7 @@ function presence() {
     timer: t.active ? { phase: t.phase, running: t.running, minutesLeft: Math.ceil(t.left / 60_000) } : null,
     sound: sound.playing() || (spotifyPlaying() ? `Spotify: ${spotifyPlaying().track || spotifyPlaying().item.name}` : null),
     photo: currentPhoto()?.title,
+    layout: currentLayout(settings),
   }).catch(() => {});
 }
 
@@ -83,6 +96,7 @@ function open() {
   });
   es.addEventListener('state', (e) => onServerState(JSON.parse(e.data)));
   es.addEventListener('command', (e) => runCommand(JSON.parse(e.data)));
+  es.addEventListener('layout', (e) => applyLayout(JSON.parse(e.data)));
   es.addEventListener('error', () => {
     es.close();
     es = null;
@@ -113,6 +127,8 @@ export function initBridge() {
   on('photo', presence);
   on('spotify-now', presence);
   setInterval(presence, 30_000);
+  let presenceTimer;
+  on('settings', () => { clearTimeout(presenceTimer); presenceTimer = setTimeout(presence, 1000); });   // so get_layout sees the change
   let lastUrl = settings.bridge.url + settings.bridge.token + settings.bridge.enabled;
   on('settings', () => {
     const now = settings.bridge.url + settings.bridge.token + settings.bridge.enabled;

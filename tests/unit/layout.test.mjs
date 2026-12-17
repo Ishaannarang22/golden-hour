@@ -1,0 +1,27 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { LAYOUT, checkChanges, applyChanges, currentLayout } from '../../extension/js/layout.js';
+
+test('layout: allowed changes pass, the rest come back with a reason', () => {
+  const { ok, errors } = checkChanges({
+    'show.agenda': true, 'appearance.theme': 'light', 'transit.x': null, 'transit.rows': 5,
+    'appearance.font': 'comic', 'bridge.token': 'x', 'calendar.sources': [], 'transit.scale': 3,
+  });
+  assert.deepEqual(ok, { 'show.agenda': true, 'appearance.theme': 'light', 'transit.x': null, 'transit.rows': 5 });
+  assert.equal(errors.length, 4);
+  assert.match(errors.join('|'), /appearance\.font: one of classic/);
+  assert.match(errors.join('|'), /bridge\.token can't be changed/);
+  assert.match(errors.join('|'), /transit\.scale: a number from 0\.75 to 1\.6/);
+  assert.deepEqual(checkChanges([1]).errors.length, 1);
+  for (const key of Object.keys(LAYOUT)) assert.ok(!/^(bridge|calendar|spotify|agents)\./.test(key), `${key} must stay private`);
+});
+
+test('layout: changes land in nested settings and read back', () => {
+  const settings = { show: { agenda: false }, appearance: { theme: 'dark' }, clock24: false };
+  applyChanges(settings, { 'show.agenda': true, 'appearance.theme': 'light', clock24: true, 'agenda.scale': 1.2 });
+  assert.deepEqual(settings, { show: { agenda: true }, appearance: { theme: 'light' }, clock24: true, agenda: { scale: 1.2 } });
+  const now = currentLayout(settings);
+  assert.equal(now['show.agenda'], true);
+  assert.equal(now['transit.stop'], null);
+  assert.equal(Object.keys(now).length, Object.keys(LAYOUT).length);
+});

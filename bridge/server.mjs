@@ -19,6 +19,8 @@ import readline from 'node:readline';
 import { spawn, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { parseICS } from '../extension/js/ics.js';
+import { LAYOUT, checkChanges, describe } from '../extension/js/layout.js';
+import { fetchStops, matchStops } from '../extension/js/cata.js';
 import * as canvas from './canvas.mjs';
 
 const args = new Set(process.argv.slice(2));
@@ -57,13 +59,15 @@ if (!config.token || !config.agentKey || (args.has('--public') && !config.public
   writeJSON(CONFIG_FILE, config);
   fs.chmodSync(CONFIG_FILE, 0o600);
 }
-let state = Object.assign({ tasks: [], goal: { text: '', date: '', done: false }, focusLog: {}, focusSessions: {}, widgets: { clocks: [], countdowns: [], metrics: [] }, notes: [], top: { items: [], at: 0, source: '', finished: [] }, updatedAt: 0, calendarSources: [] }, readJSON(STATE_FILE, {}));
+let state = Object.assign({ tasks: [], goal: { text: '', date: '', done: false }, focusLog: {}, focusSessions: {}, widgets: { clocks: [], countdowns: [], metrics: [] }, notes: [], top: { items: [], at: 0, source: '', finished: [] }, layout: [], updatedAt: 0, calendarSources: [] }, readJSON(STATE_FILE, {}));
 canvas.ensure(state);
 const GUIDE = fs.readFileSync(path.join(HERE, 'AGENT_GUIDE.md'), 'utf8');
 const KIT = fs.readFileSync(path.join(STATIC_ROOT, 'css/kit.css'), 'utf8');
 const startedAt = Date.now();
 let agentAt = 0;                    // last call with agentKey
 let presence = { at: 0 };           // latest status reported by an open dashboard
+let seenLayout = null;              // { values, at }: the layout the last dashboard reported, kept after it closes
+let busStops = { at: 0, list: [] }; // CATA stops, fetched for find_bus_stops
 
 const today = () => {
   const d = new Date();
@@ -293,6 +297,9 @@ const TOOLS = [
   { name: 'next_photo', description: 'Switch the background to the next photo.', inputSchema: { type: 'object', properties: {} } },
   { name: 'show_message', description: 'Show a short, calm message at the top of the dashboard (a nudge, reminder or encouragement).', inputSchema: { type: 'object', properties: { text: str('Message, under 120 characters') }, required: ['text'] } },
   { name: 'show_today_board', description: "Open (or close) the full-screen board of today's tasks.", inputSchema: { type: 'object', properties: { open: { type: 'boolean' } } } },
+  { name: 'get_layout', description: "See what you can change on the user's screen with customize, and how it is set now: which pieces show, where the glass panels sit, the look and the clock.", inputSchema: { type: 'object', properties: {} }, annotations: { readOnlyHint: true } },
+  { name: 'customize', description: "Change the user's screen. Send only the settings to change, by name from get_layout, e.g. {\"show.agenda\": true, \"appearance.theme\": \"light\"}. Every dashboard applies it, now if open, otherwise the next time it opens. The user can change it back in Settings.", inputSchema: { type: 'object', properties: { changes: { type: 'object', description: 'Setting name to new value' } }, required: ['changes'] }, annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false } },
+  { name: 'find_bus_stops', description: 'Find CATA bus stops (State College, PA) by street or place name, to set transit.stop with customize.', inputSchema: { type: 'object', properties: { query: str('Street or place, e.g. "College Allen" or "Pattee"') }, required: ['query'] }, annotations: { readOnlyHint: true, openWorldHint: true } },
 ];
 
 function displayAgent(clientName = '') {
@@ -379,6 +386,26 @@ async function callTool(name, a = {}, source = 'ai', client = '') {
     case 'next_photo': return command({ type: 'photo.next' });
     case 'show_message': return command({ type: 'notify', text: String(a.text || '').slice(0, 160), source });
     case 'show_today_board': return command({ type: 'board', open: a.open ?? true });
+    case 'get_layout': return text({
+      canChange: Object.fromEntries(Object.entries(LAYOUT).map(([k, spec]) => [k, `${spec.about} (${describe(spec)})`])),
+      now: seenLayout ? seenLayout.values : null,
+      nowReportedAt: seenLayout ? new Date(seenLayout.at).toISOString() : 'No dashboard has reported yet. Open a new tab with the bridge connected.',
+    });
+    case 'customize': {
+      const { ok, errors } = checkChanges(a.changes);
+      if (!Object.keys(ok).length) throw new Error(errors.join('; ') || 'Nothing to change');
+      const at = Math.max(Date.now(), (state.layout.at(-1)?.at || 0) + 1);
+      state.layout = [...state.layout, { at, changes: ok, source: agent }].slice(-50);
+      writeJSON(STATE_FILE, state);
+      broadcast('layout', state.layout.slice(-1));
+      const done = `Changed ${Object.keys(ok).join(', ')}${clients.size ? ` on ${clients.size} open dashboard${clients.size > 1 ? 's' : ''}` : '. No dashboard is open, so it applies the next time one opens'}.`;
+      return errors.length ? `${done} Skipped: ${errors.join('; ')}.` : done;
+    }
+    case 'find_bus_stops': {
+      if (Date.now() - busStops.at > 86_400_000) busStops = { at: Date.now(), list: await fetchStops() };
+      const hits = matchStops(busStops.list, String(a.query || ''), 8);
+      return hits.length ? text(hits.map((x) => ({ stop: x.StopId, name: x.Name }))) : `No CATA stops match "${a.query}".`;
+    }
     default: throw new Error(`Unknown tool ${name}`);
   }
 }
@@ -455,7 +482,7 @@ function safeEqual(a, b) {
   return x.length === y.length && crypto.timingSafeEqual(x, y);
 }
 const LOCAL_ONLY = !config.public && (HOST === '127.0.0.1' || HOST === 'localhost');
-const AGENT_TOOLS = new Set(['get_dashboard', 'set_top_tasks']);
+const AGENT_TOOLS = new Set(['get_dashboard', 'set_top_tasks', 'get_layout', 'customize', 'find_bus_stops']);
 function authorized(req, url, pathToken) {
   const origin = req.headers.origin;
   if (origin && !ALLOWED_ORIGIN.test(origin)) return false;        // web pages can't poke the bridge
@@ -566,7 +593,7 @@ async function route(req, res) {
   if (!p.startsWith('/api/')) return serveStatic(req, res, p);
   const toolCall = p.match(/^\/api\/tools\/([a-z_]+)$/);
   if (usesAgentKey(req)) {
-    if (req.method !== 'POST' || !AGENT_TOOLS.has(toolCall?.[1])) return send(res, 403, { error: `This key can only call ${[...AGENT_TOOLS].join(' and ')}` });
+    if (req.method !== 'POST' || !AGENT_TOOLS.has(toolCall?.[1])) return send(res, 403, { error: `This key can only call ${[...AGENT_TOOLS].join(', ')}` });
     agentAt = Date.now();
   } else if (!authorized(req, url)) return send(res, 401, { error: 'Unauthorized' });
 
@@ -603,7 +630,11 @@ async function route(req, res) {
     commit();
     return send(res, 200, { ok: true, updatedAt: state.updatedAt });
   }
-  if (key === 'POST /api/presence') { presence = { ...body, at: Date.now() }; return send(res, 204, null); }
+  if (key === 'POST /api/presence') {
+    presence = { ...body, at: Date.now() };
+    if (body.layout && typeof body.layout === 'object') seenLayout = { values: body.layout, at: presence.at };
+    return send(res, 204, null);
+  }
   if (key === 'GET /api/summary') return send(res, 200, await summary());
   if (key === 'GET /api/tasks') {
     const list = url.searchParams.get('list') || 'all';
@@ -631,6 +662,7 @@ async function route(req, res) {
   if (key === 'GET /api/stream') {
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
     res.write(`event: state\ndata: ${JSON.stringify(publicState())}\n\n`);
+    if (state.layout.length) res.write(`event: layout\ndata: ${JSON.stringify(state.layout)}\n\n`);
     clients.add(res);
     req.on('close', () => clients.delete(res));
     return undefined;

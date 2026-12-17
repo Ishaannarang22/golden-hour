@@ -29,6 +29,19 @@ Read this once per session with `get_guide`. Call `get_dashboard` to see what's 
 | `show_message` | A short message that slides in at the top (only if a tab is open). |
 | `start_focus`, `stop_focus`, `play_sound`, `play_spotify`, `next_photo`, `show_today_board` | Control the open dashboard. |
 | `set_metric`, `add_countdown`, `add_note`, `list_notes` | Small widgets and notes. |
+| `get_layout`, `customize` | See and change the screen itself: which pieces show, where the glass panels sit, theme, font, clock, photos. See "Customizing the screen". |
+| `find_bus_stops` | Find a CATA bus stop id (State College, PA) for the bus panel. |
+
+## Customizing the screen
+
+Golden Hour is a set of building blocks. The user can ask you to shape their screen, for example "show my calendar on the right and hide the quote" or "bus times for College and Allen".
+
+1. Call `get_layout`. `canChange` lists every setting you may change and what it accepts. `now` is how the screen is set right now (null if no dashboard has reported yet).
+2. Call `customize` with only the settings to change: `{"changes": {"show.agenda": true, "show.quote": false}}`. Every dashboard applies it, now if open, otherwise the next time it opens, and shows the user who changed it.
+3. Panel spots are fractions of the window: `agenda.x: 0.7, agenda.y: 0.2` puts the calendar panel's top-left corner 70% across and 20% down. `null` puts it back in its default spot.
+4. For bus times, find the stop with `find_bus_stops`, then send `{"show.transit": true, "transit.stop": <id>}`.
+
+Change only what the user asked for, and tell them what you changed. They can always change it back in Settings. Private settings (connections, tokens, calendar links, Spotify, the site blocker list) are not on the list and cannot be changed.
 
 ## Cards
 

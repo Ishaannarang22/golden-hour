@@ -53,7 +53,8 @@ export const DEFAULT_SETTINGS = {
   focusExtras: { showTasks: true, topTaskInCenter: false, countUp: false, showLinks: true, showCalendar: true, showWidgets: false },
   search: { engine: 'google' },
   agenda: { x: null, y: null, scale: 1 },   // spot (0-1) and size of the calendar panel
-  transit: { stop: 511, x: null, y: null, scale: 1 },   // CATA stop id (511 = Vairo Blvd at The Pointe Inbound); spot (0-1) and size of the panel
+  transit: { stop: null, x: null, y: null, scale: 1 },   // CATA stop id, picked by the user or their agent; spot (0-1) and size of the panel
+  layoutAt: 0,                   // time of the last agent layout change applied here (bridge clock)
 };
 
 const DEFAULT_DATA = {

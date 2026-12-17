@@ -434,7 +434,9 @@ export const TESTS = [
 
   ['Bus times: next buses live, direction switch, move, resize, more buses when taller, change stop', async () => {
     const { settings, saveSettings } = await modules('store');
-    saveSettings({ show: { ...settings.show, transit: true }, transit: { stop: 511 } });
+    saveSettings({ show: { ...settings.show, transit: true } });
+    await until(() => $('.transit .tr-stop')?.textContent === 'Pick a stop' && byText('.transit .gp-empty', 'Pick a stop above'), 'no stop until one is picked');
+    saveSettings({ transit: { ...settings.transit, stop: 511 } });
     const rows = () => $$('.transit .tr-row:not(.leave)');
     await until(() => rows().length === 3, 'three buses', 6000);
     const routes = rows().map((r) => $('.tr-badge', r).textContent).join(',');
@@ -491,6 +493,21 @@ export const TESTS = [
     expect($('.transit .tr-stop').textContent === 'Pattee Transit Center' && !$$('.transit .tr-dir button').length, 'stop name, no direction switch');
     saveSettings({ show: { ...settings.show, transit: false }, transit: { stop: 511 } });
     await until(() => $('.transit').classList.contains('off'), 'hidden when switched off');
+  }],
+
+  ['Agent layout changes apply once, and the user can change them back', async () => {
+    const { settings, saveSettings } = await modules('store');
+    const { applyLayout } = await modules('bridge');
+    const at = Date.now();
+    applyLayout([{ at, source: 'Claude', changes: { 'appearance.theme': 'light', 'show.quote': false, 'bridge.token': 'stolen' } }]);
+    await until(() => d.body.classList.contains('theme-light') && $('#quote').classList.contains('off'), 'light theme, quote hidden');
+    expect(settings.bridge.token !== 'stolen' && settings.layoutAt === at, 'private settings are not touched');
+    await until(() => byText('.toast', 'Claude changed your dashboard'), 'says who changed it');
+    saveSettings({ show: { ...settings.show, quote: true } });
+    applyLayout([{ at, source: 'Claude', changes: { 'appearance.theme': 'light', 'show.quote': false } }]);
+    expect(settings.show.quote === true, 'an old change is not applied again');
+    applyLayout([{ at: at + 1, source: 'Claude', changes: { 'appearance.theme': 'dark' } }]);
+    await until(() => !d.body.classList.contains('theme-light'), 'a newer change applies');
   }],
 
   ['Calendar panel: connect, events by day, join, move', async () => {

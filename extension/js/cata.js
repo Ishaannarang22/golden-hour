@@ -2,7 +2,6 @@
 // Fetches and pure helpers only, so the parsing can be tested without a page.
 
 export const CATA = 'https://realtime.catabus.com/InfoPoint/rest';
-export const DEFAULT_STOP = 511;   // Vairo Blvd at The Pointe Inbound
 
 // InfoPoint dates look like "/Date(1796171731000-0500)/": epoch ms, then the agency's offset.
 export const msOf = (s) => {
