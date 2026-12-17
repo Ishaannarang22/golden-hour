@@ -6,7 +6,7 @@ import { h, iconEl, escapeHtml, toast, setOpen } from './ui.js';
 const PALETTE = { sage: '#8fb39a', sun: '#f3c58f', sky: '#a9cbe0', rose: '#f3a5a5', sand: '#d9c7a7' };
 const SERIES = ['#cde4d2', '#f3c58f', '#a9cbe0'];
 const rendered = new Map();   // id -> { el, sig }
-const frames = new Map();     // contentWindow -> { card, iframe }
+let away = new Set();         // ids of the cards a view is showing (views.js)
 let stackEl;
 let tilesEl;
 let centerEl;
@@ -20,10 +20,11 @@ fetch('css/kit.css').then((r) => r.text()).then((t) => { kitCss = t; }).catch(()
 // In the extension, card.html is a registered sandbox page. On the bridge page, sandboxed frames can't load
 // documents from the local server, so the same page is inlined with srcdoc.
 const inExtension = location.protocol === 'chrome-extension:';
+const lightTheme = () => document.body.classList.contains('theme-light');
 if (!inExtension) fetch('card.html').then((r) => r.text()).then((t) => { frameDoc = t; render(); }).catch(() => {});
 
 // ---------- helpers ----------
-function visible(c) {
+export function visible(c) {
   const now = Date.now();
   if (c.showAt && new Date(c.showAt).getTime() > now) return false;
   if (c.expiresAt && new Date(c.expiresAt).getTime() <= now) return false;
@@ -102,12 +103,49 @@ function htmlFrame(card) {
   else if (frameDoc) iframe.srcdoc = frameDoc;
   else return h('div', { class: 'ac-sub' }, 'Loading\u2026');
   if (card.height) iframe.style.height = `${card.height}px`;
-  iframe.addEventListener('load', () => frames.set(iframe.contentWindow, { card, iframe }));
   return iframe;
+}
+
+// Agent text in tables and boards is only ever set as text (h() makes text nodes), never as HTML.
+const NUM = /^[-+\u2212]?[$\u20ac\u00a3\u00a5]?\d[\d,.]*\s?(%|[kKmMbB])?$/;
+function tableEl(card) {
+  const cols = card.columns || [];
+  const rows = card.rows || [];
+  const num = cols.map((_, j) => rows.some((r) => r[j] != null && r[j] !== '') && rows.every((r) => r[j] == null || r[j] === '' || NUM.test(String(r[j]).trim())));
+  const cell = (tag, j, text) => h(tag, { class: num[j] ? 'num' : '' }, text ?? '');
+  const wrap = h('div', { class: 'ac-table-wrap', onscroll: () => edge(wrap) }, h('table', { class: 'ac-table' },
+    h('thead', {}, h('tr', {}, ...cols.map((c, j) => cell('th', j, c)))),
+    h('tbody', {}, ...rows.map((r, i) => h('tr', { style: { '--i': i } }, ...cols.map((_, j) => cell('td', j, r[j])))))));
+  const seen = new ResizeObserver(() => edge(wrap));
+  seen.observe(wrap);
+  seen.observe(wrap.firstChild);   // the table grows when its font arrives
+  return wrap;
+}
+// A table wider than its card scrolls sideways; its far edge fades while there is more to see.
+const edge = (wrap) => wrap.classList.toggle('more', wrap.scrollLeft + wrap.clientWidth < wrap.scrollWidth - 1);
+
+function boardEl(card) {
+  const cols = card.columns || [];
+  const pick = (col, ci, it, ii, btn) => {
+    btn.classList.remove('sent');
+    void btn.offsetWidth;
+    btn.classList.add('sent');
+    send(card, { eventType: 'click', columnId: String(col.id ?? ci), itemId: String(it.id ?? ii) });
+  };
+  return h('div', { class: 'ac-board' }, h('div', { class: 'ac-cols', style: { '--cols': cols.length } }, ...cols.map((col, ci) => {
+    const items = col.items || [];
+    return h('section', { class: 'ac-col' },
+      h('header', {}, h('span', { class: 'ac-col-title' }, col.title ?? ''), h('span', { class: 'ac-count' }, items.length)),
+      h('ul', {}, ...items.map((it, ii) => h('li', {}, h('button', { class: 'ac-item', style: { '--i': ci + ii }, onclick: (e) => pick(col, ci, it, ii, e.currentTarget) },
+        h('span', {}, it.text ?? ''), it.sub ? h('span', { class: 'ac-sub' }, it.sub) : ''))),
+      items.length ? '' : h('li', { class: 'ac-empty' })));
+  })));
 }
 
 function content(card) {
   switch (card.kind) {
+    case 'table': return tableEl(card);
+    case 'board': return boardEl(card);
     case 'list': return h('ul', { class: 'ac-list' }, ...(card.items || []).map((it) => {
       const hasCheck = it.done != null;
       const check = hasCheck ? h('button', { class: `check ${it.done ? 'on' : ''}`, onclick: () => send(card, { eventType: 'check', itemId: it.id, value: !it.done }) }, iconEl('check')) : '';
@@ -127,7 +165,7 @@ function content(card) {
   }
 }
 
-function cardEl(card, { compact = false } = {}) {
+export function cardEl(card, { compact = false } = {}) {
   const accent = PALETTE[card.accent] || 'transparent';
   const reply = card.reply ? (() => {
     const input = h('input', { class: 'field', placeholder: card.reply.placeholder || 'Reply' });
@@ -155,23 +193,49 @@ function cardEl(card, { compact = false } = {}) {
 }
 
 function tileEl(card) {
-  return h('div', { class: 'tile w-tile agent-tile', title: `${card.title || ''} · ${card.agent}` },
+  return h('div', { class: 'tile w-tile agent-tile', 'data-id': card.id, title: `${card.title || ''} · ${card.agent}` },
     h('span', { class: 'big' }, `${card.value ?? card.text ?? ''}${card.unit || ''}`), card.label || card.title || '');
 }
 
-// Reuse an element when its card hasn't changed, so HTML frames keep their state.
-function keyed(card, make) {
+// Reduce motion and low performance turn card (and view) motion into plain fades (body.fades, set in appearance.js).
+const calm = () => document.body.classList.contains('fades');
+
+// A card that changes while on screen keeps its place: the old content fades out over the new one
+// and the card eases to its new height, instead of jumping. It takes all of the new card's attributes
+// (a tile's tooltip, say) but keeps the classes of a fade it is in the middle of.
+const MOTION = ['view-piece', 'view-hide', 'leaving'];
+function morph(el, next) {
+  const from = el.offsetHeight;
+  const ghost = !el.querySelector('iframe') && h('div', { class: 'ac-ghost', 'aria-hidden': 'true' }, ...el.childNodes);
+  const held = MOTION.filter((c) => el.classList.contains(c));
+  for (const { name } of [...el.attributes]) if (!next.hasAttribute(name)) el.removeAttribute(name);
+  for (const { name, value } of next.attributes) el.setAttribute(name, value);
+  el.classList.add('swap', ...held);
+  el.replaceChildren(...next.childNodes, ghost || '');
+  if (ghost) setTimeout(() => ghost.remove(), 450);
+  if (!calm() && el.offsetHeight !== from) el.animate([{ height: `${from}px`, overflow: 'hidden' }, { height: `${el.offsetHeight}px`, overflow: 'hidden' }], { duration: 380, easing: 'cubic-bezier(0.22, 0.7, 0.18, 1)' });
+}
+
+// Reuse an element when its card hasn't changed, so HTML frames keep their state; morph it when it has.
+export function keyed(card, make, cache = rendered) {
   const sig = JSON.stringify(card) + (card.kind === 'html' && !inExtension ? String(!!frameDoc) : '');
-  const prev = rendered.get(card.id);
+  const prev = cache.get(card.id);
   if (prev && prev.sig === sig) return prev.el;
   const el = make(card);
-  rendered.set(card.id, { el, sig });
+  if (prev?.el.isConnected && prev.el.tagName === el.tagName) { morph(prev.el, el); cache.set(card.id, { el: prev.el, sig }); return prev.el; }
+  cache.set(card.id, { el, sig });
   return el;
 }
 
 // ---------- regions ----------
+// Cards shown in a view leave their usual place while it lasts.
+export function setAway(ids) {
+  away = ids;
+  render();
+}
+
 function render() {
-  const cards = (data.cards || []).filter(visible);
+  const cards = (data.cards || []).filter((c) => visible(c) && !away.has(c.id));
   const by = (p) => cards.filter((c) => (c.place || 'stack') === p);
   const rank = { high: 0, normal: 1, low: 2 };
   const stack = by('stack').sort((a, b) => rank[a.priority || 'normal'] - rank[b.priority || 'normal'] || new Date(b.updatedAt) - new Date(a.updatedAt));
@@ -188,7 +252,7 @@ function render() {
   centerEl.hidden = !center;
 
   const overlays = by('overlay');
-  pillsEl.replaceChildren(...overlays.map((c) => h('button', { class: 'pill-btn ac-pill', onclick: () => openSheet(c) }, iconEl(c.icon || 'board'), `${c.agent}: ${c.title || 'Open'}`)));
+  pillsEl.replaceChildren(...overlays.map((c) => h('button', { class: 'pill-btn ac-pill', 'data-id': c.id, onclick: () => openSheet(c) }, iconEl(c.icon || 'board'), `${c.agent}: ${c.title || 'Open'}`)));
   if (!sheetEl.hidden) {
     const open = overlays.find((c) => c.id === sheetEl.dataset.id);
     if (open) setChildren(sheetEl.querySelector('.sheet-body'), [keyed(open, (c) => cardEl(c))]);
@@ -218,18 +282,25 @@ export function initCards() {
   sheetEl.addEventListener('click', (e) => { if (e.target === sheetEl) setOpen(sheetEl, false); });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !sheetEl.hidden) setOpen(sheetEl, false); });
 
-  // Messages from sandboxed HTML cards.
+  // Messages from sandboxed HTML cards, wherever the card is (stack, center, sheet or a view). The frame is found
+  // on the page, not on load: in the extension its first message can come before its load event.
   addEventListener('message', (e) => {
-    const f = frames.get(e.source) || [...rendered.values()].map((r) => r.el.querySelector?.('iframe')).filter(Boolean)
-      .map((iframe) => ({ iframe, card: (data.cards || []).find((c) => c.id === iframe.closest('.acard')?.dataset.id) }))
-      .find((x) => x.iframe.contentWindow === e.source);
-    if (!f?.card) return;
-    frames.set(e.source, f);
+    const iframe = [...document.querySelectorAll('iframe.ac-frame')].find((x) => x.contentWindow === e.source);
+    const card = iframe && (data.cards || []).find((c) => c.id === iframe.closest('.acard')?.dataset.id);
+    if (!card) return;
     const msg = e.data || {};
-    if (msg.type === 'gh-ready') e.source.postMessage({ type: 'gh-render', cardId: f.card.id, html: f.card.html, css: kitCss }, '*');
-    if (msg.type === 'gh-size' && !f.card.height) f.iframe.style.height = `${Math.min(msg.height + 2, f.card.place === 'overlay' ? 2000 : 420)}px`;
-    if (msg.type === 'gh-action') { send(f.card, { eventType: 'action', action: msg.action, value: msg.value }); toast(`Sent to ${f.card.agent}`); }
+    if (msg.type === 'gh-ready') e.source.postMessage({ type: 'gh-render', cardId: card.id, html: card.html, css: kitCss, light: lightTheme() }, '*');
+    if (msg.type === 'gh-size' && !card.height) iframe.style.height = `${Math.min(msg.height + 2, card.place === 'overlay' ? 2000 : 420)}px`;
+    if (msg.type === 'gh-action') { send(card, { eventType: 'action', action: msg.action, value: msg.value }); toast(`Sent to ${card.agent}`); }
   });
+
+  // Frames follow the theme as it changes, keeping what they show.
+  let light = lightTheme();
+  new MutationObserver(() => {
+    if (light === lightTheme()) return;
+    light = lightTheme();
+    document.querySelectorAll('iframe.ac-frame').forEach((f) => f.contentWindow?.postMessage({ type: 'gh-theme', light }, '*'));
+  }).observe(document.body, { attributes: true, attributeFilter: ['class'] });
 
   render();
   on('data', render);

@@ -21,7 +21,7 @@ export const LAYOUT = {
   'below.launchpad': bool('A row of sites under the clock'),
   'below.launchpadSource': pick(['top', 'links'], 'Launchpad shows most visited sites or the user\'s links'),
   'search.engine': pick(['google', 'duckduckgo', 'bing', 'chatgpt'], 'Search engine'),
-  name: { type: 'string', max: 40, about: 'Name in the greeting' },
+  name: { type: 'string', max: 40, about: 'Name in the greeting' },   // never blank: an empty name would mean setup again
   clockStyle: pick(['digital', 'percent', 'analog'], 'Clock style'),
   clock24: bool('24-hour clock'),
   showSeconds: bool('Seconds on the clock'),
@@ -55,11 +55,12 @@ export const LAYOUT = {
   'balance.enabled': bool('Balance mode: hide work features outside work hours'),
 };
 
+const VISIBLE = /[\p{L}\p{N}\p{P}\p{S}]/u;   // a letter, digit, punctuation or symbol, not only spaces or invisible characters
 function fits(spec, v) {
   switch (spec.type) {
     case 'boolean': return typeof v === 'boolean';
     case 'enum': return spec.values.includes(v);
-    case 'string': return typeof v === 'string' && v.length <= spec.max;
+    case 'string': return typeof v === 'string' && v.length <= spec.max && VISIBLE.test(v);
     case 'number': return typeof v === 'number' && v >= spec.min && v <= spec.max;
     case 'integer': return Number.isInteger(v) && v >= spec.min && v <= spec.max;
     case 'spot': return v === null || (typeof v === 'number' && v >= 0 && v <= 1);
@@ -86,7 +87,7 @@ export function describe(spec) {
     case 'enum': return `one of ${spec.values.join(', ')}`;
     case 'number': case 'integer': return `${spec.type === 'integer' ? 'a whole number' : 'a number'} from ${spec.min} to ${spec.max}`;
     case 'spot': return 'a number from 0 to 1, or null for the default spot';
-    case 'string': return `text up to ${spec.max} characters`;
+    case 'string': return `text of 1 to ${spec.max} characters, not blank`;
     default: return 'true or false';
   }
 }

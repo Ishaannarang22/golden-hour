@@ -54,6 +54,7 @@ export const DEFAULT_SETTINGS = {
   search: { engine: 'google' },
   agenda: { x: null, y: null, scale: 1 },   // spot (0-1) and size of the calendar panel
   transit: { stop: null, x: null, y: null, scale: 1 },   // CATA stop id, picked by the user or their agent; spot (0-1) and size of the panel
+  onboarding: { done: false, step: 0, started: false, agent: '', publicUrl: '' },   // first-run setup: the scene you're on, how your agent connects
   layoutAt: 0,                   // time of the last agent layout change applied here (bridge clock)
 };
 
@@ -67,6 +68,10 @@ const DEFAULT_DATA = {
   notes: [],                       // {id, text, updatedAt, source}
   cards: [],                       // placed by agents through the bridge
   schedules: [],                   // read-only mirror of the bridge's schedules
+  view: null,                      // an agent's view of the whole screen: {id, title, layout, cards, keep, until, agent, startedAt}
+  timeZone: '',                    // the person's time zone, as the bridge knows it
+  wishes: { text: '', updatedAt: 0 },   // what the person wants from their screen, in their words
+  routine: { owner: '', items: [], lastCheckIn: 0, staleSince: 0 },   // the routine their agent keeps
   updatedAt: 0,
 };
 

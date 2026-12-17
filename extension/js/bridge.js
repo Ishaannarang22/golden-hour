@@ -1,6 +1,6 @@
 // Sync with the local bridge (bridge/server.mjs): tasks and goal stay in step with what
 // ChatGPT, Claude or Friday change, and the bridge can send commands and layout changes to this dashboard.
-import { settings, saveSettings, data, replaceData, on, bridgeConfig } from './store.js';
+import { settings, saveSettings, data, replaceData, on, emit, bridgeConfig, uid } from './store.js';
 import { checkChanges, applyChanges, currentLayout } from './layout.js';
 import { toast } from './ui.js';
 import { setBridgeStatus } from './settings.js';
@@ -14,30 +14,91 @@ let es = null;
 let probeTimer = null;
 let connected = false;
 let dirty = false;
+let sentZone = '';   // the time zone this page last told the bridge
+
+// Changes the wholesale push (PUT /api/state) doesn't carry: ending a view, the wishes, pausing or deleting a routine item.
+// They wait in order in one queue, kept across reloads and tabs, go out when the stream opens, and leave it only once
+// the bridge has taken them. Until then they are laid over whatever the bridge sends, so nothing flashes back.
+const QUEUE_KEY = 'gh.opQueue';
+const QUEUED = ['view.end', 'wishes.set', 'routine.pause', 'routine.delete'];
+const queued = () => { try { return JSON.parse(localStorage.getItem(QUEUE_KEY)) || []; } catch { return []; } };
+const keepQueue = (list) => (list.length ? localStorage.setItem(QUEUE_KEY, JSON.stringify(list)) : localStorage.removeItem(QUEUE_KEY));
+let sending = false;
+let retryTimer;
+function sendQueued() {
+  const batch = queued();
+  if (!batch.length || sending || !connected) return;
+  sending = true;
+  clearTimeout(retryTimer);
+  api('POST', '/api/ops', { ops: batch.map((q) => q.op) }).then(() => {
+    const sent = new Set(batch.map((q) => q.id));
+    keepQueue(queued().filter((q) => !sent.has(q.id)));
+    sending = false;
+    sendQueued();   // anything added meanwhile
+  }, () => {
+    sending = false;
+    retryTimer = setTimeout(sendQueued, 5000);   // still kept; again soon, or when the stream next opens
+  });
+}
+// The bridge's state with what is still waiting laid over it.
+function withQueued(server) {
+  const out = { ...server };
+  for (const { op } of queued()) {
+    if (op.type === 'view.end' && out.view && (!op.viewId || op.viewId === out.view.id) && (!op.startedAt || op.startedAt === out.view.startedAt)) out.view = null;
+    if (op.type === 'wishes.set') out.wishes = { text: op.text, updatedAt: op.at };
+    if (op.type === 'routine.pause' || op.type === 'routine.delete') {
+      const r = out.routine || { items: [] };
+      out.routine = { ...r, items: op.type === 'routine.delete' ? r.items.filter((x) => x.id !== op.id) : r.items.map((x) => (x.id === op.id ? { ...x, enabled: !!op.enabled } : x)) };
+    }
+  }
+  return out;
+}
 
 const base = () => bridgeConfig().url;
 const headers = () => ({ 'Content-Type': 'application/json', ...(settings.bridge.token ? { Authorization: `Bearer ${settings.bridge.token}` } : {}) });
 
+// Throws an Error with the bridge's own message when it refuses.
 async function api(method, path, body) {
-  const r = await fetch(base() + path, { method, headers: headers(), body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(5000) });
-  if (!r.ok && r.status !== 204) throw new Error(`${r.status}`);
+  const r = await fetch(base() + path, { method, headers: headers(), body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(5000) })
+    .catch(() => { throw new Error("The bridge isn't answering"); });
+  if (!r.ok) throw new Error((await r.json().catch(() => null))?.error || `${r.status}`);
   return r.status === 204 ? null : r.json();
 }
 
+// For Settings and onboarding: the prompt that hands the screen to an agent (form tools or commands),
+// and the public address a cloud agent uses, which the bridge checks before saving.
+export const getAgentPrompt = async (form) => (await api('GET', `/api/agent-prompt?form=${encodeURIComponent(form)}`)).prompt;
+export const setPublicUrl = async (url) => { await api('PUT', '/api/public-url', { url }); };
+export const getPublicUrl = async () => (await api('GET', '/api/status')).publicUrl || '';
+export const isConnected = () => connected;
+// Look again right away (onboarding, when the person has just started their bridge).
+export const reconnect = () => { if (!connected && !es) probe(); };
+
 function setStatus(ok) {
+  const was = connected;
   connected = ok;
   setBridgeStatus(ok ? 'Connected' : bridgeConfig().enabled ? 'Not running. Start it with node bridge/server.mjs' : 'Off');
+  if (ok !== was) emit('bridge', ok);   // the connection came or went
+}
+
+// A quiet note when another agent takes over the routine while this page is open.
+// Not for the first routine, and not on page load (the first state only tells us who keeps it).
+let keeper = null;
+function noteKeeper(owner = '') {
+  if (keeper && owner && owner.toLowerCase() !== keeper.toLowerCase()) toast(`${owner} now keeps your routine`, { timeout: 6000, kind: 'ai' });
+  keeper = owner;
 }
 
 async function onServerState(server) {
+  noteKeeper(server.routine?.owner);
   if (dirty || data.updatedAt > server.updatedAt) {
     // Changed here while the bridge was away (or raced it): push our copy; the server keeps the newest.
     dirty = false;
     const merged = await api('PUT', '/api/state', data).catch(() => null);
-    if (merged) replaceData(merged);
+    if (merged) replaceData(withQueued(merged));
     return;
   }
-  replaceData(server);
+  replaceData(withQueued(server));
 }
 
 function runCommand(cmd) {
@@ -72,13 +133,16 @@ export function applyLayout(entries) {
 function presence() {
   if (!connected) return;
   const t = focus.timerState();
+  // The zone only when the stream opens or it changes here, so two dashboards in different zones don't take turns.
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   api('POST', '/api/presence', {
     focusMode: t.active,
     timer: t.active ? { phase: t.phase, running: t.running, minutesLeft: Math.ceil(t.left / 60_000) } : null,
     sound: sound.playing() || (spotifyPlaying() ? `Spotify: ${spotifyPlaying().track || spotifyPlaying().item.name}` : null),
     photo: currentPhoto()?.title,
     layout: currentLayout(settings),
-  }).catch(() => {});
+    timeZone: zone !== sentZone ? zone : undefined,   // routine and schedule times follow this
+  }).then(() => { sentZone = zone; }, () => {});
 }
 
 function pushCalendars() {
@@ -91,7 +155,9 @@ function open() {
   es = new EventSource(`${base()}/api/stream${q}`);
   es.addEventListener('open', () => {
     setStatus(true);
+    sendQueued();
     pushCalendars();
+    sentZone = '';   // the most recently opened dashboard sets the zone
     presence();
   });
   es.addEventListener('state', (e) => onServerState(JSON.parse(e.data)));
@@ -116,6 +182,10 @@ function probe() {
 
 export function initBridge() {
   on('op', (op) => {
+    if (QUEUED.includes(op.type)) {
+      keepQueue([...queued(), { id: uid(), op: op.type === 'wishes.set' ? { ...op, at: Date.now() } : op }]);
+      return sendQueued();
+    }
     if (!connected) { dirty = true; return; }
     api('POST', '/api/ops', { op }).catch(() => { dirty = true; });
   });

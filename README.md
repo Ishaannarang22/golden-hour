@@ -1,6 +1,6 @@
 # Golden Hour
 
-A calm new-tab dashboard for Chrome, built around vivid photography of California and Pennsylvania (pick one state or both). Big Playfair Display clock, a daily main goal, tasks, a focus timer with soundscapes, weather and your calendar. A small local bridge lets ChatGPT, Claude, Friday or any other assistant read and update it over MCP or REST.
+A calm new-tab dashboard for Chrome, built around vivid photography of California and Pennsylvania (pick one state or both). Big Playfair Display clock, a daily main goal, tasks, a focus timer with soundscapes, weather and your calendar. A small local bridge lets ChatGPT, Claude, a Dot or any other agent read and update it over MCP or REST, and your own agent can keep it useful through your day: a morning update when you start, your work board during the day, a wrap-up in the evening. The dashboard never thinks for itself; your agent decides what it shows and when.
 
 ## What's on the screen
 
@@ -8,12 +8,16 @@ A calm new-tab dashboard for Chrome, built around vivid photography of Californi
 | --- | --- |
 | Top left | Links, Focus, Sounds (and an optional search box) |
 | Top right | Minutes focused today, next calendar event, weather |
-| Center | Clock, greeting, "What is your main goal for today?" |
+| Center | Clock, greeting, and one choice under the greeting: your main goal, the top three, search and links, or next events |
 | Bottom left | Settings, photo location. Hover for photographer, license, favorite, pin, previous/next. Rest the pointer on the location for a moment and everything else fades so you see just the photo |
 | Bottom center | Quote of the day (a focus mantra during focus mode) |
 | Bottom right | Tasks with Today, Inbox and Done |
 | Left (optional) | Bus times: the next CATA buses at a State College stop you pick, live. Move and resize it anywhere, and make it taller to see more buses |
 | Right (optional) | Calendar: your next events by day, with Join links. Move and resize it anywhere |
+| Right middle | Cards your agent puts up, three at a time |
+| Whole screen (for a while) | A view your agent shows, like a morning update alone on screen, with "Back to my dashboard" at the top |
+
+**First run**: a short, scenic setup, one photo per step. Your name (the only thing it needs), what you want on your screen, the look (theme, font, photos), bringing your agent, your day in your own words, and one prompt to hand it all to your agent. It ends with "Welcome, Sam." and the dashboard assembling piece by piece. Skip setup is there from the second step on, and Settings > General > Run setup again brings it back. A reload in the middle picks up where you were.
 
 **Focus mode** (press F): ring timer with Focus and Break, "I will focus on..." line, automatic breaks, chime, focus stats, mantras, optional blur, site blocker and tab stash.
 
@@ -25,7 +29,7 @@ A calm new-tab dashboard for Chrome, built around vivid photography of Californi
 
 **Bus times** (Settings > Bus): a frosted glass panel on the left with the next CATA buses (three until you make it taller) at the State College stop you pick (off until you turn it on; there is no default stop, so pick one in Settings or ask your assistant). It reads CATA's live tracking feed every 15 seconds, counts down to the second, marks buses that are being tracked live and how late they are, and switches between inbound and outbound with one click. Drag its top to move it, drag the bottom-right corner to resize it (drag it down to see more buses, up to ten; double-click the top to put it back), and click the stop name to search for another stop.
 
-**Settings** cover General, Appearance (dark, light, system or photo-matched theme, eight fonts, labels on hover, low performance, contrast boost), Focus Mode (count up, top task in center, what stays visible), Calendar, Mantras (your own, favorites, history, how often they replace the greeting), Photos (history, favorites, upload your own), Quotes (yours, favorites, history), Links & Bookmarks (Chrome bookmarks bar, top sites), Balance (hide work features outside your hours), Weather, Bus, Connections, Data and Help.
+**Settings** cover General (including Run setup again), Appearance (dark, light, system or photo-matched theme, eight fonts, labels on hover, low performance, contrast boost), Focus Mode (count up, top task in center, what stays visible), Calendar, Mantras (your own, favorites, history, how often they replace the greeting), Photos (history, favorites, upload your own), Quotes (yours, favorites, history), Links & Bookmarks (Chrome bookmarks bar, top sites), Balance (hide work features outside your hours), Weather, Bus, Agents (your day, your agent's routine, the prompt for your agent, and every card and schedule agents placed), Connections, Data and Help.
 
 **Today board** (press T): a full-screen list of today's tasks, your main goal and today's events.
 
@@ -50,15 +54,40 @@ A calm new-tab dashboard for Chrome, built around vivid photography of Californi
 
 **Start with [CONNECTING.md](CONNECTING.md)**: how any agent connects over MCP or plain HTTP, how to host the bridge, and the options for the Chrome Web Store, open source and a hosted service. Agents read [bridge/AGENT_GUIDE.md](bridge/AGENT_GUIDE.md) (also served at `/api/guide`) to learn the tools and design system.
 
-Agents can place **cards** anywhere on the dashboard (text, lists, stats, progress, charts, or their own sandboxed HTML UI using the design kit), ask questions with buttons and read the answers, and **schedule** cards, messages and tasks with cron. You manage all of it in Settings > Agents.
+The bridge keeps your tasks, goal, the cards agents put up, your day and your agent's routine in `~/.golden-hour/state.json`, and pushes every change to open dashboards instantly.
 
-The bridge stores tasks and the main goal in `~/.golden-hour/state.json` and pushes every change to open dashboards instantly. Assistants get these MCP tools:
+### Hand your screen to your agent
 
-`get_guide`, `put_card`, `remove_card`, `list_cards`, `get_events`, `schedule`, `list_schedules`, `cancel_schedule`, `get_dashboard`, `list_tasks`, `add_tasks`, `update_task`, `complete_task`, `delete_task`, `clear_completed`, `set_main_goal`, `complete_main_goal`, `set_top_tasks`, `get_calendar`, `start_focus`, `stop_focus`, `play_sound`, `stop_sound`, `play_spotify`, `stop_spotify`, `set_metric`, `add_countdown`, `add_note`, `list_notes`, `next_photo`, `show_message`, `show_today_board`, `get_layout`, `customize`, `find_bus_stops`
+Golden Hour is a display. Your own agent (ChatGPT, Claude, a Dot) has the context, so it decides what your screen shows and when. Setting that up takes three things, and the onboarding walks through all of them:
 
-With `customize`, a connected assistant can shape the screen for you: show or hide any piece, move the glass panels, set the bus stop, and change the theme, font, clock and photos. Ask it in your own words, like "show my calendar on the right and hide the quote". Connections, tokens and other private settings stay out of its reach.
+1. **Your day.** In your own words, what your screen should do for you, for example "a morning update when I start, my work board during work hours, an evening wrap-up". Tap a suggestion or type it. You can change it any time in Settings > Agents.
+2. **The routine.** Your agent turns your day into a routine: a short list of times (in your time zone) and what to do at each. It lives on the bridge, so you see it in Settings > Agents in plain words ("Weekdays at 7:30 AM: Morning update") and can pause or delete any item. Your agent keeps your pauses and deletions when it writes the routine again.
+3. **One check-in.** Your agent creates one recurring task on its own platform that calls `check_in` every 15 minutes (or the shortest it is allowed, at most 30). Each check-in returns the time, your day and whether it changed, what is due, the dashboard, the current view and what you did since (checks, board clicks, dismissals). If nothing is due, it changes nothing.
 
-Tasks added by an assistant carry a small label (ChatGPT, Claude, Friday) so you can tell where they came from.
+All of that comes from one prompt, generated by the bridge with the right address and key, in two forms:
+
+- **Tools**, for ChatGPT, Claude or another app on this computer, or a connector. It names the Golden Hour tools. Paste it into a new chat.
+- **Commands**, for a Dot or another agent in the cloud. It holds ready-to-run `curl` commands with your public address and your agent key, so give it only to your agent. The bridge checks the public address reaches it before saving it. A `localhost` or `127.0.0.1` address is accepted too, and Golden Hour says it works only for an agent on this computer.
+
+Copy either form in the last onboarding step or in Settings > Agents, which also shows the saved public address and lets you change it. On the command line, `node bridge/server.mjs --dot https://<your public address>` prints the commands form. When the first check-in arrives, the onboarding's live line turns into "ChatGPT set up a routine of 5 items" (with your agent's name) and the list. If your agent stops checking in while something is due, a quiet line says so in Settings > Agents and on the status page, never on the main screen. If another agent writes the routine, it takes over and a small note tells you. Your day, pauses and deletes you make while the bridge is away wait in the browser and reach it once it is back.
+
+### What agents can show
+
+- **Cards** anywhere on the dashboard: text, lists, stats, progress, charts, tables, boards, or their own sandboxed HTML UI using the design kit. They can ask questions with buttons and read the answers, and **schedule** cards, messages and tasks with cron.
+- **Tables**: up to 8 columns and 50 rows of plain text, like tasks with an owner and a due date.
+- **Boards**: up to 5 columns (Not started, In progress, Done) with up to 30 items each. Clicking an item tells your agent which one. Text from agents in tables and boards always shows as text.
+- **Views**: your agent can take the whole screen for a while. `single` is one large card alone on screen, like a morning update. `columns` is 2 to 4 cards side by side, like a work board next to your top three. `normal` is your usual dashboard with only some pieces kept. The dashboard drifts out and the cards rise in. A "Back to my dashboard" pill is always at the top, and every view ends by itself within 12 hours.
+- **Your screen itself**, with `customize`: show or hide any piece, move the glass panels, set the bus stop, and change the theme, font, clock and photos. Ask in your own words, like "show my calendar on the right and hide the quote". Connections, tokens and other private settings stay out of its reach.
+
+You manage all of it in Settings > Agents: hide an agent's cards, turn off HTML cards, remove cards and cancel schedules. Tasks added by an assistant carry a small label (ChatGPT, Claude, Friday) so you can tell where they came from.
+
+### Tools
+
+`check_in`, `set_routine`, `get_guide`, `put_card`, `remove_card`, `list_cards`, `show_view`, `clear_view`, `get_events`, `schedule`, `list_schedules`, `cancel_schedule`, `get_dashboard`, `list_tasks`, `add_tasks`, `update_task`, `complete_task`, `delete_task`, `clear_completed`, `set_main_goal`, `complete_main_goal`, `set_top_tasks`, `get_calendar`, `start_focus`, `stop_focus`, `play_sound`, `stop_sound`, `play_spotify`, `stop_spotify`, `set_metric`, `add_countdown`, `add_note`, `list_notes`, `next_photo`, `show_message`, `show_today_board`, `get_layout`, `customize`, `find_bus_stops`
+
+### The agent key
+
+A cloud agent uses its own key instead of the bridge token, as a Bearer header on `POST /api/tools/<name>` only. It can keep your screen: `get_guide`, `get_dashboard`, `check_in`, `set_routine`, `put_card`, `remove_card`, `list_cards`, `get_events`, `show_view`, `clear_view`, `set_top_tasks`, `get_layout`, `customize`, `find_bus_stops`, `list_tasks`, `add_tasks`, `update_task`, `complete_task`, `set_main_goal`, `set_metric`, `add_countdown`, `get_calendar` and `show_message`. It can't read notes, delete tasks, schedule, control focus, sounds or Spotify, read raw state or fetch the prompt, and it doesn't work over MCP. If it leaks, delete `agentKey` from `~/.golden-hour/config.json`, restart the bridge and copy the prompt again.
 
 ### Claude Desktop, Claude Code, Friday (stdio)
 
@@ -97,6 +126,10 @@ It prints an MCP URL that ends in your access token. In ChatGPT, turn on develop
 
 For a Custom GPT, use `https://<tunnel>/openapi.json` as the Actions schema with Bearer authentication and the same token.
 
+### A Dot or another cloud agent
+
+A cloud agent needs a public HTTPS address that reaches the bridge on a Mac that stays on, for example a Tailscale Funnel, with the bridge in public mode so every request needs a key. Save the address in the onboarding's "Bring your agent" step (Commands) or in Settings > Agents, then copy the commands form of the prompt and send it to your agent. [CONNECTING.md](CONNECTING.md) has the steps, and `npm run mac-setup` builds one file that sets up another Mac.
+
 ### Spotify setup
 
 1. Load the extension, open Sounds, then the Spotify tab. It shows the exact Redirect URI to use.
@@ -117,8 +150,10 @@ curl -X POST localhost:7788/api/commands -H 'Content-Type: application/json' -d 
 ### Security
 
 - The bridge listens on 127.0.0.1 only.
-- Requests from web pages are refused unless they come from the extension or localhost, so a website cannot quietly edit your tasks.
-- Anything arriving through the tunnel must carry the token.
+- Requests from web pages are refused unless they come from the extension or localhost, so a website cannot quietly edit your tasks. A local request without the token must also be addressed to `localhost` or `127.0.0.1`, which stops sites that point their own name at your computer.
+- Anything arriving through the tunnel or a public address must carry the token, or the agent key for the tools on its list.
+- The prompt, which can hold the agent key, goes only to the extension and the bridge's own pages, never to other pages on `localhost`. The bridge token is never in it.
+- A public address is checked before it is saved: the bridge asks it for a one-time value without sending any secret, and refuses an address that would let requests in without the token.
 
 ## Calendar
 
@@ -136,11 +171,19 @@ Recurring events, time zones, exceptions and moved meetings are handled, and mee
 ```
 extension/            Chrome extension (also served by the bridge at http://localhost:7788)
   index.html          page skeleton
+  card.html           sandboxed frame for agent HTML cards
   css/app.css         all styles
-  js/app.js           entry point
+  css/kit.css         design kit for agent UI
+  js/app.js           entry point and boot order
+  js/store.js         settings, synced data, event bus
+  js/ui.js            DOM helper, icons, toasts, popovers
+  js/onboarding.js    first-run setup, seven scenes
+  js/photos.js        the photo list (generated by tools/build_photos.py)
   js/background.js    photos, rotation, credits, peek
-  js/clock.js         clock, greeting, name prompt
+  js/clock.js         clock and greeting
   js/goal.js          main goal
+  js/quote.js         quote of the day (quotes.js holds the quotes)
+  js/links.js         Links popover and search box
   js/top.js           top three tasks, set by an agent
   js/tasks.js         tasks panel
   js/focus.js         focus mode, timer, site blocker, tab stash
@@ -150,7 +193,7 @@ extension/            Chrome extension (also served by the bridge at http://loca
   js/weather.js       Open-Meteo weather
   js/calendar.js      upcoming events
   js/ics.js           iCal parser (shared with the bridge)
-  js/settings.js      settings panel
+  js/settings.js      settings panel, including Agents (your day, the routine, the prompt)
   js/appearance.js    themes, fonts, comfort options
   js/mantras.js       mantras
   js/balance.js       Balance mode
@@ -165,23 +208,28 @@ extension/            Chrome extension (also served by the bridge at http://loca
   js/cata.js          CATA live departures feed
   js/userphotos.js    your uploaded photos (IndexedDB)
   js/board.js         full-screen Today board
-  js/bridge.js        sync with the local bridge
+  js/cards.js         agent cards, tables and boards
+  js/views.js         views: an agent's whole-screen layouts and the way back
+  js/routine.js       routine times in plain words
+  js/layout.js        what agents may change on the screen
+  js/bridge.js        sync with the bridge
   sw.js               service worker for the site blocker
-setup/Setup.command   sets everything up on another Mac (npm run mac-setup)
-bridge/status.html    status page at /status
 bridge/server.mjs     REST + live updates + MCP, no dependencies
-bridge/canvas.mjs     agent cards, events, schedules (cron)
-bridge/AGENT_GUIDE.md what agents read: tools, card formats, design system
-extension/card.html   sandboxed frame for agent HTML cards
-extension/css/kit.css design kit for agent UI
-extension/js/cards.js renders agent cards
+bridge/canvas.mjs     agent cards, events, views, time zones, schedules (cron)
+bridge/routine.mjs    your day, the routine, what's due, check-ins
+bridge/prompt.mjs     the prompt that hands your screen to your agent
+bridge/status.html    status page at /status
+bridge/AGENT_GUIDE.md what agents read: tools, card formats, views, the routine, design system
+setup/Setup.command   sets everything up on another Mac (npm run mac-setup)
 Dockerfile            hosted bridge
 tools/build_photos.py rebuilds js/photos.js from Wikimedia Commons
 tools/build_icons.swift icons and the store promo tile
 tools/screenshots.mjs store screenshots (headless Chrome)
-tests/                unit tests (node:test) and the UI suite (headless Chrome)
+tests/unit/           unit tests and a real bridge over HTTP and MCP (node:test)
+tests/ui/             the UI suite in headless Chrome, with a pretend bridge
 scripts/package.mjs   tests, then zips the committed extension/ for the Web Store
 docs/MAP.md           map of every screen, control, module, event and route
+docs/onboarding-design.md, docs/onboarding-plan.md  the design and build plan for onboarding, views and routines
 store/LISTING.md      Web Store listing copy and permission justifications
 store/PUBLISHING.md   first upload, moving each Mac over, and updates
 PRIVACY.md            privacy policy
@@ -195,7 +243,7 @@ No dependencies to install. You need Node 18+ and Google Chrome.
 npm test
 ```
 
-Unit tests cover agent cards, events, cron schedules, the iCal parser, the CATA departures parser, and the bridge over HTTP and MCP (including its security checks). The UI suite opens the dashboard in headless Chrome and clicks through every control: onboarding, clock menu, greeting, goal, the area under the greeting, Links, Tasks and the Today board, focus mode, Sounds, Notes, widgets, Focus Stats, weather, calendar, photo controls and peek, quotes, every settings section, keyboard shortcuts, agent cards, Balance mode and bus times. To watch it run, start `node tests/ui/serve.mjs` and open the printed URL. Both suites run on GitHub for every push and pull request.
+Unit tests cover agent cards, tables and boards, views, events, cron schedules in your time zone (including DST nights), the routine and check-ins, the agent prompt, the iCal parser, the CATA departures parser, and the bridge over HTTP and MCP (including its security checks and the agent key). One test plays a whole agent day against a real bridge: your day, the first check-in, the routine, items coming due, cards and a view, you ending the view, and the agent hearing it. The UI suite opens the dashboard in headless Chrome and clicks through every control: the onboarding (forward and back, a reload in the middle, with and without a bridge), clock menu, greeting, goal, the area under the greeting, Links, Tasks and the Today board, focus mode, Sounds, Notes, widgets, Focus Stats, weather, calendar, photo controls and peek, quotes, every settings section including Agents, keyboard shortcuts, agent cards, tables and boards, every view entering and leaving, Balance mode and bus times. A pretend bridge in `tests/ui/stubs.js` stands in for the real one. To watch it run, start `node tests/ui/serve.mjs` and open the printed URL. Both suites run on GitHub for every push and pull request.
 
 ## Publish to the Chrome Web Store
 
@@ -207,8 +255,8 @@ Publish it as an unlisted item so every Mac installs it from one link and update
 
 ## Run it
 
-1. In Chrome, open `chrome://extensions`, turn on Developer mode, click "Load unpacked" and choose the `extension` folder. Open a new tab.
-2. Optional, for AI agents: start the bridge (Node 18 or newer), then turn it on in Settings > Connections. It is off by default.
+1. In Chrome, open `chrome://extensions`, turn on Developer mode, click "Load unpacked" and choose the `extension` folder. Open a new tab and the setup starts.
+2. Optional, for AI agents: start the bridge (Node 18 or newer). The setup's "Bring your agent" step finds it and turns sync on; you can also turn it on in Settings > Connections. It is off until then.
 
 ```bash
 node bridge/server.mjs

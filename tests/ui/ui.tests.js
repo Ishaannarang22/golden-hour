@@ -37,7 +37,35 @@ function key(k, target) {
 }
 const isOpen = (el) => el && !el.hidden;
 const modules = (name) => w.eval(`import('/extension/js/${name}.js')`);
+// Agent cards and views, as the bridge sends them.
+const card = (id, extra) => {
+  const at = new Date().toISOString();
+  return { id, agent: 'QA', title: `Card ${id}`, kind: 'text', text: `About ${id}`, place: 'stack', createdAt: at, updatedAt: at, ...extra };
+};
+const view = (extra, ms = 3_600_000) => ({ id: 'v', title: '', layout: 'single', cards: [], keep: ['clock'], agent: 'QA',
+  startedAt: new Date().toISOString(), until: new Date(Date.now() + ms).toISOString(), ...extra });
+// Headless frames are sparse, so a transition left from an earlier test can still be at its start: jump those to their end.
+const settle = () => d.getAnimations().filter((a) => a instanceof w.CSSTransition).forEach((a) => a.finish());
 function closeAll() { key('Escape'); d.body.dispatchEvent(new w.PointerEvent('pointerdown', { bubbles: true })); }
+// The pretend bridge in stubs.js: switched on, then the page reloads and finds it the way it finds a real one.
+async function withBridge(opts) {
+  w.__ghBridge.start(opts);
+  await load();
+  await until(() => w.__ghBridge.connected, 'connected to the pretend bridge');
+  return w.__ghBridge;
+}
+async function agentsSection() {
+  if (!$('#settings.open')) click('.settings-btn');
+  await until(() => $('#settings.open'), 'settings open');
+  click('#settings nav [data-s="agents"]');
+  await until(() => $('.settings-body h2')?.textContent === 'Agents', 'the Agents section');
+}
+const routineItem = (id, when, what, enabled = true) => ({ id, when, what, enabled, createdAt: Date.now(), handedAt: 0 });
+const ROUTINE = [
+  routineItem('morning', '30 7 * * 1-5', 'Morning update: meetings and the top three'),
+  routineItem('board', '*/30 9-17 * * 1-5', 'Work board next to the top three'),
+  routineItem('week', '0 18 * * 0', 'Week ahead <img src=x onerror="window.__pwned=1">', false),
+];
 function expect(cond, msg) { if (!cond) throw new Error(msg); }
 
 async function load() {
@@ -57,9 +85,13 @@ export const TESTS = [
     localStorage.clear();
     indexedDB.deleteDatabase('golden-hour');
     await load();
-    const input = await until(() => isOpen($('#onboard')) && $('#onboard input'), 'name prompt');
-    type(input, 'Ishaan');
-    await until(() => $('#greeting').textContent.includes('Ishaan'), 'greeting with the name');
+    const input = await until(() => $('.ob .ob-name'), 'name prompt');
+    expect($('.ob-hello').textContent.includes('What\u2019s your name?'), 'it asks for a name');
+    type(input, 'Sam');
+    await until(() => $('.ob-s-screen'), 'the next scene');
+    click(byText('.ob-skip', 'Skip setup'));
+    await until(() => !$('.ob'), 'setup ends and the dashboard shows', 10_000);
+    await until(() => $('#greeting').textContent.includes('Sam'), 'greeting with the name');
   }],
 
   ['Clock shows the time; menu switches 24h, percent and analog', async () => {
@@ -80,11 +112,11 @@ export const TESTS = [
     click('#greeting .edit');
     const name = $('#greeting .name');
     expect(name.isContentEditable, 'name is editable');
-    name.textContent = 'Ish';
+    name.textContent = 'Sammy';
     key('Enter', name);
-    await until(() => $('#greeting').textContent.includes('Ish.'), 'updated name');
+    await until(() => $('#greeting').textContent.includes('Sammy.'), 'updated name');
     click('#greeting .edit');
-    $('#greeting .name').textContent = 'Ishaan';
+    $('#greeting .name').textContent = 'Sam';
     key('Enter', $('#greeting .name'));
   }],
 
@@ -412,6 +444,49 @@ export const TESTS = [
     await until(() => !$('.acard[data-id="a"]'), 'card dismissed');
   }],
 
+  ['An HTML card in a view hears its frame, even before the frame has loaded', async () => {
+    const store = await modules('store');
+    store.replaceData({ ...store.data, cards: [card('h')], view: view({ cards: ['h'] }) });
+    await until(() => d.body.classList.contains('view-on') && $('.view .acard[data-id="h"]'), 'the view');
+    // In the extension card.html is a sandbox page, and its first message can come before its load event.
+    store.replaceData({ ...store.data, cards: [card('h', { kind: 'html', html: '<p>Hi</p>' })] });
+    const frameEl = $('.view .acard[data-id="h"] iframe');
+    expect(frameEl, 'the frame is in the view');
+    w.dispatchEvent(new w.MessageEvent('message', { data: { type: 'gh-size', height: 200 }, source: frameEl.contentWindow }));
+    expect(frameEl.style.height === '202px', `the frame is sized, got "${frameEl.style.height}"`);
+    store.replaceData({ ...store.data, cards: [], view: null });
+    await until(() => !d.body.classList.contains('viewing'), 'view over');
+  }],
+
+  ['An HTML card reads on the light theme, and follows the theme when it changes', async () => {
+    const store = await modules('store');
+    const { settings, saveSettings } = store;
+    const appearance = settings.appearance;
+    saveSettings({ appearance: { ...appearance, theme: 'light' } });
+    store.replaceData({ ...store.data, cards: [card('h', { kind: 'html', html: '<p class="gh-sun">Launch in 3 days</p>' })], view: view({ cards: ['h'] }) });
+    const frameEl = await until(() => d.body.classList.contains('view-on') && $('.view .acard[data-id="h"] iframe'), 'the frame in the view');
+    try {
+      // Headless Chrome doesn't deliver messages between these frames, so the same page runs unsandboxed here
+      // and the messages are handed over by hand, both ways.
+      const open = d.createElement('iframe');
+      open.className = 'ac-frame';
+      open.srcdoc = frameEl.srcdoc;
+      frameEl.replaceWith(open);
+      const cw = await until(() => open.contentWindow?.gh && open.contentWindow, 'the frame page');
+      cw.postMessage = (msg) => cw.dispatchEvent(new cw.MessageEvent('message', { data: msg, source: w }));
+      w.dispatchEvent(new w.MessageEvent('message', { data: { type: 'gh-ready' }, source: cw }));
+      const ink = () => { const p = cw.document.querySelector('p'); return p && [getComputedStyle(cw.document.body).color, getComputedStyle(p).color].join(' '); };
+      await until(() => ink(), 'the card drawn in its frame');
+      expect(ink() === 'rgb(29, 31, 30) rgb(154, 91, 18)', `dark text on the light theme, got ${ink()}`);
+      saveSettings({ appearance: { ...appearance, theme: 'dark' } });
+      await until(() => ink()?.startsWith('rgb(255, 255, 255)'), 'light text once the theme is dark');
+    } finally {
+      saveSettings({ appearance });
+      store.replaceData({ ...store.data, cards: [], view: null });
+      await until(() => !d.body.classList.contains('viewing'), 'view over').catch(() => {});
+    }
+  }],
+
   ['Balance mode hides work features during downtime', async () => {
     const { settings, saveSettings } = await modules('store');
     saveSettings({ balance: { ...settings.balance, enabled: true, hours: 'custom', customStart: 24, customEnd: 24, days: 'every' } });
@@ -539,6 +614,976 @@ export const TESTS = [
     saveSettings({ show: { ...settings.show, agenda: false } });
     emit('calendar-sources');
     await until(() => $('.agenda').classList.contains('off'), 'hidden when switched off');
+  }],
+
+  ['Table and board cards: agent text stays text, a board click tells the agent', async () => {
+    const store = await modules('store');
+    const now = new Date().toISOString();
+    const evil = '<img src=x onerror="window.__pwned=1">';
+    const ops = [];
+    const off = store.on('op', (op) => ops.push(op));
+    store.replaceData({ ...store.data, cards: [
+      { id: 't', agent: 'QA', title: 'Deadlines', kind: 'table', place: 'stack', columns: ['Task', 'Due', 'Hours'], rows: [['Ship', 'Fri', '2'], [evil, 'Mon', '1.5']], createdAt: now, updatedAt: now },
+      { id: 'w', agent: 'QA', title: 'Work', kind: 'board', place: 'stack', createdAt: now, updatedAt: now,
+        columns: [{ id: 'todo', title: 'Not started', items: [{ id: 'x', text: evil, sub: 'Due Fri' }] }, { id: 'done', title: 'Done', items: [] }] },
+    ] });
+    const table = await until(() => $('.acard[data-id="t"] .ac-table'), 'table card');
+    expect($$('th', table).map((th) => th.textContent).join() === 'Task,Due,Hours', 'header row');
+    expect($$('tbody td', table)[3].textContent === evil, 'a cell shows markup as text');
+    expect($$('.num', table).length === 3, 'a column of numbers lines up right');
+    const item = $('.acard[data-id="w"] .ac-item');
+    expect(item.textContent.includes(evil) && item.textContent.includes('Due Fri'), 'a board item shows markup as text');
+    expect(!$('.acard img') && !w.__pwned, 'no image element is created');
+    expect($$('.acard[data-id="w"] .ac-count').map((c) => c.textContent).join() === '1,0', 'each column counts its items');
+    click(item);
+    const op = await until(() => ops.find((o) => o.eventType === 'click'), 'click sent');
+    expect(op.type === 'card.event' && op.cardId === 'w' && op.columnId === 'todo' && op.itemId === 'x', `click op, got ${JSON.stringify(op)}`);
+    off();
+    // A card that changes in place keeps its element and crossfades its content.
+    const el = $('.acard[data-id="t"]');
+    store.replaceData({ ...store.data, cards: store.data.cards.map((c) => (c.id === 't' ? { ...c, rows: [...c.rows, ['Plan', 'Tue', '3']] } : c)) });
+    await until(() => $$('.acard[data-id="t"] > .ac-table-wrap tbody tr').length === 3, 'updated table');
+    expect($('.acard[data-id="t"]') === el && el.classList.contains('swap'), 'same card, content swapped in place');
+    store.replaceData({ ...store.data, cards: [] });
+  }],
+
+  ['A card that changes in a view crossfades, and a changed card keeps nothing stale', async () => {
+    const store = await modules('store');
+    const set = (id, patch) => store.replaceData({ ...store.data, cards: store.data.cards.map((c) => (c.id === id ? { ...c, ...patch, updatedAt: new Date().toISOString() } : c)) });
+    store.replaceData({ ...store.data, cards: [card('m'), card('t', { kind: 'stat', title: 'Steps', value: '9,000', place: 'tile' }), card('s')], view: view({ cards: ['m'] }) });
+    const el = await until(() => d.body.classList.contains('view-on') && $('.view .acard[data-id="m"]'), 'the view');
+    await sleep(1200);
+    set('m', { text: 'Something new' });
+    const text = await until(() => $('.view .acard[data-id="m"] > .ac-text'), 'the new content');
+    const cs = getComputedStyle(text);
+    expect(el.classList.contains('swap') && $('.ac-ghost', el), 'the old content fades out over the new');
+    expect(cs.animationName === 'gh-fade' && cs.animationDelay === '0s', `the new content fades in at once, got ${cs.animationName} after ${cs.animationDelay}`);
+    set('t', { title: 'Distance', value: '4.2', unit: ' mi' });
+    const tile = await until(() => $('.agent-tiles [data-id="t"]')?.textContent.includes('4.2') && $('.agent-tiles [data-id="t"]'), 'the tile updated');
+    expect(tile.title === 'Distance · QA', `the tooltip follows the card, got "${tile.title}"`);
+    // A card that changes while it fades out of the stack into a view keeps fading.
+    store.replaceData({ ...store.data, view: view({ id: 'w2', cards: ['s'] }) });
+    const s = await until(() => $('.card-stack .acard[data-id="s"].view-hide'), 'the card fading out of the stack');
+    set('s', { text: 'Changed on its way' });
+    expect(s.classList.contains('view-hide'), 'it keeps fading out when it changes');
+    store.replaceData({ ...store.data, cards: [], view: null });
+    await until(() => !d.body.classList.contains('viewing'), 'view over');
+  }],
+
+  ['A single view shows one card, keeps the clock, hides the rest, and the pill ends it', async () => {
+    const store = await modules('store');
+    const ops = [];
+    const off = store.on('op', (op) => ops.push(op));
+    const v = view({ title: 'Morning update', cards: ['m'] });
+    store.replaceData({ ...store.data, cards: [card('m'), card('s')], view: v });
+    await until(() => d.body.classList.contains('view-on') && $('.view .acard[data-id="m"]'), 'the card in the view');
+    expect(!$('.card-stack .acard[data-id="m"]'), 'the card left the stack');
+    expect(!$('#clock-wrap').classList.contains('view-hide') && $('#greeting').classList.contains('view-hide') && $('#weather').classList.contains('view-hide'), 'clock kept, the rest hidden');
+    expect(getComputedStyle($('#greeting')).display === 'none' && getComputedStyle($('#weather')).filter.includes('blur'), 'pieces drift out and make room');
+    expect($('.card-stack').classList.contains('view-hide') && $('.settings-btn') && !$('.settings-btn').closest('.view-hide'), "the agent's other cards make room; the corner controls stay");
+    expect(isOpen($('.view-bar')) && $('.view-bar').textContent.includes('Morning update'), 'the pill shows the title');
+    // Focus mode takes the screen while it runs; the view is back after.
+    key('f');
+    await until(() => d.body.classList.contains('focus-mode') && getComputedStyle($('.view')).display === 'none', 'focus mode over the view');
+    key('f');
+    await until(() => !d.body.classList.contains('focus-mode') && getComputedStyle($('.view')).display === 'flex', 'the view after focus mode');
+    click(byText('.view-back', 'Back to my dashboard'));
+    expect(ops.some((o) => o.type === 'view.end' && o.viewId === 'v') && store.data.view === null, 'view.end sent, naming the view, and ended here at once');
+    off();
+    store.replaceData({ ...store.data, view: v });   // the bridge sends it once more before it hears
+    await until(() => !d.body.classList.contains('viewing') && $('.card-stack .acard[data-id="m"]'), 'dashboard and card back');
+    await sleep(100);
+    expect(!d.body.classList.contains('viewing'), 'a view the person closed does not come back');
+    expect(!$('.view-hide') && getComputedStyle($('#greeting')).display !== 'none', 'every piece is back');
+    store.replaceData({ ...store.data, view: null });
+  }],
+
+  ['A columns view keeps the weather and goes away by itself at its time', async () => {
+    const store = await modules('store');
+    const { settings, saveSettings } = store;
+    saveSettings({ show: { ...settings.show, quote: false } });
+    store.replaceData({ ...store.data, cards: [card('a', { kind: 'board', columns: [{ id: 'c', title: 'Doing', items: [{ id: 'i', text: 'Ship' }] }] }), card('b'), card('c', { place: 'center' })],
+      view: view({ layout: 'columns', cards: ['a', 'b', 'c'], keep: ['weather', 'quote'] }) });
+    await until(() => $$('.view .view-slot').length === 3 && d.body.classList.contains('view-columns'), 'three cards side by side');
+    expect(!$('#weather').classList.contains('view-hide') && $('#clock-wrap').classList.contains('view-hide'), 'weather kept, clock hidden');
+    expect($('#quote').classList.contains('off') && getComputedStyle($('#quote')).display === 'none', 'keep never shows a piece that is switched off');
+    store.replaceData({ ...store.data, view: { ...store.data.view, until: new Date(Date.now() + 300).toISOString() } });
+    await until(() => !d.body.classList.contains('viewing'), 'ended by itself', 6000);
+    expect(store.data.view && !$('.view .acard') && $('.center-card .acard[data-id="c"]'), 'without waiting for the bridge');
+    saveSettings({ show: { ...settings.show, quote: true } });
+  }],
+
+  ['Another view takes over without the dashboard in between; the same view sent again updates in place', async () => {
+    const store = await modules('store');
+    const seen = new Set();
+    let again = false;   // sent again: then not even the view's own cards leave
+    const watch = new w.MutationObserver(() => {
+      for (const sel of ['#greeting', '#weather', '.card-stack']) if (!$(sel).classList.contains('view-hide')) seen.add(sel);
+      if (!d.body.classList.contains('view-on')) seen.add('the dashboard');
+      if (again && $('.view').classList.contains('leaving')) seen.add('a leave');
+    });
+    store.replaceData({ ...store.data, cards: [card('a'), card('b'), card('c'), card('s')], view: view({ id: 'one', cards: ['a'] }) });
+    await until(() => d.body.classList.contains('view-on') && $('.view .acard[data-id="a"]'), 'the first view');
+    await sleep(1000);
+    watch.observe(d.body, { attributes: true, subtree: true, attributeFilter: ['class'] });
+    store.replaceData({ ...store.data, view: view({ id: 'two', title: 'Work', layout: 'columns', cards: ['b', 'c'] }) });
+    await until(() => $$('.view .acard').map((e) => e.dataset.id).join() === 'b,c' && d.body.classList.contains('view-columns'), 'the second view');
+    await sleep(1000);
+    expect(!seen.size, `nothing of the dashboard showed in between, got ${[...seen]}`);
+    // An agent sends the same view again on its next check-in: a new start, a new title and end, the same id.
+    const slotsWere = $$('.view .view-slot');
+    const [b] = $$('.view .acard');
+    again = true;
+    store.replaceData({ ...store.data, view: { ...store.data.view, title: 'Work, later', startedAt: new Date(Date.now() + 1000).toISOString(), until: new Date(Date.now() + 7_200_000).toISOString() } });
+    await sleep(700);
+    expect(!seen.size, `it stays on screen, got ${[...seen]}`);
+    expect($$('.view .view-slot').every((el, i) => el === slotsWere[i]) && $('.view-bar').textContent.includes('Work, later'), 'the same cards, the new title');
+    store.replaceData({ ...store.data, view: { ...store.data.view, cards: ['b', 'c', 'a'] } });
+    await until(() => $$('.view .acard').length === 3, 'a card added');
+    expect($('.view .acard[data-id="b"]') === b, 'the others stay');
+    const moved = [];   // a card moved in the page would start its entrance again
+    const order = new w.MutationObserver((ms) => ms.forEach((m) => m.removedNodes.forEach((n) => n.classList.contains('gone') || moved.push(n))));
+    order.observe($('.view'), { childList: true });
+    store.replaceData({ ...store.data, view: { ...store.data.view, cards: ['b', 'a'] } });
+    await until(() => $('.view .view-slot.gone .acard[data-id="c"]'), 'a removed card leaves on its own');
+    await until(() => $$('.view .acard').length === 2, 'removed');
+    order.disconnect();
+    expect($('.view .acard[data-id="b"]') === b && !seen.size && !moved.length, `the rest stays where it is, got ${[...seen]} ${moved.length} moved`);
+    watch.disconnect();
+    store.replaceData({ ...store.data, cards: [], view: null });
+    await until(() => !d.body.classList.contains('viewing'), 'view over');
+  }],
+
+  ['A view that hands over to a normal view: the old cards leave at their size, then the kept pieces come back', async () => {
+    const store = await modules('store');
+    store.replaceData({ ...store.data, cards: [card('a'), card('b'), card('c'), card('d'), card('s')],
+      view: view({ id: 'one', layout: 'columns', cards: ['a', 'b', 'c'] }) });
+    await until(() => d.body.classList.contains('view-on') && $$('.view .acard').length === 3, 'the columns view');
+    await sleep(900);
+    const width = $('.view').getBoundingClientRect().width;
+    store.replaceData({ ...store.data, view: view({ id: 'two', layout: 'normal', cards: ['d'], keep: ['clock', 'greeting'] }) });
+    await until(() => $('.view.leaving'), 'the old cards leaving');
+    expect($('#greeting').classList.contains('view-hide') && $('.card-stack').classList.contains('view-hide'), 'the greeting and the stack wait for the old cards to go');
+    const now = $('.view').getBoundingClientRect().width;
+    expect(Math.abs(now - width) < 1, `the old cards keep their size, got ${now} for ${width}`);
+    await until(() => !$('.view.leaving') && $('.view .acard[data-id="d"]'), 'the normal view');
+    expect(!$('#greeting').classList.contains('view-hide') && !$('.card-stack').classList.contains('view-hide'), 'then they come back with its cards');
+    store.replaceData({ ...store.data, cards: [], view: null });
+    await until(() => !d.body.classList.contains('viewing'), 'view over');
+  }],
+
+  ['A view from an agent the person hid is ignored', async () => {
+    const store = await modules('store');
+    const { settings, saveSettings } = store;
+    saveSettings({ agents: { ...settings.agents, hidden: ['ChatGPT'] } });
+    store.replaceData({ ...store.data, cards: [], view: view({ agent: 'ChatGPT', layout: 'normal', keep: ['clock'] }) });
+    await sleep(800);
+    expect(!d.body.classList.contains('viewing') && !$('.view-hide') && !$('.view-bar.open'), 'the screen stays as it is');
+    saveSettings({ agents: { ...settings.agents, hidden: [] } });
+    await until(() => d.body.classList.contains('view-on') && $('#greeting').classList.contains('view-hide'), 'shown once the agent is no longer hidden');
+    store.replaceData({ ...store.data, view: null });
+    await until(() => !d.body.classList.contains('viewing'), 'view over');
+  }],
+
+  ['In a view, titles read in full, board columns keep their headers and rows fade under the table header', async () => {
+    const store = await modules('store');
+    const items = Array.from({ length: 30 }, (_, i) => ({ id: String(i), text: `Item ${i + 1}`, sub: 'Due Fri' }));
+    store.replaceData({ ...store.data, cards: [
+      card('b', { kind: 'board', title: 'Everything on the launch', columns: [{ id: 'x', title: 'Backlog', items }, { id: 'y', title: 'Done', items: items.slice(0, 2) }] }),
+      card('t', { kind: 'table', title: 'All accounts this quarter', columns: ['Account', 'Owner'], rows: Array.from({ length: 40 }, (_, i) => [`Customer ${i}`, 'Sam']) }),
+      card('l', { title: 'Top three for today' }), card('m', { title: 'Good morning, Sam' })],
+    view: view({ layout: 'columns', cards: ['b', 't', 'l', 'm'] }) });
+    await until(() => $$('.view .view-slot').length === 4, 'four columns');
+    await sleep(1200);
+    for (const t of $$('.view .ac-title')) expect(t.scrollWidth <= t.clientWidth + 1 && t.getClientRects().length, `"${t.textContent}" reads in full`);
+    // A narrow board scrolls as one with each column's header staying on top; a wide one scrolls each column under its header.
+    for (const layout of ['narrow', 'wide']) {
+      if (layout === 'wide') {
+        store.replaceData({ ...store.data, view: { ...store.data.view, cards: ['b', 'l'] } });
+        await until(() => $$('.view .view-slot:not(.gone)').length === 2 && !$('.view .view-slot.gone'), 'two columns');
+        await sleep(300);
+      }
+      const col = $('.view .ac-col');
+      const list = $('ul', col);
+      const scroller = layout === 'wide' ? list : $('.view .ac-board');
+      expect(scroller.scrollHeight > scroller.clientHeight + 200, `${layout}: a long column scrolls`);
+      const top = $('header', col).getBoundingClientRect().top;
+      scroller.scrollTop = 200;
+      expect(Math.abs($('header', col).getBoundingClientRect().top - top) < 1, `${layout}: its header stays in place`);
+    }
+    store.replaceData({ ...store.data, view: { ...store.data.view, cards: ['t', 'l'] } });
+    const wrap = await until(() => !$('.view .view-slot.gone') && $('.view .ac-table-wrap'), 'the table');
+    wrap.scrollTop = $('tbody tr', wrap).offsetHeight * 5.4;   // the sixth row is part way under the header
+    await sleep(100);
+    const th = $('.view .ac-table th');
+    const line = th.getBoundingClientRect().bottom;
+    const under = $$('td', wrap).find((td) => td.getBoundingClientRect().top < line && td.getBoundingClientRect().bottom > line);
+    const ths = getComputedStyle(th);
+    expect(ths.position === 'sticky' && ths.backgroundColor === 'rgba(0, 0, 0, 0)' && ths.backdropFilter === 'none', `the header is the card's own glass, got ${ths.backgroundColor} ${ths.backdropFilter}`);
+    // Scroll-driven, so it can't be timed here: check that the row crossing the header line is on its scroll timeline.
+    const fade = under && getComputedStyle(under);
+    expect(fade?.animationName === 'under' && fade.animationTimeline.startsWith('view('), `a row fades as it slides under the header, got ${fade?.animationName} on ${fade?.animationTimeline}`);
+    store.replaceData({ ...store.data, cards: [], view: null });
+    await until(() => !d.body.classList.contains('viewing'), 'view over');
+  }],
+
+  ['A view skips missing cards, and shows the dashboard when none are left', async () => {
+    const store = await modules('store');
+    store.replaceData({ ...store.data, cards: [card('a')], view: view({ layout: 'columns', cards: ['gone', 'a', 'missing'] }) });
+    await until(() => d.body.classList.contains('view-on') && $$('.view .view-slot').length === 1, 'only the card that exists');
+    expect(d.body.classList.contains('view-single'), 'one card left shows on its own');
+    store.replaceData({ ...store.data, view: view({ id: 'v2', cards: ['gone'] }) });
+    await until(() => !d.body.classList.contains('viewing'), 'nothing to show: the usual dashboard');
+    expect(!$('.view-hide') && !$('.view .acard'), 'nothing left hidden');
+  }],
+
+  ['Cards in a view leave their usual place and come back after', async () => {
+    const store = await modules('store');
+    store.replaceData({ ...store.data,
+      cards: [card('t', { kind: 'stat', value: '7', label: 'Score', place: 'tile' }), card('c', { place: 'center' }), card('o', { place: 'overlay' }), card('s')],
+      view: view({ layout: 'normal', cards: ['t', 'c', 'o'], keep: ['clock', 'greeting'] }) });
+    await until(() => $$('.view .view-slot').length === 3 && d.body.classList.contains('view-normal'), 'three cards in the view');
+    expect(!$('.agent-tiles [data-id="t"]') && !$('.center-card .acard') && !$('.ac-pill[data-id="o"]'), 'they left the tile, the center and the overlay pill');
+    expect($('.card-stack .acard[data-id="s"]') && !$('.card-stack').classList.contains('view-hide'), 'other cards stay in a normal view');
+    expect(!$('#greeting').classList.contains('view-hide') && $('#quote').classList.contains('view-hide'), 'only what it keeps stays');
+    store.replaceData({ ...store.data, view: null });
+    await until(() => !d.body.classList.contains('viewing'), 'cleared by the agent');
+    expect($('.agent-tiles [data-id="t"]') && $('.center-card .acard[data-id="c"]') && $('.ac-pill[data-id="o"]'), 'back in their places');
+  }],
+
+  ['A normal view fits in the space left: the corners stay in place and the stack stays clear', async () => {
+    const store = await modules('store');
+    const rows = Array.from({ length: 8 }, (_, i) => [`Task number ${i + 1}`, 'Sam', 'Fri', String(i + 1)]);
+    const table = (id) => card(id, { kind: 'table', columns: ['Task', 'Owner', 'Due', 'Hours'], rows });
+    const box = (sel) => $(sel).getBoundingClientRect();
+    const fits = async (size) => {
+      await sleep(1200);
+      const vh = w.innerHeight;
+      for (const sel of ['.settings-btn', '.photo-info', '#quote', '.dock-item', '.view']) {
+        const r = box(sel);
+        expect(r.top >= 0 && r.bottom <= vh + 0.5, `${size}: ${sel} stays in the window, got ${Math.round(r.top)} to ${Math.round(r.bottom)} of ${vh}`);
+      }
+      expect(box('.view').bottom <= box('.region.bottom').top + 1, `${size}: the view stays above the bottom row`);
+      expect(box('.view').right <= box('.card-stack').left, `${size}: the view stays clear of the card stack`);
+    };
+    const resize = (width, height) => { frame.style.width = `${width}px`; frame.style.height = `${height}px`; };
+    store.replaceData({ ...store.data, cards: [table('t'), table('u'), card('s')],
+      view: view({ layout: 'normal', cards: ['t'], keep: ['clock', 'greeting', 'goal', 'quote', 'todo'] }) });
+    await until(() => d.body.classList.contains('view-on') && $('.view .acard[data-id="t"]'), 'the view');
+    try {
+      await fits('1440x900');
+      resize(1000, 650);
+      await fits('1000x650');
+      store.replaceData({ ...store.data, view: { ...store.data.view, cards: ['t', 'u'] } });
+      await fits('1000x650, two cards');
+      resize(1280, 720);
+      await fits('1280x720, two cards');
+    } finally { resize(1440, 900); }
+    store.replaceData({ ...store.data, cards: [], view: null });
+    await until(() => !d.body.classList.contains('viewing'), 'view over');
+  }],
+
+  ['A normal view on a short screen gives way: the top three keeps its size and cards keep their content inside', async () => {
+    const store = await modules('store');
+    const { settings, saveSettings } = store;
+    const below = settings.below;
+    const box = (sel) => $(sel).getBoundingClientRect();
+    const items = ['Review the launch plan', 'Finish the investor deck', 'Reply to Jordan'].map((title, i) => ({ id: `t${i}`, title, why: i ? '' : 'Due Friday' }));
+    saveSettings({ below: { ...below, mode: 'top' } });
+    store.replaceData({ ...store.data, top: { items, at: Date.now(), source: 'claude' }, cards: [card('n', { kind: 'stat', title: 'Reviews left', value: '3', label: 'pull requests' }), card('o')],
+      view: view({ layout: 'normal', cards: ['n', 'o'], keep: ['clock', 'greeting', 'goal'] }) });
+    frame.style.width = '1000px'; frame.style.height = '700px';
+    try {
+      await until(() => d.body.classList.contains('view-on') && $('.view .acard[data-id="n"]'), 'the view');
+      await sleep(1200);
+      d.getAnimations().filter((a) => a.effect?.getTiming().iterations !== Infinity).forEach((a) => a.finish());   // the moves into place, at their end
+      expect(box('.view').top >= box('.top-card').bottom, `the view starts under the top three, got ${Math.round(box('.view').top)} and ${Math.round(box('.top-card').bottom)}`);
+      expect(box('.view .ac-stat').bottom <= box('.view .acard[data-id="n"]').bottom + 0.5, 'the number stays inside its card');
+      expect(box('.view').bottom <= box('.region.bottom').top + 1, 'the view stays above the bottom row');
+    } finally {
+      frame.style.width = '1440px'; frame.style.height = '900px';
+      saveSettings({ below });
+      store.replaceData({ ...store.data, cards: [], view: null });
+      await until(() => !d.body.classList.contains('viewing'), 'view over').catch(() => {});
+    }
+  }],
+
+  ['A wide table stays inside the screen: it scrolls in its card and the clock stays centered', async () => {
+    const store = await modules('store');
+    const wide = (id, n) => card(id, { kind: 'table', columns: ['Task', 'Owner', 'Due date', 'Status', 'Estimate', 'Reviewer', 'Priority', 'Area'].slice(0, n),
+      rows: [['Ship the second version', 'Sam Rivera', 'Friday at 5 PM', 'In progress', '12 hours', 'Ana Lopez', 'High', 'Product'].slice(0, n),
+        ['Press note for the launch', 'Ana Lopez', 'Monday morning', 'Not started', '3.5 hours', 'Sam Rivera', 'Medium', 'Marketing'].slice(0, n)] });
+    const box = (el) => el.getBoundingClientRect();
+    const check = async (layout, cards) => {
+      store.replaceData({ ...store.data, cards: [wide('w8', 8), wide('w6', 6)], view: view({ id: layout, layout, cards, keep: ['clock', 'greeting'] }) });
+      await until(() => d.body.classList.contains(`view-${layout}`) && $$('.view .acard').length === cards.length, `the ${layout} view`);
+      await sleep(1000);
+      d.getAnimations().filter((a) => a.effect?.getTiming().iterations !== Infinity).forEach((a) => a.finish());
+      const vw = w.innerWidth;
+      for (const el of [$('.region.center'), $('.view'), ...$$('.view .acard'), $('.top-right')]) {
+        expect(box(el).left >= -0.5 && box(el).right <= vw + 0.5, `${layout}: ${el.className.split(' ')[0]} stays in the window, got ${Math.round(box(el).left)} to ${Math.round(box(el).right)} of ${vw}`);
+      }
+      const clock = box($('#clock-wrap'));
+      expect(Math.abs(clock.left + clock.width / 2 - vw / 2) < 2, `${layout}: the clock stays centered, ${Math.round(clock.left + clock.width / 2)} of ${vw}`);
+      const wrap = $('.view .acard[data-id="w8"] .ac-table-wrap');
+      expect(wrap.scrollWidth > wrap.clientWidth, `${layout}: the table scrolls inside its card`);
+    };
+    try {
+      await check('normal', ['w8']);
+      await check('columns', ['w8', 'w6']);
+    } finally {
+      store.replaceData({ ...store.data, cards: [], view: null });
+      await until(() => !d.body.classList.contains('viewing'), 'view over').catch(() => {});
+    }
+  }],
+
+  ['Low performance turns a view into plain fades', async () => {
+    const store = await modules('store');
+    const { settings, saveSettings } = store;
+    settle();
+    saveSettings({ appearance: { ...settings.appearance, lowPerformance: true } });
+    store.replaceData({ ...store.data, cards: [card('a')], view: view({ cards: ['a'] }) });
+    const el = await until(() => $('.view .acard'), 'the view');
+    const weather = getComputedStyle($('#weather'));
+    expect(d.body.classList.contains('fades') && weather.translate === 'none' && weather.filter === 'none', `pieces only fade, got ${weather.translate} ${weather.filter}`);
+    expect(getComputedStyle(el).animationName === 'gh-fade', `the card only fades in, got ${getComputedStyle(el).animationName}`);
+    store.replaceData({ ...store.data, view: null });
+    await until(() => !d.body.classList.contains('viewing'), 'view over');
+    saveSettings({ appearance: { ...settings.appearance, lowPerformance: false } });
+    expect(!d.body.classList.contains('fades'), 'motion is back');
+  }],
+
+  ['Reduce motion gives the same plain fades, in and out', async () => {
+    const store = await modules('store');
+    const { settings, saveSettings } = store;
+    const anim = (el) => { const cs = getComputedStyle(el); return `${cs.animationName} ${cs.animationDuration}`; };
+    settle();
+    w.__ghReduceMotion(true);
+    expect(d.body.classList.contains('fades'), 'fades as soon as the setting changes');
+    store.replaceData({ ...store.data, cards: [card('a')], view: view({ cards: ['a'] }) });
+    const el = await until(() => $('.view .acard'), 'the view');
+    const weather = getComputedStyle($('#weather'));
+    expect(weather.translate === 'none' && weather.filter === 'none', `pieces only fade, got ${weather.translate} ${weather.filter}`);
+    const inward = anim(el);
+    expect(inward.startsWith('gh-fade ') && anim($('.ac-text', el)).startsWith('none '), `the card fades in as one, got ${inward} and ${anim($('.ac-text', el))} inside`);
+    store.replaceData({ ...store.data, view: null });
+    await until(() => $('.view.leaving'), 'leaving');
+    expect(anim(el) === inward.replace('gh-fade', 'gh-fade-out') && anim($('.ac-text', el)).startsWith('none '), `and out the same way, got ${anim(el)} and ${anim($('.ac-text', el))} inside`);
+    await until(() => !d.body.classList.contains('viewing'), 'view over');
+    w.__ghReduceMotion(false);
+    expect(!d.body.classList.contains('fades'), 'motion is back');
+    // Low performance also drops the frosted glass on the large view cards.
+    saveSettings({ appearance: { ...settings.appearance, lowPerformance: true } });
+    store.replaceData({ ...store.data, view: view({ cards: ['a'] }) });
+    const big = await until(() => $('.view .acard'), 'the view again');
+    expect(getComputedStyle(big).backdropFilter === 'none', `no backdrop blur, got ${getComputedStyle(big).backdropFilter}`);
+    store.replaceData({ ...store.data, cards: [], view: null });
+    await until(() => !d.body.classList.contains('viewing'), 'view over');
+    saveSettings({ appearance: { ...settings.appearance, lowPerformance: false } });
+  }],
+
+  ['A page opened during a view shows it at once', async () => {
+    const store = await modules('store');
+    store.replaceData({ ...store.data, cards: [card('m')], view: view({ id: 'r', cards: ['m'] }) });
+    await load();
+    await until(() => d.body.classList.contains('view-on') && $('.view .acard[data-id="m"]'), 'the view on load');
+    const weather = $('#weather');
+    expect(getComputedStyle(weather).opacity === '0' && !d.getAnimations().some((a) => a.effect?.target === weather), 'hidden at once: the dashboard never showed first');
+    click(byText('.view-back', 'Back to my dashboard'));
+    await until(() => !d.body.classList.contains('viewing'), 'back to the dashboard');
+    const s = await modules('store');
+    s.replaceData({ ...s.data, cards: [] });
+  }],
+
+  ['Ending a view names it, so an end that races a newer view leaves the newer one', async () => {
+    const b = await withBridge({ state: { cards: [card('m')], view: view({ id: 'old', cards: ['m'] }) } });
+    await until(() => d.body.classList.contains('view-on') && $('.view .acard[data-id="m"]'), 'the view');
+    click(byText('.view-back', 'Back to my dashboard'));
+    await until(() => b.events.some((e) => e.type === 'view-ended' && e.viewId === 'old' && e.by === 'person'), 'the bridge hears which view ended');
+    expect(b.ops.some((o) => o.type === 'view.end' && o.viewId === 'old' && o.startedAt) && !b.state.view, 'view.end names the view and its showing');
+    b.push({ view: view({ id: 'new', cards: ['m'] }) });
+    await until(() => d.body.classList.contains('view-on'), 'a newer view');
+    await w.fetch(`${w.location.origin}/api/ops`, { method: 'POST', body: JSON.stringify({ op: { type: 'view.end', viewId: 'old' } }) });
+    expect(b.state.view?.id === 'new' && b.events.filter((e) => e.type === 'view-ended').length === 1, 'a late end for the old view leaves the new one');
+    await w.fetch(`${w.location.origin}/api/ops`, { method: 'POST', body: JSON.stringify({ op: { type: 'view.end', viewId: 'new', startedAt: '2020-01-01T00:00:00.000Z' } }) });
+    expect(b.state.view?.id === 'new', 'an end for an earlier showing of the same id leaves this one');
+    b.push({ cards: [], view: null });
+    await until(() => !d.body.classList.contains('viewing'), 'view over');
+    b.stop();
+    await load();
+    await until(() => $('.settings-btn') && !w.__ghBridge.on, 'the dashboard without the bridge');
+  }],
+
+  ['A view ended while the bridge is away stays ended, and the bridge hears when it is back', async () => {
+    const b = await withBridge({ state: { cards: [card('m')], view: view({ id: 'away', cards: ['m'] }) } });
+    await until(() => d.body.classList.contains('view-on') && $('.view .acard[data-id="m"]'), 'the view');
+    b.setUp(false);
+    await until(() => !b.connected, 'the bridge gone');
+    click(byText('.view-back', 'Back to my dashboard'));
+    await until(() => !d.body.classList.contains('viewing'), 'the dashboard back');
+    expect(b.state.view?.id === 'away' && !b.ops.some((o) => o.type === 'view.end'), 'the bridge has not heard yet');
+    b.setUp(true);
+    await until(() => b.connected && !b.state.view, 'the bridge hears on reconnect', 20_000);
+    expect(b.events.some((e) => e.type === 'view-ended' && e.viewId === 'away' && e.by === 'person'), 'ended by the person');
+    expect(!d.body.classList.contains('viewing') && !w.localStorage.getItem('gh.viewEnd'), 'it never came back, and nothing is left waiting');
+    b.push({ cards: [] });
+    b.stop();
+    await load();
+    await until(() => $('.settings-btn') && !w.__ghBridge.on, 'the dashboard without the bridge');
+  }],
+
+  ['Settings > Agents: without a bridge, a calm line leads to Connections', async () => {
+    await agentsSection();
+    const off = await until(() => byText('.settings-body .rt-empty', "Your bridge isn't connected"), 'the calm line');
+    expect(!$('.settings-body .wishes') && !$('.settings-body .pr') && !$('.settings-body .rt-list'), 'no dead form');
+    click(byText('.btn', 'Open Connections', off));
+    await until(() => $('#settings nav [data-s="connections"]').classList.contains('on') && $('.settings-body h2').textContent === 'Connections', 'Connections');
+    key('Escape');
+    await until(() => $('#settings').hidden, 'settings closed', 2000);
+  }],
+
+  ['Settings > Agents: the routine reads in plain words; pause and delete reach the bridge', async () => {
+    const b = await withBridge({ state: { routine: { owner: 'ChatGPT', items: ROUTINE, lastCheckIn: Date.now() - 600_000, staleSince: 0 } } });
+    await agentsSection();
+    const row = (id) => $(`.settings-body .rt-item[data-id="${id}"]`);
+    await until(() => $$('.settings-body .rt-item').length === 3, 'three rows');
+    expect($('.rt-head').textContent.includes('ChatGPT keeps your routine') && $('.rt-head').textContent.includes('Last check-in'), `owner and check-in, got ${$('.rt-head').textContent}`);
+    expect($('.rt-when', row('morning')).textContent.startsWith('Weekdays at 7:30 AM') && $('.rt-what', row('morning')).textContent === 'Morning update: meetings and the top three', 'the morning row');
+    expect($('.rt-when', row('board')).textContent.startsWith('Weekdays, every 30 minutes from 9:00 AM to 5:30 PM'), `the board row, got ${$('.rt-when', row('board')).textContent}`);
+    expect(row('week').classList.contains('paused') && !$('.switch', row('week')).checked, 'a paused item reads paused');
+    expect($('.rt-what', row('week')).textContent.includes('<img') && !$('.settings-body img') && !w.__pwned, 'agent text stays text');
+    expect($('.rt-late').hidden && $('.rt-empty').hidden, 'nothing overdue, not empty');
+    expect(!byText('.toast', 'keeps your routine'), 'no owner toast on page load');
+    const morning = row('morning');
+    click($('.switch', morning));
+    await until(() => b.ops.some((o) => o.type === 'routine.pause' && o.id === 'morning' && o.enabled === false), 'pause op');
+    await until(() => b.state.routine.items.find((x) => x.id === 'morning').enabled === false, 'paused on the bridge');
+    expect(row('morning') === morning && morning.classList.contains('paused'), 'the same row quiets down');
+    click($('.switch', morning));
+    await until(() => b.ops.some((o) => o.type === 'routine.pause' && o.id === 'morning' && o.enabled === true) && !morning.classList.contains('paused'), 'resumed');
+    const board = row('board');
+    click($('.icon-btn', board));
+    await until(() => b.ops.some((o) => o.type === 'routine.delete' && o.id === 'board'), 'delete op');
+    expect(board.classList.contains('leaving'), 'the row leaves gracefully');
+    await until(() => !board.isConnected && !b.state.routine.items.some((x) => x.id === 'board'), 'gone here and on the bridge');
+    expect(byText('.toast', 'Deleted'), 'a note on delete');
+    const { settings, saveSettings } = await modules('store');
+    saveSettings({ clock24: true });
+    click('#settings nav [data-s="agents"]');
+    await until(() => $('.rt-when', row('morning'))?.textContent.startsWith('Weekdays at 07:30'), '24-hour times');
+    saveSettings({ clock24: false });
+    click('#settings nav [data-s="agents"]');
+    expect(!settings.clock24, '12-hour clock again');
+  }],
+
+  ['Settings > Agents: wishes save, and a quiet line shows when the agent is overdue', async () => {
+    const b = w.__ghBridge;
+    const input = await until(() => $('.settings-body .wishes'), 'the wishes field');
+    const save = byText('.settings-body .day-foot .btn', 'Save');
+    expect(save.disabled, 'nothing to save yet');
+    const text = 'A morning update at 7:30, my work board during the day and a wrap-up at 6.';
+    type(input, text, false);
+    expect(!save.disabled, 'save is ready after typing');
+    click(save);
+    await until(() => b.state.wishes.text === text && b.ops.some((o) => o.type === 'wishes.set' && o.text === text), 'wishes on the bridge');
+    await until(() => save.disabled && $('.day-note').textContent.startsWith('Saved'), 'saved');
+    type(input, 'x'.repeat(1900), false);
+    expect($('.day-note').textContent === '100 characters left' && input.maxLength === 2000, 'a counter near the limit');
+    type(input, text, false);
+    b.push({ wishes: { text: 'Set during onboarding', updatedAt: Date.now() } });
+    await until(() => input.value === 'Set during onboarding', 'a change from elsewhere fills the field');
+    type(input, 'My own draft', false);
+    b.push({ wishes: { text: 'Another change', updatedAt: Date.now() } });
+    await sleep(150);
+    expect(input.value === 'My own draft', 'never over a draft');
+    const late = $('.settings-body .rt-late');
+    b.push({ routine: { ...b.state.routine, lastCheckIn: new Date().setHours(0, 5, 0, 0), staleSince: Date.now() - 3 * 3_600_000 } });
+    await until(() => !late.hidden && late.textContent.startsWith("ChatGPT hasn't checked in since 12:05 AM."), `the overdue line, got ${late.textContent}`);
+    expect(![...d.querySelectorAll('body *')].some((el) => !el.closest('#settings') && !el.children.length && el.textContent.includes('checked in')), 'never on the main screen');
+    b.checkIn();
+    await until(() => late.hidden, 'gone after a check-in');
+    b.push({ routine: { ...b.state.routine, lastCheckIn: 0, staleSince: new Date().setHours(0, 30, 0, 0) } });
+    await until(() => !late.hidden && late.textContent === "ChatGPT hasn't checked in yet, and something has been due since 12:30 AM.", `never checked in, got ${late.textContent}`);
+    b.checkIn();
+  }],
+
+  ['Settings > Agents: an empty routine points at the prompt; a new keeper gets a quiet toast, the first does not', async () => {
+    const b = w.__ghBridge;
+    b.push({ routine: { owner: '', items: [], lastCheckIn: 0, staleSince: 0 } });
+    const empty = $('.settings-body .rt-empty');
+    await until(() => !empty.hidden && $('.rt-head').hidden && !$$('.settings-body .rt-item').length, 'the empty state');
+    expect(empty.textContent.includes('No routine yet') && empty.textContent.includes('prompt below'), 'it points at the prompt');
+    const { settings, saveSettings } = await modules('store');
+    saveSettings({ appearance: { ...settings.appearance, lowPerformance: true } });
+    b.setRoutine(ROUTINE.filter((x) => x.id !== 'board'), 'ChatGPT');
+    await until(() => $$('.settings-body .rt-item.arrive').length === 2 && empty.hidden, 'rows arrive');
+    expect(getComputedStyle($('.settings-body .rt-item')).animationName === 'gh-fade', 'low performance: they only fade in');
+    saveSettings({ appearance: { ...settings.appearance, lowPerformance: false } });
+    await sleep(150);
+    expect(!byText('.toast', 'keeps your routine'), 'no toast for the first routine');
+    b.setRoutine(ROUTINE.filter((x) => x.id !== 'board'), 'Claude');
+    const t = await until(() => byText('.toast', 'Claude now keeps your routine'), 'the owner toast');
+    expect(t.classList.contains('ai'), 'a quiet agent toast');
+    await until(() => $('.rt-head').textContent.includes('Claude keeps your routine'), 'the new keeper');
+    const { routineList } = await modules('settings');
+    const readOnly = routineList(undefined, { manage: false });
+    expect($$('.rt-item', readOnly).length === 2 && !$('.switch, .icon-btn', readOnly) && readOnly.textContent.includes('Sundays at 6:00 PM'), 'a read-only list for onboarding');
+  }],
+
+  ['Settings > Agents: the prompt copies for both forms, asking once for the public address', async () => {
+    const b = w.__ghBridge;
+    const copied = [];
+    Object.defineProperty(w.navigator, 'clipboard', { configurable: true, value: { writeText: async (text) => { copied.push(text); } } });
+    const [tools, commands] = $$('.settings-body .pr');
+    click($('.btn', tools));
+    await until(() => copied.length === 1 && byText('.btn', 'Copied', tools) && byText('.toast', 'Paste it into a new chat'), 'tools prompt copied');
+    expect(copied[0].includes('check_in') && !copied[0].includes('Bearer'), 'the tools form');
+    b.set({ refuse: "That address doesn't reach this bridge" });
+    click($('.btn', commands));
+    const box = await until(() => !$('.pa-box', commands).hidden && $('.pa-box', commands), 'asks for the public address');
+    expect(copied.length === 1, 'nothing copied without the address');
+    type($('input', box), 'not an address');
+    await until(() => $('.pa-error', box).textContent.startsWith('Use the https address'), 'a bad address');
+    type($('input', box), 'https://sams-mac.example.ts.net');
+    await until(() => $('.pa-error', box).textContent === "That address doesn't reach this bridge", "the bridge's own words");
+    expect(!b.publicUrl, 'not saved');
+    b.set({ refuse: '' });
+    click(byText('.btn', 'Save and copy', box));
+    await until(() => copied.length === 2, 'commands prompt copied');
+    expect(b.publicUrl === 'https://sams-mac.example.ts.net' && copied[1].includes(`${b.publicUrl}/api/tools`) && copied[1].includes('Bearer test-agent-key'), 'saved, and the commands form copied');
+    expect(box.hidden && byText('.toast', 'agent key') && !d.body.textContent.includes('test-agent-key'), 'confirmed, and the key never shows');
+    await sleep(100);
+    click($('.btn', commands));
+    await until(() => copied.length === 3, 'copies straight away now');
+    expect(b.requests.filter((r) => r.path === '/api/agent-prompt?form=commands').length === 3, 'every copy asks the bridge');
+  }],
+
+  ['Settings > Agents: the saved public address shows quietly on the cloud row and changes through the same check', async () => {
+    const b = w.__ghBridge;
+    const copied = [];
+    Object.defineProperty(w.navigator, 'clipboard', { configurable: true, value: { writeText: async (text) => { copied.push(text); } } });
+    click('#settings nav [data-s="agents"]');   // drawn again, as when Settings opens
+    const commands = await until(() => $$('.settings-body .pr')[1], 'the cloud agent row');
+    const where = await until(() => !$('.pa-where', commands).hidden && $('.pa-where', commands), 'the address under its title');
+    const box = $('.pa-box', commands);
+    expect(where.textContent.includes('sams-mac.example.ts.net') && !where.textContent.includes('this computer') && box.hidden, `the address, and no field in the way, got ${where.textContent}`);
+    click(byText('.pa-change', 'Change', where));
+    expect(!box.hidden && $('input', box).value === 'https://sams-mac.example.ts.net', 'Change opens the field with the address in it');
+    type($('input', box), 'https://sams-mini.example.ts.net');
+    await until(() => copied.length === 1 && b.publicUrl === 'https://sams-mini.example.ts.net', 'checked, saved and copied');
+    expect(copied[0].includes('https://sams-mini.example.ts.net/api/tools') && box.hidden && where.textContent.includes('sams-mini.example.ts.net'), 'the new address everywhere');
+    click(byText('.pa-change', 'Change', where));
+    type($('input', box), 'http://localhost:7788');
+    await until(() => b.publicUrl === 'http://localhost:7788' && where.textContent.includes('works only for an agent on this computer'), 'a local address says so');
+    click(byText('.pa-change', 'Change', where));
+    type($('input', box), 'https://sams-mac.example.ts.net');
+    await until(() => b.publicUrl === 'https://sams-mac.example.ts.net' && copied.length === 3, 'back to the first address');
+  }],
+
+  ['Settings > Agents: an unsaved draft of your day survives the bridge going and coming back', async () => {
+    const b = w.__ghBridge;
+    type(await until(() => $('.settings-body .wishes'), 'the wishes field'), 'My unsaved plan for the mornings', false);
+    b.setUp(false);
+    await until(() => byText('.settings-body .rt-empty', "Your bridge isn't connected"), 'the calm line');
+    b.setUp(true);
+    (await modules('bridge')).reconnect();   // look now rather than at the next quiet check
+    const input = await until(() => $('.settings-body .wishes'), 'back with the bridge', 20_000);
+    expect(input.value === 'My unsaved plan for the mornings' && !byText('.settings-body .day-foot .btn', 'Save').disabled, `the draft is still there, got "${input.value}"`);
+    type(input, b.state.wishes.text, false);   // nothing left unsaved for the next test
+  }],
+
+  ['Settings > Agents: a pause the bridge could not take stays paused, and is sent again', async () => {
+    const b = w.__ghBridge;
+    const store = await modules('store');
+    const row = await until(() => $('.settings-body .rt-item[data-id="morning"]'), 'the morning row');
+    expect(!row.classList.contains('paused'), 'on to start');
+    b.set({ failOps: true });
+    const asked = b.requests.length;
+    click($('.switch', row));
+    await until(() => b.requests.slice(asked).some((r) => r.path === '/api/ops'), 'the bridge was asked');
+    await sleep(100);
+    b.push({ routine: { ...b.state.routine } });   // any state it sends still has the item on
+    await sleep(300);
+    expect(row.classList.contains('paused') && !$('.switch', row).checked && !store.data.routine.items.find((x) => x.id === 'morning').enabled, 'it never flips back');
+    expect(w.localStorage.getItem('gh.opQueue')?.includes('routine.pause'), 'kept to send again');
+    b.set({ failOps: false });
+    await until(() => !b.state.routine.items.find((x) => x.id === 'morning').enabled && !w.localStorage.getItem('gh.opQueue'), 'sent again and taken', 10_000);
+    click($('.switch', row));
+    await until(() => b.state.routine.items.find((x) => x.id === 'morning').enabled && !row.classList.contains('paused'), 'on again');
+  }],
+
+  ['Settings > Agents: when the bridge quits the calm line shows, and it comes back by itself', async () => {
+    const b = w.__ghBridge;
+    b.setUp(false);
+    await until(() => byText('.settings-body .rt-empty', "Your bridge isn't connected"), 'the calm line');
+    b.setUp(true);
+    await until(() => $('.settings-body .wishes') && $('.settings-body .rt-list'), 'back with the bridge', 20_000);
+    key('Escape');
+    await until(() => $('#settings').hidden, 'settings closed', 2000);
+    const errors = (w.__ghErrors || []).filter((e) => !/AudioContext|play\(\) failed|NotAllowedError/i.test(e));
+    expect(!errors.length, `Errors: ${errors.join(' | ')}`);
+    b.stop();
+    await load();
+    expect(!w.__ghBridge.on, 'the pretend bridge is off again');
+  }],
+
+  // ---------- Onboarding ----------
+  ['Onboarding: forward and back through the scenes keeps every choice and applies it', async () => {
+    localStorage.clear();
+    await load();
+    const { settings } = await modules('store');
+    const input = await until(() => $('.ob .ob-name'), 'the welcome');
+    expect($('.ob-back').classList.contains('gone') && $('.ob-skip').classList.contains('gone'), 'no Back or Skip before the name');
+    expect(d.activeElement === input, 'focus on the name');
+    expect($$('.ob-hello .ob-word').length === 5, 'the words rise in one by one');
+    key('Enter', input);
+    await sleep(200);
+    expect($('.ob-s-welcome') && !settings.name, 'the name is required');
+    type(input, 'Sam');
+    await until(() => $('.ob-s-screen') && !$('.ob-scene.leaving'), 'your screen');
+    expect(settings.name === 'Sam' && settings.onboarding.started && settings.onboarding.step === 1, 'saved as it goes');
+    expect($('.ob-dot.now') === $$('.ob-dot')[1] && $$('.ob-dot.done').length === 1, 'the progress line moves');
+    expect(d.activeElement === $('.ob-slot button.on'), 'focus on the slot choice');
+    const tile = (name) => byText('.ob-tile', name);
+    expect(tile('Tasks').getAttribute('aria-pressed') === 'true' && tile('Bus times').getAttribute('aria-pressed') === 'false', "today's defaults start on");
+    click(byText('.ob-slot button', 'Top three'));
+    click(tile('Weather'));
+    click(tile('Focus'));
+    expect(settings.below.mode === 'top' && !settings.show.weather && !settings.show.focusButton && !settings.show.focusStat, 'slot and tiles saved');
+    click(tile('Bus times'));
+    const bus = $('.ob-bus');
+    expect(settings.show.transit && !bus.hidden && d.activeElement === $('input', bus), 'bus times opens a stop search');
+    type($('input', bus), 'Vairo', false);
+    click(await until(() => byText('.ob-results button', 'Vairo Blvd at The Pointe Inbound'), 'stop results'));
+    await until(() => settings.transit.stop === 511 && $('.ob-picked').textContent.includes('Vairo Blvd at The Pointe Inbound'), 'the stop saved');
+    click('.ob-cta');
+    await until(() => $('.ob-s-look') && !$('.ob-scene.leaving'), 'make it yours');
+    expect($$('.ob-font-sample').every((el) => /^Good \w+, Sam\.$/.test(el.textContent)), 'each font shows your greeting');
+    click(byText('.ob-theme', 'Light'));
+    click(byText('.ob-font', 'Modern'));
+    click(byText('.ob-region', 'Pennsylvania'));
+    expect(settings.appearance.theme === 'light' && d.body.classList.contains('theme-light'), 'the theme applies live');
+    expect(settings.appearance.font === 'modern' && d.documentElement.style.getPropertyValue('--display').includes('Manrope'), 'the font applies live');
+    expect(settings.photos.region === 'pa', 'photos from Pennsylvania');
+    await until(() => $('.ob-photo.show')?.style.backgroundImage.includes('Golden_Eagle'), 'the background moves to a Pennsylvania photo');
+    click('.ob-back');
+    await until(() => $('.ob-s-screen') && !$('.ob-scene.leaving'), 'back to your screen');
+    expect($('.ob-s-screen').style.getPropertyValue('--dir') === '-1', 'back reverses the direction');
+    expect(byText('.ob-slot button', 'Top three').classList.contains('on') && tile('Weather').getAttribute('aria-pressed') === 'false'
+      && tile('Bus times').classList.contains('on') && !$('.ob-bus').hidden && $('.ob-picked').textContent.includes('Vairo'), 'choices kept');
+    key('Enter', $('.ob-tile'));   // Enter on a control presses it; it doesn't move on
+    key('Enter');
+    await until(() => $('.ob-s-look') && !$('.ob-scene.leaving'), 'Enter continues');
+    expect(byText('.ob-theme', 'Light').getAttribute('aria-pressed') === 'true' && byText('.ob-font', 'Modern').classList.contains('on'), 'look kept');
+    click('.ob-cta');
+    await until(() => $('.ob-s-agent') && byText('.ob-bstate', 'Start your bridge'), 'bring your agent, no bridge yet');
+    expect(settings.onboarding.step === 3, 'the scene is remembered');
+  }],
+
+  ['Onboarding: a reload resumes the scene you were on; the dashboard stays out of reach', async () => {
+    await load();
+    await until(() => $('.ob-s-agent'), 'back on bring your agent');
+    expect(!$('.ob-s-welcome') && $('.ob-back') && !$('.ob-back').classList.contains('gone'), 'not from the start');
+    expect($('#app').inert && $('#settings').inert, 'the dashboard behind it is inert');
+    for (const k of ['k', ',', 't', 'f', 'n', '/']) key(k);
+    await sleep(150);
+    expect($('#settings').hidden && !$('.tasks-pop.open') && $('#board').hidden && !d.body.classList.contains('focus-mode'), 'shortcuts do nothing');
+    const { settings } = await modules('store');
+    expect(settings.appearance.theme === 'light' && settings.transit.stop === 511, 'choices survived the reload');
+  }],
+
+  ['Onboarding without a bridge: a start-your-bridge card, Later skips ahead, the dashboard assembles', async () => {
+    const copied = [];
+    Object.defineProperty(w.navigator, 'clipboard', { configurable: true, value: { writeText: async (text) => { copied.push(text); } } });
+    const card = $('.ob-panel');
+    expect(byText('.ob-cmd', 'npm run bridge', card) && card.textContent.includes('npm run mac-setup') && byText('.ob-btn', 'Check again', card), 'the one command, the Mac setup, Check again');
+    expect($('.ob-cta').disabled, 'no continuing without a bridge');
+    click($('.ob-cmd .icon-btn'));
+    await until(() => copied[0] === 'npm run bridge', 'the command copies');
+    click(byText('.ob-link', 'Use a different bridge'));
+    expect(!$('.ob-custom').hidden && $$('.ob-custom input').length === 2, 'address and token behind a link');
+    const seen = new Set();
+    const watch = new w.MutationObserver(() => $$('.ob-scene').forEach((el) => seen.add(el.className)));
+    watch.observe(d.body, { childList: true, subtree: true });
+    click(byText('.ob-link', 'Later'));
+    const piece = await until(() => $('.ob-rise'), 'the dashboard assembles', 6000);
+    expect(getComputedStyle(piece).animationName.startsWith('ob-rise'), 'pieces rise in');
+    expect($('.ob-finale').textContent.replace(/\s+/g, ' ').trim() === 'Welcome, Sam.', 'welcome');
+    await until(() => !$('.ob'), 'setup ends', 8000);
+    watch.disconnect();
+    expect(![...seen].some((c) => /ob-s-(day|hand)/.test(c)), 'your day and the prompt are skipped');
+    expect(!$('.ob-rise') && !$('#app').inert, 'the dashboard is back to normal');
+    const { settings } = await modules('store');
+    expect(settings.onboarding.done && $('#weather').classList.contains('off') && !$('[data-widget="transit"]').classList.contains('off')
+      && $('.below-switch [data-mode="top"]').classList.contains('on'), 'choices show on the dashboard');
+  }],
+
+  ['Onboarding with a bridge: found when it starts, wishes reach it, the prompt copies with the key hidden, the first check-in shows', async () => {
+    const before = await modules('store');
+    before.saveSettings({ appearance: { ...before.settings.appearance, theme: 'dark' }, onboarding: { done: false, started: true, step: 3, agent: '', publicUrl: '' } });
+    w.__ghBridge.start({ up: false, token: 'sam-token' });
+    await load();
+    const b = w.__ghBridge;
+    const { settings } = await modules('store');
+    await until(() => byText('.ob-bstate', 'Start your bridge'), 'not running yet');
+    b.setUp(true);
+    const token = await until(() => byText('.ob-bstate', 'needs its access token') && $('.ob-bbody input[type="password"]'), 'it asks for the token', 8000);
+    type(token, 'sam-token');
+    await until(() => byText('.ob-bstate', 'Bridge running') && b.connected, 'found and connected', 8000);
+    const go = $('.ob-cta');
+    expect(!go.disabled && byText('.ob-form', 'Tools').classList.contains('on'), 'Tools by default, ready');
+    click(byText('.ob-form', 'Commands'));
+    const box = $('.ob-pub');
+    expect(!box.hidden && go.disabled, 'commands asks for the public address first');
+    type($('input', box), 'not an address');
+    await until(() => $('.ob-msg', box).textContent.startsWith('Use the https address'), 'a bad address');
+    b.set({ refuse: "That address doesn't reach this bridge" });
+    type($('input', box), 'https://sams-mac.example.ts.net');
+    await until(() => $('.ob-msg', box).textContent === "That address doesn't reach this bridge", "the bridge's own words");
+    expect(!b.publicUrl && go.disabled, 'not saved');
+    b.set({ refuse: '' });
+    click(byText('.ob-btn', 'Check and save', box));
+    await until(() => b.publicUrl === 'https://sams-mac.example.ts.net' && $('.ob-msg.ok', box) && !go.disabled, 'saved on the bridge');
+    expect(settings.onboarding.agent === 'commands', 'the way it connects is kept');
+    click(go);
+    const wish = await until(() => $('.ob-s-day .ob-wish'), 'your day');
+    click(byText('.ob-chip', 'Morning update when I start'));
+    expect(wish.value === 'Morning update when I start' && byText('.ob-chip', 'Morning update').classList.contains('on'), 'a chip adds a line');
+    await until(() => b.ops.some((o) => o.type === 'wishes.set' && o.text === 'Morning update when I start'), 'saved to the bridge');
+    click(byText('.ob-chip', 'Evening wrap-up'));
+    type(wish, `${wish.value}\nAnd my work board from 9 to 5.`, false);
+    await until(() => b.state.wishes.text === 'Morning update when I start\nEvening wrap-up\nAnd my work board from 9 to 5.', 'typed words saved too');
+    click(byText('.ob-chip', 'Evening wrap-up'));
+    expect(!wish.value.includes('Evening wrap-up'), 'tapping again takes the line out');
+    click('.ob-cta');
+    const prompt = await until(() => $('.ob-s-hand .ob-prompt-text')?.textContent.includes('Bearer') && $('.ob-prompt-text'), 'the prompt', 6000);
+    await until(() => b.state.wishes.text === 'Morning update when I start\nAnd my work board from 9 to 5.', 'the last change saved on the way out');
+    expect(prompt.textContent.includes('Bearer •••') && !d.documentElement.outerHTML.includes('test-agent-key'), 'the key is masked, and nowhere in the page');
+    expect(!JSON.stringify(localStorage).includes('test-agent-key'), 'nor in storage');
+    const copied = [];
+    Object.defineProperty(w.navigator, 'clipboard', { configurable: true, value: { writeText: async (text) => { copied.push(text); } } });
+    click(byText('.ob-prompt .ob-btn', 'Copy'));
+    await until(() => copied.length === 1 && byText('.ob-prompt .ob-btn', 'Copied'), 'copied');
+    expect(copied[0].includes('Bearer test-agent-key') && copied[0].includes(`${b.publicUrl}/api/tools`), 'the real prompt is copied');
+    const live = $('.ob-live');
+    expect(live.textContent.includes('Waiting for your agent’s first check-in') && $('.ob-beacon', live), 'waiting, quietly alive');
+    b.setRoutine(ROUTINE, 'ChatGPT');
+    b.checkIn('ChatGPT');
+    await until(() => byText('.ob-live b', 'ChatGPT set up a routine of 3 items') && $$('.ob-live .rt-item').length === 3, 'the routine arrives');
+    expect(live.classList.contains('arrived') && live.textContent.includes('Weekdays at 7:30 AM') && !$('.ob-live .switch'), 'in plain words, read-only');
+    expect(!$('.ob img') && !w.__pwned, 'agent text stays text');
+    click(byText('.ob-cta', 'Done'));
+    await until(() => !$('.ob'), 'done', 8000);
+    expect(settings.onboarding.done, 'finished');
+  }],
+
+  ['Onboarding reads whole and fits: long names, quiet focus, a balanced bridge panel, and Done in reach at 1280x720', async () => {
+    const before = await modules('store');
+    // Low performance: plain fades and an instant scroll, so the end state is there to measure under headless time.
+    before.saveSettings({ name: 'Alexandra Montgomery-Whitfield', appearance: { ...before.settings.appearance, theme: 'dark', lowPerformance: true }, onboarding: { done: false, started: true, step: 2, agent: '', publicUrl: '' } });
+    w.__ghBridge.start();
+    await load();
+    frame.style.width = '1280px'; frame.style.height = '720px';
+    try {
+      const b = w.__ghBridge;
+      const box = (el) => el.getBoundingClientRect();
+      await until(() => $('.ob-s-look') && !$('.ob-scene.leaving') && $$('.ob-font-sample').length, 'make it yours');
+      for (const el of $$('.ob-font-sample')) {
+        expect(/^Good \w+, Alexandra Montgomery-Whitfield\.$/.test(el.textContent) && el.scrollWidth <= el.clientWidth + 1 && box(el).bottom <= box(el.closest('button')).bottom,
+          `the whole greeting shows in ${el.nextSibling.textContent}`);
+      }
+      // A choice focused by the page shows no ring; one reached with Tab does.
+      const focused = await until(() => d.activeElement?.closest('.ob') && d.activeElement, 'a choice in focus');
+      expect(w.getComputedStyle(focused).outlineStyle === 'none', 'no ring on a choice the page focused');
+      key('Tab', focused);
+      expect($('.ob').classList.contains('keys'), 'rings once the keyboard moves focus');
+      $('.ob').dispatchEvent(new w.PointerEvent('pointerdown', { bubbles: true }));
+      expect(!$('.ob').classList.contains('keys'), 'and none again after a click');
+      click('.ob-cta');
+      await until(() => byText('.ob-bstate', 'Bridge running') && $('.ob-panel.is-ok') && !$('.ob-scene.leaving'), 'bring your agent, with the bridge');
+      await sleep(900);
+      settle();
+      const [left, right] = $$('.ob-s-agent .ob-panel');
+      const mark = $('.ob-bstate', left);
+      expect(Math.abs(box(mark).left + box(mark).width / 2 - (box(left).left + box(left).width / 2)) < 2, 'the running mark sits in the middle of its panel');
+      const foot = $('.ob-panel-foot', right);
+      expect(box(right).bottom - box(foot).bottom < 40, `the note sits at the foot of its panel, ${Math.round(box(right).bottom - box(foot).bottom)}px above`);
+      click('.ob-cta');
+      const wish = await until(() => $('.ob-s-day .ob-wish'), 'your day');
+      key('Tab', wish);
+      wish.focus();
+      expect(w.getComputedStyle(wish).outlineStyle === 'none', 'the wish box shows focus with its border, not a ring');
+      click(byText('.ob-chip', 'Morning update when I start'));
+      click('.ob-cta');
+      const text = await until(() => $('.ob-s-hand .ob-prompt-text')?.textContent.includes('check_in') && !$('.ob-scene.leaving') && $('.ob-prompt-text'), 'hand it to your agent', 6000);
+      text.textContent = 'The real prompt runs to about a hundred lines. '.repeat(120);   // as long as the real one
+      b.setRoutine([...ROUTINE.slice(0, 2), routineItem('top', '0 10-17 * * 1-5', 'Refresh the top three every hour'),
+        routineItem('midday', '30 12 * * 1-5', 'Midday check-in: what moved, what is left'), routineItem('wrap', '0 18 * * 1-5', 'Evening wrap-up')], 'ChatGPT');
+      b.checkIn('ChatGPT');
+      await until(() => $$('.ob-live .rt-item').length === 5, 'five items arrive');
+      await sleep(1600);
+      settle();
+      d.getAnimations().filter((a) => a.effect?.getTiming().iterations !== Infinity).forEach((a) => a.finish());
+      expect($('.ob-steps').classList.contains('arrived') && $('.ob-prompt-text').clientHeight <= 96, 'the steps fold away and the prompt gets smaller');
+      const done = byText('.ob-cta', 'Done');
+      const seen = () => box(done).top >= 0 && box(done).bottom <= w.innerHeight;
+      await until(seen, 'Done scrolls into view', 3000).catch(() => {});
+      expect(seen(), `Done is on screen, at ${Math.round(box(done).top)} to ${Math.round(box(done).bottom)} of ${w.innerHeight}, scrolled ${$('.ob-stage')?.scrollTop}`);
+    } finally { frame.style.width = '1440px'; frame.style.height = '900px'; }
+  }],
+
+  ['Onboarding: words typed while the bridge is away reach it when it is back, never flashing back; the prompt comes by itself', async () => {
+    const store = await modules('store');
+    const NEW = 'New wishes, written while the bridge was away';
+    store.saveSettings({ onboarding: { done: false, started: true, step: 4, agent: 'tools', publicUrl: '' } });
+    w.__ghBridge.start({ state: { wishes: { text: 'Old wishes', updatedAt: Date.now() - 60_000 } } });
+    await load();
+    await until(() => w.__ghBridge.connected, 'connected');
+    await load();   // so the scene starts from the words on the bridge
+    const b = w.__ghBridge;
+    const wish = await until(() => b.connected && $('.ob-s-day .ob-wish')?.value === 'Old wishes' && $('.ob-s-day .ob-wish'), 'your day, as the bridge has it');
+    const { data, on } = await modules('store');
+    const seen = [];
+    const off = on('data', (x) => seen.push(x.wishes.text));
+    b.setUp(false);
+    await until(() => !b.connected, 'the bridge gone');
+    type(wish, NEW, false);
+    click('.ob-cta');
+    const box = await until(() => byText('.ob-s-hand .ob-prompt-text', "isn't answering"), 'no prompt while it is away', 6000);
+    expect((await modules('store')).data.wishes.text === NEW && b.state.wishes.text === 'Old wishes', 'kept here; the bridge has not heard yet');
+    b.setUp(true);
+    (await modules('bridge')).reconnect();
+    await until(() => b.connected && b.state.wishes.text === NEW, 'the bridge hears once it is back', 20_000);
+    await until(() => box.textContent.includes('check_in') && !byText('.ob-prompt .ob-btn', 'Copy').disabled, 'the prompt comes by itself');
+    await sleep(200);
+    off();
+    expect((await modules('store')).data.wishes.text === NEW && !seen.includes('Old wishes'), `never back to the old words, saw ${JSON.stringify(seen)}`);
+    expect(!w.localStorage.getItem('gh.opQueue') && data, 'nothing left waiting');
+  }],
+
+  ['Onboarding at 1280x720: no scene scrolls; the address box comes at once, and a local address says it only works here', async () => {
+    const store = await modules('store');
+    store.saveSettings({ appearance: { ...store.settings.appearance, lowPerformance: false }, show: { ...store.settings.show, transit: false }, onboarding: { done: false, started: true, step: 1, agent: 'tools', publicUrl: '' } });
+    await load();
+    frame.style.width = '1280px'; frame.style.height = '720px';
+    const fits = async (what) => {
+      await sleep(1100);
+      d.getAnimations().filter((a) => a.timeline === d.timeline && a.effect?.getTiming().iterations !== Infinity).forEach((a) => a.finish());
+      const s = $('.ob-stage');
+      expect(s.scrollHeight <= s.clientHeight + 1, `${what} fits without scrolling, ${s.scrollHeight - s.clientHeight}px over`);
+    };
+    try {
+      await until(() => $('.ob-s-screen') && !$('.ob-scene.leaving'), 'your screen');
+      await fits('Your screen');
+      click('.ob-cta');
+      await until(() => $('.ob-s-look') && !$('.ob-scene.leaving'), 'make it yours');
+      click('.ob-cta');
+      await until(() => $('.ob-panel.is-ok') && !$('.ob-scene.leaving'), 'bring your agent, with the bridge', 8000);
+      await sleep(1100);
+      click(byText('.ob-form', 'Commands'));
+      const pub = $('.ob-pub');
+      const t = pub.getAnimations()[0]?.effect.getComputedTiming();
+      expect(!pub.hidden && t && t.delay === 0 && t.duration <= 600, `the address box comes in at once, delay ${t?.delay} for ${t?.duration}`);
+      await fits('Commands');
+      type($('input', pub), 'not an address');
+      await until(() => $('.ob-msg', pub).textContent.startsWith('Use the https address'), 'a bad address');
+      await fits('Commands with a message');
+      type($('input', pub), 'http://localhost:7788');
+      await until(() => $('.ob-msg.ok', pub)?.textContent === 'Saved. This address works only for an agent on this computer.', 'a local address says it works only here');
+      type($('input', pub), 'https://sams-mac.example.ts.net');
+      await until(() => $('.ob-msg.ok', pub)?.textContent === 'Saved. Your agent reaches this bridge there.', 'a public one reaches the agent');
+    } finally { frame.style.width = '1440px'; frame.style.height = '900px'; }
+  }],
+
+  ['Onboarding: when the routine arrives the headline stays whole, a long routine scrolls in its panel, and Done sits clear of the edge', async () => {
+    const items = (n) => Array.from({ length: n }, (_, i) => routineItem(`i${i}`, `${(i * 7) % 60} ${7 + (i % 12)} * * 1-5`, `Item ${i + 1}: meetings, the top three and anything urgent`));
+    const box = (el) => el.getBoundingClientRect();
+    try {
+      for (const [width, height, n] of [[1280, 720, 5], [1440, 900, 8], [1440, 900, 20]]) {
+        const store = await modules('store');
+        store.saveSettings({ appearance: { ...store.settings.appearance, lowPerformance: true }, onboarding: { done: false, started: true, step: 5, agent: 'tools', publicUrl: '' } });
+        w.__ghBridge.start();
+        await load();
+        frame.style.width = `${width}px`; frame.style.height = `${height}px`;
+        const text = await until(() => $('.ob-s-hand .ob-prompt-text')?.textContent.includes('check_in') && !$('.ob-scene.leaving') && $('.ob-prompt-text'), 'hand it to your agent', 8000);
+        text.textContent = 'The real prompt runs to about a hundred lines. '.repeat(120);
+        w.__ghBridge.setRoutine(items(n), 'ChatGPT');
+        await until(() => $$('.ob-live .rt-item').length === n, `${n} items arrive`);
+        await sleep(1600);
+        d.getAnimations().filter((a) => a.timeline === d.timeline && a.effect?.getTiming().iterations !== Infinity).forEach((a) => a.finish());
+        await sleep(800);
+        const stage = $('.ob-stage');
+        const h1 = $('.ob-s-hand h1');
+        const done = byText('.ob-cta', 'Done');
+        const list = $('.ob-live .rt-list');
+        const at = `${width}x${height}, ${n} items`;
+        expect(box(h1).top >= box(stage).top - 0.5, `${at}: the headline is whole, its top at ${Math.round(box(h1).top)} under ${Math.round(box(stage).top)}`);
+        expect(box(done).top >= 0 && w.innerHeight - box(done).bottom >= 24, `${at}: Done sits clear of the edge, ${Math.round(w.innerHeight - box(done).bottom)}px above it`);
+        if (n >= 8) expect(list.scrollHeight > list.clientHeight + 20 && getComputedStyle(list).overflowY === 'auto', `${at}: the routine scrolls in its own panel`);
+      }
+    } finally { frame.style.width = '1440px'; frame.style.height = '900px'; }
+  }],
+
+  ['Onboarding: Run setup again from Settings; people with a name from before never see it', async () => {
+    w.__ghBridge.stop();
+    localStorage.clear();
+    localStorage.setItem('gh.settings', JSON.stringify({ name: 'Sam', mantras: { enabled: false } }));   // so no mantra takes the greeting's place
+    await load();
+    await until(() => $('#greeting').textContent.includes('Sam'), 'the dashboard', 10_000);
+    await sleep(300);
+    expect(!$('.ob'), 'no setup for an existing person');
+    click('.settings-btn');
+    await until(() => $('#settings.open'), 'settings open');
+    click('#settings nav [data-s="general"]');
+    click(byText('#settings .btn', 'Run setup again'));
+    const input = await until(() => $('.ob .ob-name'), 'setup again');
+    await until(() => $('#settings').hidden, 'settings closed');
+    expect(input.value === 'Sam' && $('#app').inert, 'the name is filled in, the dashboard out of reach');
+    const { settings } = await modules('store');
+    expect(settings.onboarding.started && !settings.onboarding.done, 'remembered as running');
+    type(input, 'Sam');
+    await until(() => $('.ob-s-screen'), 'your screen');
+    click('.ob-skip');
+    await until(() => !$('.ob'), 'skipped', 10_000);
+    expect(settings.onboarding.done, 'done again');
+  }],
+
+  ['Onboarding: once done, an agent clearing the name never brings back the Welcome', async () => {
+    const { needsOnboarding } = await modules('onboarding');
+    expect(needsOnboarding({ name: '', onboarding: { done: false, started: false, step: 0 } }), 'a new person sees it');
+    expect(needsOnboarding({ name: 'Sam', onboarding: { done: false, started: true, step: 3 } }), 'someone who left in the middle resumes');
+    expect(!needsOnboarding({ name: 'Sam', onboarding: { done: false, started: false, step: 0 } }), 'a name from before setup existed');
+    expect(!needsOnboarding({ name: '', onboarding: { done: true, started: true, step: 6 } }), 'done, even with no name');
+    const { settings, saveSettings } = await modules('store');
+    const { applyLayout } = await modules('bridge');
+    applyLayout([{ at: settings.layoutAt + 1, changes: { name: '​', 'show.quote': true }, source: 'Your agent' }]);
+    expect(settings.name === 'Sam' && settings.show.quote, 'a blank name is refused here too; the rest applies');
+    saveSettings({ name: '' });   // as an older bridge might have let through
+    await load();
+    await until(() => $('.settings-btn') && $('#greeting')?.textContent.startsWith('Good'), 'the dashboard', 10_000);
+    await sleep(500);
+    expect(!$('.ob') && !$('#app').inert, 'no Welcome scene');
+    (await modules('store')).saveSettings({ name: 'Sam' });
+  }],
+
+  ['Onboarding: low performance turns every move into a plain fade', async () => {
+    const { settings, saveSettings } = await modules('store');
+    saveSettings({ appearance: { ...settings.appearance, lowPerformance: true } });
+    await until(() => d.body.classList.contains('fades'), 'fades on');
+    const { runOnboarding } = await modules('onboarding');
+    runOnboarding({ from: 'settings' });
+    const word = await until(() => $('.ob-word'), 'setup');
+    expect(getComputedStyle(word).animationName === 'ob-fade', `words fade, got ${getComputedStyle(word).animationName}`);
+    expect($$('.ob-photo').every((el) => getComputedStyle(el).animationName === 'none'), 'the photo holds still');
+    type($('.ob-name'), 'Sam');
+    const tile = await until(() => $('.ob-s-screen .ob-tile'), 'your screen');
+    expect(getComputedStyle(tile).animationName === 'ob-fade' && getComputedStyle($('.ob-s-screen .ob-title')).animationName === 'ob-fade', 'scenes fade in');
+    expect(getComputedStyle(tile).backdropFilter === 'none', 'no blur behind glass');
+    click('.ob-skip');
+    const piece = await until(() => $('.ob-rise'), 'assembling', 6000);
+    expect(getComputedStyle(piece).animationName === 'ob-fade', 'the dashboard fades in');
+    await until(() => !$('.ob'), 'done', 8000);
+    saveSettings({ appearance: { ...settings.appearance, lowPerformance: false } });
   }],
 
   ['No uncaught errors during the whole run', async () => {

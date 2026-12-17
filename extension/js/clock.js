@@ -1,4 +1,4 @@
-// Clock, greeting and the first-run name prompt.
+// Clock and greeting.
 import { settings, saveSettings, on } from './store.js';
 import { h, iconEl, setOpen, dismissible, toggleOpen } from './ui.js';
 import { greetingMantra } from './mantras.js';
@@ -53,7 +53,7 @@ function render() {
   renderGreeting(d);
 }
 
-function partOfDay(d) {
+export function partOfDay(d) {
   const hr = d.getHours();
   if (hr < 5) return 'evening';
   if (hr < 12) return 'morning';
@@ -121,27 +121,4 @@ export function initClock() {
   const tick = () => { render(); setTimeout(tick, 1000 - (Date.now() % 1000) + 5); };
   tick();
   on('settings', () => { lastGreeting = ''; render(); });
-}
-
-export function askName() {
-  return new Promise((resolve) => {
-    const box = document.getElementById('onboard');
-    const input = h('input', { class: 'goal-input', placeholder: '', 'aria-label': 'Your name', maxlength: '40' });
-    box.replaceChildren(h('h2', {}, 'Hello, what’s your name?'), input);
-    box.hidden = false;
-    document.body.classList.remove('loading');
-    document.getElementById('app').style.opacity = '0';
-    input.focus();
-    input.addEventListener('keydown', (e) => {
-      if (e.key !== 'Enter' || !input.value.trim()) return;
-      saveSettings({ name: input.value.trim() });
-      box.style.transition = 'opacity 600ms';
-      box.style.opacity = '0';
-      setTimeout(() => {
-        box.hidden = true;
-        document.getElementById('app').style.opacity = '';
-        resolve();
-      }, 600);
-    });
-  });
 }

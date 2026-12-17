@@ -25,3 +25,13 @@ test('layout: changes land in nested settings and read back', () => {
   assert.equal(now['transit.stop'], null);
   assert.equal(Object.keys(now).length, Object.keys(LAYOUT).length);
 });
+
+test('layout: the name can change but never to blank', () => {
+  assert.deepEqual(checkChanges({ name: 'Sam' }).ok, { name: 'Sam' });
+  assert.deepEqual(checkChanges({ name: 'Zoë ✨' }).ok, { name: 'Zoë ✨' });
+  for (const blank of ['', '   ', '​‍', '\t\n', 'x'.repeat(41)]) {
+    const { ok, errors } = checkChanges({ name: blank });
+    assert.deepEqual(ok, {}, JSON.stringify(blank));
+    assert.match(errors[0], /name: text of 1 to 40 characters, not blank/);
+  }
+});
