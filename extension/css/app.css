@@ -759,13 +759,15 @@ body.focus-mode .card-stack, body.focus-mode .ac-pills { opacity: 0; pointer-eve
 .ac-table-wrap, .ac-board { max-height: 320px; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--hair) transparent; }
 .sheet-inner :is(.ac-table-wrap, .ac-board) { max-height: 62vh; }
 .ac-table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+/* Headers stay in place; rows and items fade out as they slide under one, so the header is the card's own glass in every theme */
 .ac-table th {
   position: sticky; top: 0; z-index: 1; padding: 2px 14px 8px 0; text-align: left; white-space: nowrap;
   font-size: 10.5px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: color-mix(in srgb, currentColor 58%, transparent);
   box-shadow: inset 0 -1px var(--hair);
-  animation: th-solid linear both; animation-timeline: scroll(nearest); animation-range: 0 24px;   /* a backing only once rows scroll under it */
 }
-@keyframes th-solid { to { background: linear-gradient(var(--panel), var(--panel)) var(--panel); } }
+.ac-table td, .ac-col li { animation: under linear both; animation-timeline: view(block var(--under, 0px) 0px); animation-range: exit 0% exit 55%; }
+.ac-table td { --under: 24px; }   /* just above the first row, so rows at rest never fade */
+@keyframes under { to { opacity: 0; } }
 .ac-table td { padding: 8px 14px 8px 0; border-top: 1px solid var(--hair); vertical-align: top; }
 .ac-table tbody tr:first-child td { border-top: 0; }
 .ac-table td:first-child { font-weight: 500; min-width: 7em; }
@@ -773,13 +775,17 @@ body.focus-mode .card-stack, body.focus-mode .ac-pills { opacity: 0; pointer-eve
 .ac-table :is(td, th):last-child { padding-right: 0; }
 .ac-table .num { text-align: right; }
 .ac-table tbody tr { animation: ac-in var(--med) var(--ease) both; animation-delay: calc(min(var(--i), 12) * 32ms); }
-.ac-board { container-type: inline-size; }
-.ac-cols { display: grid; grid-template-columns: repeat(var(--cols), minmax(138px, 1fr)); gap: 10px; align-items: start; }
-.ac-col { min-width: 0; display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: 12px; background: var(--wash); }
+/* Columns side by side scroll their own items under a header that stays; stacked (narrow) the board scrolls as one */
+.ac-board { --pad: 10px; container-type: inline-size; display: flex; flex-direction: column; }
+.ac-cols { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: repeat(var(--cols), minmax(138px, 1fr)); grid-template-rows: minmax(0, 1fr); gap: 10px; align-items: start; }
+.ac-col { min-width: 0; max-height: 100%; display: flex; flex-direction: column; gap: 8px; padding: var(--pad); border-radius: 12px; background: var(--wash); }
 .ac-col header { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 2px; font-size: 12px; font-weight: 600; }
 .ac-col-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ac-count { min-width: 22px; padding: 1px 7px; border-radius: 999px; background: var(--wash); font-size: 11px; text-align: center; font-variant-numeric: tabular-nums; }
-.ac-col ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.ac-col ul {
+  list-style: none; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 6px; scrollbar-width: thin; scrollbar-color: var(--hair) transparent;
+  margin: -8px calc(-1 * var(--pad)) calc(-1 * var(--pad)); padding: 8px var(--pad) var(--pad);   /* room for the hover lift and the click ring */
+}
 .ac-item {
   width: 100%; display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border-radius: 10px; text-align: left;
   font-size: 13px; line-height: 1.35; overflow-wrap: anywhere; user-select: text;
@@ -793,8 +799,11 @@ body.focus-mode .card-stack, body.focus-mode .ac-pills { opacity: 0; pointer-eve
 .ac-item .ac-sub, .ac-count { color: color-mix(in srgb, currentColor 62%, transparent); }
 .ac-empty { height: 36px; border-radius: 10px; border: 1px dashed var(--hair); }
 @container (max-width: 460px) {
-  .ac-cols { grid-template-columns: 1fr; gap: 14px; }
-  .ac-col { padding: 0; background: none; }
+  .ac-cols { flex: none; grid-template-columns: 1fr; grid-template-rows: none; gap: 14px; }
+  .ac-col { --pad: 0px; max-height: none; background: none; }
+  .ac-col header { position: sticky; top: 0; z-index: 1; padding-bottom: 6px; box-shadow: inset 0 -1px var(--hair); }
+  .ac-col ul { overflow: visible; }
+  .ac-col li { --under: 30px; }
 }
 @keyframes ac-in { from { opacity: 0; translate: 0 6px; } }
 @keyframes ac-sent { from { box-shadow: 0 0 0 0 rgba(143, 179, 154, 0.6); } to { box-shadow: 0 0 0 9px rgba(143, 179, 154, 0); } }
@@ -814,35 +823,55 @@ body:not(.focus-mode, .fades) .view-hide:not(.gpanel) { translate: 0 -18px; }
 /* No blur on glass: a filtered parent would flatten its frosted children */
 body:not(.focus-mode, .fades) .view-hide:not(.acard, :has(.top-card, .gp-card, .acard, .sound-pill)) { filter: blur(10px); }
 body.view-instant :is(.view-piece, .view-bar) { transition: none; }
-body.view-on:not(.focus-mode) .region.center > .view-hide { display: none; }
+/* Pieces in the middle give the view their room once they have faded out (.view-going: still fading) */
+body.view-on:not(.focus-mode) .region.center > .view-hide:not(.view-going) { display: none; }
+/* The middle only gets the room between the top and bottom rows: the corners stay, the view's cards shrink and scroll */
+body.view-on #app { grid-template-rows: auto minmax(0, 1fr) auto; }
 body.view-on:not(.focus-mode) .clock { font-size: clamp(56px, 6.4vw, 92px); }
 body.view-on:not(.focus-mode) .clock .analog { width: clamp(76px, 7vw, 108px); }
-body.view-on.view-normal:not(.focus-mode):has(.view-slot) .clock { font-size: clamp(76px, 9vw, 132px); }
+body.view-on.view-normal:not(.focus-mode):has(.view-slot) .clock { font-size: clamp(64px, min(9vw, 14vh), 132px); }
 body.view-on:not(.focus-mode, .view-normal) .greeting { font-size: clamp(22px, 2.2vw, 32px); }
 .view {
-  --side: 32px; --max: calc(100vh - 290px);
-  display: flex; gap: 18px; justify-content: center; width: min(var(--w, 760px), calc(100vw - 2 * var(--side)));
-  margin-top: clamp(16px, 3vh, 30px); text-align: left; text-shadow: none;
+  --l: 6px; --r: 6px;   /* room kept clear on each side, inside the page's own padding */
+  flex: 0 1 auto; min-height: 0; display: flex; gap: 18px; justify-content: center;
+  width: min(var(--w, 760px), 100% - var(--l) - var(--r)); margin: clamp(16px, 3vh, 30px) var(--r) 0 var(--l);
+  text-align: left; text-shadow: none;
 }
 .view:empty { display: none; }
-body:has(#clock-wrap.view-hide) .view { --max: calc(100vh - 200px); margin-top: 0; }
+body:has(#clock-wrap.view-hide) .view { margin-top: 0; }
 .view.wide { --w: 1100px; }
 body.view-columns .view { --w: 1360px; }
-body.view-normal .view { --w: calc(var(--n) * 340px + 260px); --max: 44vh; flex-wrap: wrap; align-items: flex-start; }
+body.view-normal .view { --w: calc(var(--n) * 340px + 260px); flex-wrap: wrap; align-items: flex-start; }
+/* Clear of the card stack and the glass panels: both sides alike on wide screens, only the side they are on below that */
 @media (min-width: 1101px) {
-  body:has(.card-stack:not([hidden], .view-hide)) .view, body:has(.gpanel:not(.view-hide, .off)) .view { --side: 372px; }
+  body:has(.card-stack:not([hidden], .view-hide)) .view, body:has(.gpanel:not(.view-hide, .off)) .view { --l: 346px; --r: 346px; }
 }
-.view-slot { flex: var(--wt, 1) 1 0; min-width: 0; display: flex; }
-body.view-normal .view-slot { flex: 1 1 280px; }
+@media (max-width: 1100px) {
+  body:has(.card-stack:not([hidden], .view-hide)) .view { --r: 298px; }
+  body.view-columns .view:has(> :nth-child(4)) { flex-wrap: wrap; }
+  body.view-columns .view-slot { flex-basis: calc(50% - 9px); }
+}
+@media (min-width: 901px) and (max-width: 1100px) {
+  body:has(.agenda:not(.view-hide, .off, .placed)) .view { --r: 338px; }
+  body:has(.transit:not(.view-hide, .off, .placed)) .view { --l: 338px; }
+}
+/* Rows of cards share the room left (views.js counts the rows); a long card scrolls inside itself */
+.view-slot { flex: var(--wt, 1) 1 0; min-width: 0; display: flex; max-height: calc((100% - (var(--rows, 1) - 1) * 18px) / var(--rows, 1)); }
+body.view-normal .view-slot { flex: 1 1 240px; }
 .view-slot > .acard {
-  flex: 1; min-width: 0; max-height: var(--max); display: flex; flex-direction: column; padding: 20px 22px; border-radius: 20px;
+  flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 20px 22px; border-radius: 20px;
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.26); animation: view-in 900ms var(--ease) both; animation-delay: calc(var(--i) * 110ms);
 }
-.view-slot > .acard > :not(.ac-ghost) { animation: view-sharpen 900ms var(--ease) both; animation-delay: calc(var(--i) * 110ms); }
+/* Content that changes later crossfades (.swap, see morph in cards.js) instead of rising in again */
+.view-slot > .acard:not(.swap) > :not(.ac-ghost) { animation: view-sharpen 900ms var(--ease) both; animation-delay: calc(var(--i) * 110ms); }
 .view .acard > :not(header, .ac-ghost) { min-height: 0; }
 .view .acard > :is(.ac-text, .ac-list, .ac-table-wrap, .ac-board) { max-height: none; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--hair) transparent; }
-.view .acard header { margin-bottom: 12px; }
-.view .ac-title { font-family: var(--display); font-size: 22px; }
+/* Titles read in full; the agent's name sits under the title */
+.view .acard header { flex-wrap: wrap; align-items: baseline; row-gap: 3px; margin-bottom: 14px; }
+.view .ac-title { font-family: var(--display); font-size: 22px; line-height: 1.2; white-space: normal; overflow-wrap: break-word; text-wrap: balance; }
+.view .ac-x { order: 1; }
+.view .ac-agent { order: 2; flex-basis: 100%; font-size: 12px; }
+.view .acard header:has(> .ico) .ac-agent { padding-left: 24px; }
 body.view-single .view .ac-title { font-size: 28px; }
 body.view-single .view .ac-text { font-size: 17px; line-height: 1.6; }
 .view .ac-text p { margin-bottom: 10px; }
@@ -850,27 +879,33 @@ body.view-single .view .ac-text { font-size: 17px; line-height: 1.6; }
 .view .ac-table { font-size: 14px; }
 .view .ac-table td { padding: 10px 16px 10px 0; }
 .view .acard > .ac-board { flex: 1; }
-.view .ac-cols { min-height: 100%; align-items: stretch; gap: 12px; }
-.view .ac-col { padding: 12px; }
+.view .ac-cols { align-items: stretch; gap: 12px; }
+.view .ac-board { --pad: 12px; }
 .view .ac-col header { font-size: 13px; }
 .view .ac-item { font-size: 14px; padding: 10px 12px; }
 .view .ac-big { font-size: 64px; }
 .view.leaving .acard { animation: view-out 460ms var(--ease) both; animation-delay: calc(var(--i) * 45ms); }
 .view.leaving .acard > * { animation: view-blur 460ms var(--ease) both; animation-delay: calc(var(--i) * 45ms); }
+/* A card added to a view on screen makes room for itself; one taken out fades, then gives its room back */
+.view-slot.grow { animation: slot-in 560ms var(--ease) both; }
+.view-slot.gone { animation: slot-out 560ms var(--ease) both; overflow: hidden; pointer-events: none; }
+.view-slot.gone > .acard { animation: view-out 460ms var(--ease) both; }
+.view-slot.gone > .acard > * { animation: view-blur 460ms var(--ease) both; }
 /* The glass frosts over as the card rises (fading the card itself would show the sharp photo through it) */
 @keyframes view-in { from { translate: 0 26px; background-color: transparent; border-color: transparent; box-shadow: none; backdrop-filter: blur(0) saturate(1); } }
 @keyframes view-sharpen { from { opacity: 0; filter: blur(12px); } }
 @keyframes view-out { to { translate: 0 -20px; background-color: transparent; border-color: transparent; box-shadow: none; backdrop-filter: blur(0) saturate(1); } }
 @keyframes view-blur { to { opacity: 0; filter: blur(10px); } }
-body.fades .view-slot > .acard { animation-name: gh-fade; }
-body.fades .view.leaving .acard { animation-name: gh-fade-out; }
-body.fades .view-slot > .acard > :not(.ac-ghost) { animation-name: gh-fade; }
-body.fades .view.leaving .acard > * { animation-name: gh-fade-out; }
-@media (max-width: 1100px) {
-  body.view-columns .view:has(> :nth-child(3)) { --max: calc(50vh - 150px); flex-wrap: wrap; }
-  body.view-columns .view-slot { flex-basis: calc(50% - 9px); }
-  body.view-columns .view:has(> :nth-child(3)) .view-slot:has(.ac-board) { flex-basis: 100%; }
-}
+@keyframes slot-in { from { flex-grow: 0; flex-basis: 0; } }
+@keyframes slot-out { 40% { flex-grow: var(--wt, 1); } to { flex-grow: 0; flex-basis: 0; } }
+/* Reduce motion and low performance (body.fades, set in appearance.js): the cards only fade, the same in as out.
+   !important wins over the reduce-motion rule that cuts every other animation short. */
+body.fades .view-slot > .acard { animation: gh-fade 560ms var(--ease) both !important; }
+body.fades :is(.view.leaving, .view-slot.gone) .acard { animation: gh-fade-out 560ms var(--ease) both !important; }
+body.fades .view-slot > .acard:not(.swap) > :not(.ac-ghost), body.fades :is(.view.leaving, .view-slot.gone) .acard > *,
+body.fades .view-slot:is(.grow, .gone) { animation: none !important; }
+body.fades.viewing .view-piece, body.fades .view-bar { transition-duration: 560ms !important; }
+body.low-perf .view-slot > .acard { backdrop-filter: none; -webkit-backdrop-filter: none; }
 .view-bar {
   position: absolute; top: 18px; left: 50%; z-index: 4; translate: -50% -10px; opacity: 0;
   display: flex; align-items: center; gap: 14px; max-width: calc(100vw - 48px); padding: 5px 5px 5px 18px; border-radius: 999px;
@@ -894,11 +929,6 @@ body.theme-light .view-back { background: rgba(0, 0, 0, 0.07); }
 body.theme-light .view-back:hover { background: rgba(0, 0, 0, 0.13); }
 body.low-perf .view-bar { backdrop-filter: none; -webkit-backdrop-filter: none; background: var(--panel); }
 @media (max-width: 1100px) { .view-label { display: none; } }
-/* Reduce motion keeps the view's fades (as plain fades) instead of cutting */
-@media (prefers-reduced-motion: reduce) {
-  body.viewing .view-piece, .view-bar { transition-duration: 560ms !important; }
-  .view-slot > .acard, .view.leaving .acard { animation-duration: 560ms !important; }
-}
 
 /* ---------- World clock city search ---------- */
 .city-results { display: flex; flex-direction: column; gap: 2px; max-height: 220px; overflow: auto; }
