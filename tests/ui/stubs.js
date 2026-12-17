@@ -118,7 +118,9 @@
           routine().items = routine().items.filter((x) => x.id !== op.id);
           if (!b.deleted.includes(op.id)) b.deleted.push(op.id);
           break;
-        case 'view.end': if (s.view) event({ type: 'view-ended', viewId: s.view.id, by: 'person' }); s.view = null; break;
+        case 'view.end':   // names the view, so an end that races a newer view leaves the newer one
+          if (s.view && (!op.viewId || op.viewId === s.view.id)) { event({ type: 'view-ended', viewId: s.view.id, by: 'person' }); s.view = null; }
+          break;
         case 'card.dismiss': event({ type: 'dismiss', cardId: op.cardId }); s.cards = s.cards.filter((c) => c.id !== op.cardId); break;
         case 'card.event': event({ type: op.eventType, cardId: op.cardId, columnId: op.columnId, itemId: op.itemId, action: op.action, value: op.value }); break;
         // The everyday ones, so the dashboard's own changes don't bounce back undone.
@@ -234,6 +236,22 @@
       super.src = v;
     }
     get src() { return super.src; }
+  };
+
+  // Test-only reduce-motion switch, off by default: __ghReduceMotion(true) makes matchMedia('(prefers-reduced-motion: reduce)')
+  // match and tells its listeners, as when the person turns the system setting on.
+  const realMatchMedia = window.matchMedia.bind(window);
+  const reduceLists = [];
+  let reduce = false;
+  window.matchMedia = (query) => {
+    if (!/prefers-reduced-motion:\s*reduce/.test(query)) return realMatchMedia(query);
+    const list = Object.defineProperty(Object.assign(new EventTarget(), { media: query }), 'matches', { get: () => reduce });
+    reduceLists.push(list);
+    return list;
+  };
+  window.__ghReduceMotion = (on) => {
+    reduce = !!on;
+    reduceLists.forEach((list) => list.dispatchEvent(new Event('change')));
   };
 
   const pos = { coords: { latitude: 37.77, longitude: -122.42 } };

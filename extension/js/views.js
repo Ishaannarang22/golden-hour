@@ -1,9 +1,10 @@
 // Views: an agent takes the screen for a while: one big card (single), cards side by side (columns), or the usual
 // dashboard with only some pieces (normal). The pieces drift up and blur out, then the view's cards rise in.
-// "Back to my dashboard", the end time or the agent clearing it reverses that.
-import { data, mutate, on } from './store.js';
+// "Back to my dashboard", the end time or the agent clearing it reverses that. Another view goes straight
+// from one to the other; the same view sent again (an agent re-sends it on every check-in) updates in place.
+import { data, settings, mutate, on } from './store.js';
 import { h, iconEl, setOpen } from './ui.js';
-import { cardEl, keyed, visible, render as renderCards } from './cards.js';
+import { cardEl, keyed, visible, setAway } from './cards.js';
 
 // What `keep` can name (the settings.show.* names plus clock) and the elements each stands for.
 // The photo and the corner controls (settings, photo info) are not pieces: they always stay.
@@ -23,15 +24,14 @@ const BACK = 760;   // pieces settling back
 let root;          // the view's cards, in the middle of the screen
 let bar;           // what is showing, and the way back
 let label;
-let shown = '';    // key of the view on screen
+let shown = '';    // id of the view on screen
 let ids = new Set();
 let busy = false;  // mid-transition: sync again when it ends
-let ended = '';    // the view the person closed here, in case the bridge sends it once more before it hears
+let ended = '';    // the view the person closed here (id and start), in case the bridge sends it once more before it hears
 let timer;
+let settling;
 const cache = new Map();   // card id -> rendered card (crossfades in place when it changes)
 const slots = new Map();   // card id -> its place in the view
-
-export const inView = (id) => ids.has(id);
 
 export function activeView(d = data) {
   const v = d.view;
@@ -42,23 +42,39 @@ const keyOf = (v) => `${v.id}|${v.startedAt}`;
 const calm = () => document.body.classList.contains('fades');
 
 // The cards a view can show right now. Missing or hidden cards are skipped; single and columns need at least one.
+// A view from an agent the person hid is ignored, like its cards.
 function resolve(v) {
-  if (!v || keyOf(v) === ended) return null;
+  if (!v || keyOf(v) === ended || settings.agents.hidden.includes(v.agent)) return null;
   const cards = [...new Set(v.cards || [])].map((id) => (data.cards || []).find((c) => c.id === id)).filter((c) => c && visible(c)).slice(0, 4);
   if (v.layout === 'normal') return { v, cards, layout: 'normal' };
   if (!cards.length) return null;
   return v.layout === 'columns' && cards.length > 1 ? { v, cards, layout: 'columns' } : { v, cards: cards.slice(0, 1), layout: 'single' };
 }
 
+// A piece in the middle gives its room to the view once it has faded out (display: none in app.css);
+// .view-going keeps it in its place while it fades out, or back in.
 function hide(el, yes) {
   el.classList.add('view-piece');
+  if (el.classList.contains('view-hide') === yes) return;
+  const held = document.body.classList.contains('view-on') && el.parentElement?.matches('.region.center');
+  if (held) el.classList.add('view-going');
+  if (held && !yes) void el.offsetWidth;   // in its place, still transparent, so it fades in
   el.classList.toggle('view-hide', yes);
+  if (held && !yes) el.classList.remove('view-going');
+  if (held && yes) { clearTimeout(settling); settling = setTimeout(() => glide(settle), OUT); }
 }
+function settle() { document.querySelectorAll('.view-going').forEach((el) => el.classList.remove('view-going')); }
+
 // Hide what the view doesn't keep. `keep` never shows a piece the person switched off (that stays .off).
 function mark({ v, layout }) {
   const keep = new Set(v.keep || ['clock']);
   for (const [name, sel] of Object.entries(PIECES)) document.querySelectorAll(sel).forEach((el) => hide(el, !keep.has(name)));
   document.querySelectorAll(OTHERS).forEach((el) => hide(el, layout !== 'normal'));
+}
+// The view's cards fade from where they are now, with the pieces.
+function lift(cards) {
+  const going = new Set(cards.map((c) => c.id));
+  document.querySelectorAll('[data-id]').forEach((el) => { if (going.has(el.dataset.id) && !root.contains(el)) hide(el, true); });
 }
 
 // Kept pieces in the middle move when the view makes room: glide them from where they were.
@@ -79,51 +95,92 @@ function glide(change) {
   });
 }
 
-function slot(card, i) {
-  const el = slots.get(card.id) || h('div', { class: 'view-slot' });
-  slots.set(card.id, el);
-  el.style.setProperty('--i', i);
+function slot(card, i, live) {
+  let el = slots.get(card.id);
+  if (!el) {
+    el = h('div', { class: `view-slot${live ? ' grow' : ''}` });   // a card added to a view on screen makes room for itself
+    slots.set(card.id, el);
+  }
+  el.style.setProperty('--i', live && el.classList.contains('grow') ? 0 : i);
   el.style.setProperty('--wt', WEIGHT[card.kind] || 1);
   const c = keyed(card, (x) => cardEl(x), cache);
   if (el.firstChild !== c) el.replaceChildren(c);
   return el;
 }
 
+// Rows of cards share the height left for the view (see .view-slot in app.css).
+function fit() {
+  if (!root.hidden) root.style.setProperty('--rows', new Set([...root.children].filter((el) => !el.classList.contains('gone')).map((el) => el.offsetTop)).size || 1);
+}
+
 const LAYOUTS = ['view-single', 'view-columns', 'view-normal'];
 function setLayout(layout) { LAYOUTS.forEach((c) => document.body.classList.toggle(c, c === `view-${layout}`)); }
 function setLabel(v) { label.replaceChildren(v.title ? h('b', {}, v.title) : '', v.agent ? h('span', {}, v.title ? v.agent : `From ${v.agent}`) : ''); }
 
+// The view on screen changes in place: cards that leave it fade out and give their room back, new ones rise in.
 function update(want) {
   const { v, cards, layout } = want;
+  const live = !!root.firstChild;
   mark(want);
   setLabel(v);
-  if (!document.body.classList.contains(`view-${layout}`)) glide(() => setLayout(layout));   // e.g. a columns view down to one card
+  setLayout(layout);
   root.style.setProperty('--n', cards.length);
   root.classList.toggle('wide', layout === 'single' && WIDE.includes(cards[0]?.kind));
-  const next = cards.map(slot);
-  [...root.children].forEach((el) => { if (!next.includes(el)) el.remove(); });
-  next.forEach((el, i) => { if (root.children[i] !== el) root.insertBefore(el, root.children[i] || null); });
+  const next = cards.map((c, i) => slot(c, i, live));
+  for (const el of [...root.children]) {
+    if (next.includes(el) || el.classList.contains('gone')) continue;
+    el.classList.add('gone');
+    setTimeout(() => { el.remove(); fit(); }, OUT);
+  }
+  next.reduce((prev, el) => {
+    let at = prev ? prev.nextSibling : root.firstChild;
+    while (at && at !== el && at.classList.contains('gone')) at = at.nextSibling;   // moving a card would restart its entrance
+    if (at !== el) root.insertBefore(el, at);
+    return el;
+  }, null);
   for (const id of [...slots.keys()]) if (!cards.some((c) => c.id === id)) { slots.delete(id); cache.delete(id); }
   const same = cards.length === ids.size && cards.every((c) => ids.has(c.id));
   ids = new Set(cards.map((c) => c.id));
-  if (!same) renderCards();   // the view's cards leave their usual place, or come back to it
+  if (!same) setAway(ids);   // the view's cards leave their usual place, or come back to it
+  fit();
 }
 
 function enter(want) {
-  shown = keyOf(want.v);
+  shown = want.v.id;
   busy = true;
   document.body.classList.add('viewing');
   mark(want);
-  // The view's cards fade from where they are now, with the pieces.
-  const going = new Set(want.cards.map((c) => c.id));
-  document.querySelectorAll('[data-id]').forEach((el) => { if (going.has(el.dataset.id) && !root.contains(el)) hide(el, true); });
+  lift(want.cards);
   setLayout(want.layout);
   setLabel(want.v);
   setOpen(bar, true);
   setTimeout(() => {
     busy = false;
     const now = resolve(activeView());
-    if (now && keyOf(now.v) === shown) glide(() => { document.body.classList.add('view-on'); root.hidden = false; update(now); });
+    if (now && now.v.id === shown) glide(() => { document.body.classList.add('view-on'); root.hidden = false; update(now); });
+    sync();
+  }, OUT);
+}
+
+// Another view takes over: the old cards leave and the new ones rise in. What both views hide stays hidden.
+function replace(want) {
+  shown = want.v.id;
+  busy = true;
+  root.classList.add('leaving');
+  mark(want);
+  lift(want.cards.filter((c) => !ids.has(c.id)));
+  setLabel(want.v);
+  setTimeout(() => {
+    busy = false;
+    const now = resolve(activeView());
+    glide(() => {
+      settle();
+      root.classList.remove('leaving');
+      root.replaceChildren();
+      slots.clear();
+      cache.clear();
+      if (now && now.v.id === shown) update(now);
+    });
     sync();
   }, OUT);
 }
@@ -144,8 +201,8 @@ function leave() {
       document.body.classList.remove('view-on', ...LAYOUTS);
     });
     void document.body.offsetWidth;   // so the pieces come back from where they drifted to
-    document.querySelectorAll('.view-hide').forEach((el) => el.classList.remove('view-hide'));
-    renderCards();
+    document.querySelectorAll('.view-hide, .view-going').forEach((el) => el.classList.remove('view-hide', 'view-going'));
+    setAway(ids);
     setTimeout(() => { busy = false; document.body.classList.remove('viewing'); sync(); }, BACK);
   }, OUT);
 }
@@ -156,15 +213,18 @@ function sync() {
   // Ends on this screen at its time, without waiting for the bridge.
   if (want) timer = setTimeout(sync, Math.min(new Date(want.v.until).getTime() - Date.now() + 50, 2 ** 31 - 1));
   if (busy) return;
-  if (want && shown === keyOf(want.v)) update(want);
+  if (want && shown === want.v.id) glide(() => update(want));
+  else if (want && shown) replace(want);
   else if (shown) leave();
   else if (want) enter(want);
 }
 
+// The end names the view, so a click that races a newer view can't end that one.
 function end() {
   const v = activeView();
-  if (v) ended = keyOf(v);
-  mutate((d) => { d.view = null; }, { type: 'view.end' });
+  if (!v) return;
+  ended = keyOf(v);
+  mutate((d) => { d.view = null; }, { type: 'view.end', viewId: v.id });
 }
 
 export function initViews() {
@@ -177,7 +237,7 @@ export function initViews() {
   // A view that is already on when the page opens shows at once, without the dashboard showing first.
   const want = resolve(activeView());
   if (want) {
-    shown = keyOf(want.v);
+    shown = want.v.id;
     document.body.classList.add('view-instant', 'viewing', 'view-on');
     setLayout(want.layout);
     root.hidden = false;
@@ -188,6 +248,7 @@ export function initViews() {
   }
   on('data', sync);
   on('settings', sync);
+  addEventListener('resize', fit);
   setInterval(sync, 30_000);   // cards that expire or come due
   sync();
 }
