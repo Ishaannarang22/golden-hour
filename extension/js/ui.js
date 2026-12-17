@@ -58,6 +58,7 @@ export const icon = {
   block: svg('<circle cx="12" cy="12" r="8"/>' + P('M6.5 6.5l11 11')),
   flag: svg(P('M5 21V4') + P('M5 4h11l-2 4 2 4H5')),
   board: svg('<rect x="3" y="4" width="18" height="16" rx="2"/>' + P('M7 9h10M7 13h7')),
+  plug: svg(P('M9 3v5M15 3v5') + P('M6 8h12v3a6 6 0 0 1-12 0z') + P('M12 17v4')),
 };
 
 export function iconEl(name, cls = 'ico') {

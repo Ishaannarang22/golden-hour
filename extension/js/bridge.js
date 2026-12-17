@@ -37,7 +37,16 @@ function setStatus(ok) {
   setBridgeStatus(ok ? 'Connected' : bridgeConfig().enabled ? 'Not running. Start it with node bridge/server.mjs' : 'Off');
 }
 
+// A quiet note when another agent takes over the routine while this page is open.
+// Not for the first routine, and not on page load (the first state only tells us who keeps it).
+let keeper = null;
+function noteKeeper(owner = '') {
+  if (keeper && owner && owner.toLowerCase() !== keeper.toLowerCase()) toast(`${owner} now keeps your routine`, { timeout: 6000, kind: 'ai' });
+  keeper = owner;
+}
+
 async function onServerState(server) {
+  noteKeeper(server.routine?.owner);
   if (dirty || data.updatedAt > server.updatedAt) {
     // Changed here while the bridge was away (or raced it): push our copy; the server keeps the newest.
     dirty = false;
