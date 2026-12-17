@@ -14,6 +14,18 @@ let es = null;
 let probeTimer = null;
 let connected = false;
 let dirty = false;
+let sentZone = '';   // the time zone this page last told the bridge
+
+// "Back to my dashboard" pressed while the bridge was away. Kept across tabs and sent once when the stream opens,
+// so the view doesn't come back; until then the bridge's copy of that view is not shown.
+const END_KEY = 'gh.viewEnd';
+const pendingEnd = () => { try { return JSON.parse(localStorage.getItem(END_KEY)); } catch { return null; } };
+const ended = (view, op = pendingEnd()) => !!(op && view && (!op.viewId || op.viewId === view.id));
+function sendPendingEnd() {
+  const op = pendingEnd();
+  if (!op) return;
+  api('POST', '/api/ops', { op }).catch(() => {}).finally(() => localStorage.removeItem(END_KEY));
+}
 
 const base = () => bridgeConfig().url;
 const headers = () => ({ 'Content-Type': 'application/json', ...(settings.bridge.token ? { Authorization: `Bearer ${settings.bridge.token}` } : {}) });
@@ -47,11 +59,12 @@ function noteKeeper(owner = '') {
 
 async function onServerState(server) {
   noteKeeper(server.routine?.owner);
+  if (ended(server.view)) server = { ...server, view: null };
   if (dirty || data.updatedAt > server.updatedAt) {
     // Changed here while the bridge was away (or raced it): push our copy; the server keeps the newest.
     dirty = false;
     const merged = await api('PUT', '/api/state', data).catch(() => null);
-    if (merged) replaceData(merged);
+    if (merged) replaceData(ended(merged.view) ? { ...merged, view: null } : merged);
     return;
   }
   replaceData(server);
@@ -89,14 +102,16 @@ export function applyLayout(entries) {
 function presence() {
   if (!connected) return;
   const t = focus.timerState();
+  // The zone only when the stream opens or it changes here, so two dashboards in different zones don't take turns.
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   api('POST', '/api/presence', {
     focusMode: t.active,
     timer: t.active ? { phase: t.phase, running: t.running, minutesLeft: Math.ceil(t.left / 60_000) } : null,
     sound: sound.playing() || (spotifyPlaying() ? `Spotify: ${spotifyPlaying().track || spotifyPlaying().item.name}` : null),
     photo: currentPhoto()?.title,
     layout: currentLayout(settings),
-    timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,   // routine and schedule times follow this
-  }).catch(() => {});
+    timeZone: zone !== sentZone ? zone : undefined,   // routine and schedule times follow this
+  }).then(() => { sentZone = zone; }, () => {});
 }
 
 function pushCalendars() {
@@ -109,7 +124,9 @@ function open() {
   es = new EventSource(`${base()}/api/stream${q}`);
   es.addEventListener('open', () => {
     setStatus(true);
+    sendPendingEnd();
     pushCalendars();
+    sentZone = '';   // the most recently opened dashboard sets the zone
     presence();
   });
   es.addEventListener('state', (e) => onServerState(JSON.parse(e.data)));
@@ -133,9 +150,13 @@ function probe() {
 }
 
 export function initBridge() {
+  const unsent = (op) => {
+    dirty = true;
+    if (op.type === 'view.end') localStorage.setItem(END_KEY, JSON.stringify(op));
+  };
   on('op', (op) => {
-    if (!connected) { dirty = true; return; }
-    api('POST', '/api/ops', { op }).catch(() => { dirty = true; });
+    if (!connected) return unsent(op);
+    api('POST', '/api/ops', { op }).catch(() => unsent(op));
   });
   on('calendar-sources', pushCalendars);
   // An imported backup should win on the bridge too.
