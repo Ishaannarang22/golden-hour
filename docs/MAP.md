@@ -737,7 +737,7 @@ On the bridge page there is no `chrome.*`: no storage backup, bookmarks bar is s
 
 ## Testing and release
 
-No dependencies to install. Needs Node 18+ and Google Chrome. Scripts in `package.json`:
+No dependencies to install. Needs Node 18+ and Google Chrome. GitHub Actions (`.github/workflows/tests.yml`) runs the unit and UI suites on every push to main and every pull request, on Ubuntu with Node 22 and the runner's Chrome (`CI` set, so Chrome runs with `--no-sandbox`). Scripts in `package.json`:
 
 | Command | What it runs |
 | --- | --- |
