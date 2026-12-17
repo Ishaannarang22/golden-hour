@@ -16,7 +16,9 @@ const server = await serve(0);
 const url = `http://127.0.0.1:${server.address().port}/tests/ui/runner.html`;
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'gh-chrome-'));
 const args = ['--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', `--user-data-dir=${profile}`,
-  '--autoplay-policy=no-user-gesture-required', '--window-size=1440,900', '--virtual-time-budget=180000', '--dump-dom', url];
+  '--autoplay-policy=no-user-gesture-required', '--window-size=1440,900', '--virtual-time-budget=180000',
+  ...(process.env.CI ? ['--no-sandbox'] : []),   // CI runners block Chrome's sandbox
+  '--dump-dom', url];
 
 const chrome = spawn(CHROME, args, { stdio: ['ignore', 'pipe', 'ignore'] });
 let html = '';
