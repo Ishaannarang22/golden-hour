@@ -850,8 +850,9 @@ function startStdio(server) {
   }
 }
 
-// Schedules, card expiry and the end of a view
-setInterval(() => {
+// Schedules, card expiry and the end of a view. Only in the process that owns the port: a --stdio forwarder
+// holds the state as it was when it started, and writing that would undo the real bridge's changes.
+const housekeep = () => setInterval(() => {
   const expired = canvas.pruneExpired(state);
   const ended = canvas.settleView(state);
   const stale = routine.updateStale(state);   // so open dashboards and the status page see it
@@ -912,6 +913,7 @@ if (args.has('--install') || args.has('--uninstall')) {
 
 const server = await startHttp();
 if (server) {
+  housekeep();
   log(`Bridge running on http://${HOST}:${PORT}  (dashboard, REST at /api, tools at /api/tools, MCP at /mcp)`);
   log(`Access token: ${config.token}`);
   log(`Data: ${STATE_FILE}`);

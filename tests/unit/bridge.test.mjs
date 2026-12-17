@@ -6,10 +6,11 @@ import http from 'node:http';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { startBridge, tempHome, sleep } from './bridge-harness.mjs';
 
 const PORT = 17000 + Math.floor(Math.random() * 2000);
 const BASE = `http://127.0.0.1:${PORT}`;
-const HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'gh-test-'));
+const HOME = tempHome();
 let proc;
 
 const json = { 'Content-Type': 'application/json' };
@@ -22,14 +23,7 @@ async function rpc(method, params = {}, session) {
   return { session: r.headers.get('mcp-session-id'), body: r.status === 202 ? null : await r.json() };
 }
 
-before(async () => {
-  proc = spawn(process.execPath, ['bridge/server.mjs'], { env: { ...process.env, PORT: String(PORT), GOLDEN_HOUR_HOME: HOME }, stdio: 'ignore' });
-  for (let i = 0; i < 50; i++) {
-    try { if ((await fetch(`${BASE}/api/health`)).ok) return; } catch { /* starting */ }
-    await new Promise((r) => setTimeout(r, 100));
-  }
-  throw new Error('bridge did not start');
-});
+before(async () => { proc = await startBridge(PORT, HOME); });
 after(() => { proc?.kill(); fs.rmSync(HOME, { recursive: true, force: true }); });
 
 test('health, guide and tool list', async () => {
@@ -283,15 +277,6 @@ test('routine over HTTP: wishes, check-in, routine, then a pause that sticks', a
 });
 
 const secrets = () => JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
-async function startBridge(port, home, { args = [], env = {} } = {}) {
-  const p = spawn(process.execPath, ['bridge/server.mjs', ...args], { env: { ...process.env, PORT: String(port), GOLDEN_HOUR_HOME: home, ...env }, stdio: 'ignore' });
-  for (let i = 0; i < 50; i++) {
-    try { if (await fetch(`http://127.0.0.1:${port}/api/health`)) return p; } catch { /* starting */ }   // any answer: --public says 401
-    await new Promise((r) => setTimeout(r, 100));
-  }
-  p.kill();
-  throw new Error('second bridge did not start');
-}
 
 test('public address: a wrong one is refused without sending it any secret, this bridge is accepted', async () => {
   const put = async (url, headers = json) => {
@@ -387,7 +372,6 @@ test('agent key: calls the display tools; no prompt, notes, deleting, schedules,
   assert.ok(state.tasks.some((t) => t.title === 'Key added' && t.done));
 });
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const op = (o) => fetch(`${BASE}/api/ops`, { method: 'POST', headers: json, body: JSON.stringify({ op: o }) });
 
 test('offline edits survive check-ins, delivered events and a saved time zone', async () => {

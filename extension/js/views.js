@@ -66,10 +66,12 @@ function hide(el, yes) {
 function settle() { document.querySelectorAll('.view-going').forEach((el) => el.classList.remove('view-going')); }
 
 // Hide what the view doesn't keep. `keep` never shows a piece the person switched off (that stays .off).
-function mark({ v, layout }) {
+// With `only`, it only hides: while another view's cards leave, nothing comes back to take their room.
+function mark({ v, layout }, only = false) {
   const keep = new Set(v.keep || ['clock']);
-  for (const [name, sel] of Object.entries(PIECES)) document.querySelectorAll(sel).forEach((el) => hide(el, !keep.has(name)));
-  document.querySelectorAll(OTHERS).forEach((el) => hide(el, layout !== 'normal'));
+  const set = (el, yes) => { if (yes || !only) hide(el, yes); };
+  for (const [name, sel] of Object.entries(PIECES)) document.querySelectorAll(sel).forEach((el) => set(el, !keep.has(name)));
+  document.querySelectorAll(OTHERS).forEach((el) => set(el, layout !== 'normal'));
 }
 // The view's cards fade from where they are now, with the pieces.
 function lift(cards) {
@@ -167,7 +169,7 @@ function replace(want) {
   shown = want.v.id;
   busy = true;
   root.classList.add('leaving');
-  mark(want);
+  mark(want, true);   // what the next view keeps comes back with its cards (update)
   lift(want.cards.filter((c) => !ids.has(c.id)));
   setLabel(want.v);
   setTimeout(() => {
