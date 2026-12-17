@@ -110,3 +110,60 @@ test('time zone: dates, schedules pick up the saved zone, bad zones are ignored'
   assert.equal(hourIn(s.schedules[1].nextRun, 'Asia/Kolkata'), 7, 'the next run stays in the zone');
   assert.ok(isTimeZone('Europe/Berlin') && !isTimeZone('Nowhere/Town') && !isTimeZone(42));
 });
+
+test('table cards: limits and cleanup', () => {
+  const s = {}; ensure(s);
+  const { card } = putCard(s, { id: 't', kind: 'table', columns: ['Task', 2], rows: [['Ship', null], [3], []] }, 'A');
+  assert.deepEqual(card.columns, ['Task', '2']);
+  assert.deepEqual(card.rows, [['Ship', ''], ['3'], []], 'cells become text, short rows are fine');
+  assert.throws(() => putCard(s, { kind: 'table', rows: [] }), /table needs columns/);
+  assert.throws(() => putCard(s, { kind: 'table', columns: [] }), /table needs columns/);
+  assert.throws(() => putCard(s, { kind: 'table', columns: Array(9).fill('c') }), /1 to 8/);
+  assert.throws(() => putCard(s, { kind: 'table', columns: ['a'], rows: Array(51).fill(['x']) }), /up to 50/);
+  assert.throws(() => putCard(s, { kind: 'table', columns: ['a', 'b'], rows: [['1', '2', '3']] }), /Row 1 .* up to 2 cells/);
+  assert.throws(() => putCard(s, { kind: 'table', columns: ['a'], rows: ['not a row'] }), /Row 1/);
+  assert.equal(putCard(s, { kind: 'table', columns: Array(8).fill('c'), rows: Array(50).fill(['x']) }).created, true);
+  assert.equal(s.cards.length, 2, 'refused cards are not added');
+});
+test('board cards: limits, default ids and cleanup', () => {
+  const s = {}; ensure(s);
+  const { card } = putCard(s, { id: 'b', kind: 'board', columns: [{ title: 'Not started', items: [{ text: 'Deck', sub: 'Thu' }, { id: 'x', text: 1 }] }, { id: 'done', title: 'Done' }] }, 'A');
+  assert.deepEqual(card.columns, [
+    { id: '0', title: 'Not started', items: [{ id: '0', text: 'Deck', sub: 'Thu' }, { id: 'x', text: '1', sub: undefined }] },
+    { id: 'done', title: 'Done', items: [] }]);
+  assert.equal(card.rows, undefined);
+  assert.throws(() => putCard(s, { kind: 'board' }), /board needs columns/);
+  assert.throws(() => putCard(s, { kind: 'board', columns: Array(6).fill({ title: 'c' }) }), /1 to 5/);
+  assert.throws(() => putCard(s, { kind: 'board', columns: ['Todo'] }), /column 1 must be an object/);
+  assert.throws(() => putCard(s, { kind: 'board', columns: [{ items: Array(31).fill({ text: 'x' }) }] }), /up to 30/);
+  assert.throws(() => putCard(s, { kind: 'board', columns: [{ items: ['x'] }] }), /item 1 must be an object/);
+  assert.throws(() => putCard(s, { kind: 'board', columns: [{ id: 'a' }, { id: 'a' }] }), /column ids must be unique/);
+  assert.throws(() => putCard(s, { kind: 'board', columns: [{ items: [{ id: 'i', text: 'x' }, { id: 'i', text: 'y' }] }] }), /item ids must be unique/);
+  assert.equal(putCard(s, { kind: 'board', columns: Array(5).fill(0).map((_, i) => ({ id: `c${i}`, items: Array(30).fill(0).map((__, j) => ({ text: `${j}` })) })) }).created, true);
+});
+test('cards: changing kind drops columns and rows that no longer fit', () => {
+  const s = {}; ensure(s);
+  putCard(s, { id: 'c', kind: 'table', columns: ['A'], rows: [['1']] });
+  let c = putCard(s, { id: 'c', title: 'Renamed' }).card;
+  assert.deepEqual([c.kind, c.columns, c.rows], ['table', ['A'], [['1']]], 'an update without kind keeps the table');
+  c = putCard(s, { id: 'c', kind: 'text', text: 'Now prose' }).card;
+  assert.equal(JSON.stringify([c.columns, c.rows]), '[null,null]');
+  assert.ok(!('columns' in JSON.parse(JSON.stringify(c))));
+  putCard(s, { id: 'c', kind: 'table', columns: ['A'], rows: [['1']] });
+  c = putCard(s, { id: 'c', kind: 'board', columns: [{ title: 'Todo', items: [{ text: 'x' }] }] }).card;
+  assert.equal(c.rows, undefined, 'a board keeps no table rows');
+  assert.throws(() => putCard(s, { id: 'c', kind: 'table' }), /table needs columns/, 'a table does not inherit board columns');
+  assert.equal(s.cards[0].kind, 'board', 'a refused update changes nothing');
+  assert.equal(putCard(s, { kind: 'text', columns: 'junk', rows: 5 }).card.columns, undefined, 'other kinds never carry them');
+});
+test('events: a board click comes back with its column and item', () => {
+  const s = {}; ensure(s);
+  putCard(s, { id: 'b', kind: 'board', columns: [{ id: 'todo', items: [{ id: 'deck', text: 'Deck' }] }] }, 'Dot');
+  addEvent(s, { cardId: 'b', type: 'click', columnId: 'todo', itemId: 'deck' });
+  const [e] = takeEvents(s, { agent: 'dot' });
+  assert.equal(e.type, 'click');
+  assert.equal(e.columnId, 'todo');
+  assert.equal(e.itemId, 'deck');
+  assert.equal(e.agent, 'Dot');
+  assert.equal(s.cards.length, 1, 'clicking does not remove the board');
+});

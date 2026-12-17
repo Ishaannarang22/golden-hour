@@ -205,3 +205,18 @@ test('time zone: the dashboard reports it with presence, schedules follow it', a
   assert.equal(dash.date, new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }), "today is the person's today");
   await tool('cancel_schedule', { id });
 });
+
+test('tables and boards: put over HTTP, a board click reaches the agent', async () => {
+  assert.equal((await tool('put_card', { card: { id: 'tbl', kind: 'table', columns: ['Task', 'Due'], rows: [['<img src=x onerror=alert(1)>', 'Fri']] } }, 'Bot')).status, 200);
+  const r = await tool('put_card', { card: { id: 'tbl2', kind: 'table', columns: ['A'], rows: [['1', '2']] } }, 'Bot');
+  assert.equal(r.status, 400);
+  assert.match(r.body.error, /Row 1/);
+  await tool('put_card', { card: { id: 'brd', kind: 'board', columns: [{ id: 'todo', title: 'Not started', items: [{ id: 'deck', text: 'Deck' }] }] } }, 'Bot');
+  const state = await (await fetch(`${BASE}/api/state`)).json();
+  assert.equal(state.cards.find((c) => c.id === 'tbl').rows[0][0], '<img src=x onerror=alert(1)>', 'stored as plain text');
+  await fetch(`${BASE}/api/ops`, { method: 'POST', headers: json, body: JSON.stringify({ op: { type: 'card.event', eventType: 'click', cardId: 'brd', columnId: 'todo', itemId: 'deck' } }) });
+  const ev = JSON.parse((await tool('get_events', {}, 'Bot')).body.result);
+  assert.deepEqual(ev.map(({ type, cardId, columnId, itemId, agent }) => ({ type, cardId, columnId, itemId, agent })), [{ type: 'click', cardId: 'brd', columnId: 'todo', itemId: 'deck', agent: 'Bot' }]);
+  await tool('remove_card', { id: 'tbl' });
+  await tool('remove_card', { id: 'brd' });
+});

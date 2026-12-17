@@ -20,7 +20,7 @@ Read this once per session with `get_guide`. Call `get_dashboard` to see what's 
 | `put_card` | Create or update a card (same `id` updates it). |
 | `remove_card` | Remove a card by `id`. |
 | `list_cards` | Cards on the dashboard, optionally only yours. |
-| `get_events` | What the user did with your cards since you last asked: button presses, checked items, replies, dismissals. |
+| `get_events` | What the user did with your cards since you last asked: button presses, checked items, board clicks, replies, dismissals. |
 | `schedule` | Make something happen later: once (`at`) or repeating (`cron`). |
 | `list_schedules`, `cancel_schedule` | Manage schedules. |
 | `add_tasks`, `update_task`, `complete_task`, `delete_task`, `list_tasks` | The user's task list (Today and Inbox). |
@@ -52,7 +52,7 @@ A card is a JSON object passed to `put_card` as `card`. Common fields:
 | `id` | Your stable id, e.g. `"standup-2026-11-30"`. Reuse it to update. |
 | `title` | Short heading. |
 | `place` | Where it appears (see below). Default `stack`. |
-| `kind` | `text`, `list`, `stat`, `progress`, `chart` or `html`. Default `text`. |
+| `kind` | `text`, `list`, `stat`, `progress`, `chart`, `table`, `board` or `html`. Default `text`. |
 | `accent` | `sage` (calm, done), `sun` (attention), `sky` (info), `rose` (urgent), `sand` (neutral), `none`. |
 | `icon` | Optional: `calendar`, `tasks`, `focus`, `sun`, `heart`, `flag`, `sound`, `board`, `links`, `edit`. |
 | `priority` | `low`, `normal`, `high`. High floats to the top; use sparingly. |
@@ -87,6 +87,24 @@ A card is a JSON object passed to `put_card` as `card`. Common fields:
 
 **chart**: `chart: { "type": "bar" | "line", "labels": ["Mon", "Tue"], "series": [{ "name": "Hours", "values": [3, 5] }] }`. Up to 3 series, rendered in the dashboard's palette.
 
+**table**: `columns` (1 to 8 names) and `rows` (up to 50, each an array of cells in column order; a row can be shorter, never longer). Cells are plain text. Good for lists with several fields; an `overlay` or a view gives it room.
+```json
+{ "id": "launch-tasks", "title": "Launch", "kind": "table",
+  "columns": ["Task", "Owner", "Due"],
+  "rows": [["Ship v2", "Sam", "Fri"], ["Press note", "Ana", "Mon"]] }
+```
+
+**board**: `columns` (1 to 5), each `{ "id", "title", "items": [{ "id", "text", "sub" }] }` with up to 30 items. Ids default to their position. Read-only: clicking an item sends a `click` event with `columnId` and `itemId`, so you can open detail or move it and send the board again.
+```json
+{ "id": "work", "title": "This week", "kind": "board",
+  "columns": [
+    { "id": "todo", "title": "Not started", "items": [{ "id": "deck", "text": "Investor deck", "sub": "Due Thu" }] },
+    { "id": "doing", "title": "In progress", "items": [{ "id": "v2", "text": "Ship v2" }] },
+    { "id": "done", "title": "Done", "items": [] }] }
+```
+
+All text in tables and boards shows exactly as sent, never as HTML or markdown.
+
 **html**: your own UI. `html` is a fragment (no `<html>` or `<head>`), up to 120,000 characters, optional `height` in px (otherwise it sizes itself).
 - It runs in a sandboxed frame: no access to the dashboard, cookies or storage. Inline `<script>` and `<style>` work, `fetch` to `https:` works, and images, fonts and stylesheets can load from `https:`. Put scripts inline: the Chrome extension doesn't load scripts from other sites (Web Store rule on remotely hosted code), so draw charts with inline SVG or a few lines of canvas.
 - The design kit (`css/kit.css`) is already loaded. Use its tokens and classes so your UI matches: `--gh-display`, `--gh-sans`, `--gh-ink`, `--gh-ink-soft`, `--gh-ink-faint`, `--gh-line`, `--gh-fill`, `--gh-sage`, `--gh-sun`, `--gh-sky`, `--gh-rose`, `--gh-sand`; classes `gh-big`, `gh-label`, `gh-muted`, `gh-faint`, `gh-row`, `gh-between`, `gh-stack`, `gh-grid`, `gh-box`, `gh-divider`, `gh-btn` (`primary`, `danger`), `gh-chip`, `gh-input`, `gh-list`, `gh-table`, `gh-bar`, `gh-rise`.
@@ -100,7 +118,7 @@ A card is a JSON object passed to `put_card` as `card`. Common fields:
 
 ## Events: hearing back from the user
 
-`get_events` returns what happened since your last call and marks it delivered (pass `peek: true` to look without marking). Each event has `cardId`, `type` (`action`, `check`, `reply`, `dismiss`), plus `action`, `itemId`, `value` as relevant, and `at`.
+`get_events` returns what happened since your last call and marks it delivered (pass `peek: true` to look without marking). Each event has `cardId`, `type` (`action`, `check`, `click`, `reply`, `dismiss`), plus `action`, `columnId`, `itemId`, `value` as relevant, and `at`. A `click` is an item clicked on a board.
 
 A typical approval loop: `put_card` with actions, then later `get_events`, act on the answer, then `put_card` again with the result (same `id`) or `remove_card`.
 
@@ -119,4 +137,4 @@ Schedules run on the user's Mac while the bridge is running.
 
 ## Limits
 
-40 cards on the board at most, 4 buttons per card, 50 list items, 120,000 characters of HTML. The user can remove any card, hide your cards, or turn off HTML cards in Settings > Agents. Respect that: if a card keeps getting dismissed, stop sending it.
+40 cards on the dashboard at most, 4 buttons per card, 50 list items, tables of 8 columns and 50 rows, boards of 5 columns with 30 items each, 120,000 characters of HTML. The user can remove any card, hide your cards, or turn off HTML cards in Settings > Agents. Respect that: if a card keeps getting dismissed, stop sending it.

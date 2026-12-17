@@ -166,7 +166,7 @@ function applyClientOp(op) {
     case 'top.done': ops.topDone({ id: op.id, done: op.done }); break;
     case 'focus.log': ops.logFocus(op); break;
     case 'focus.session': state.focusSessions[op.day] = (state.focusSessions[op.day] || 0) + 1; break;
-    case 'card.event': canvas.addEvent(state, { cardId: op.cardId, type: op.eventType, action: op.action, itemId: op.itemId, value: op.value }); break;
+    case 'card.event': canvas.addEvent(state, { cardId: op.cardId, type: op.eventType, action: op.action, columnId: op.columnId, itemId: op.itemId, value: op.value }); break;
     case 'card.dismiss': canvas.addEvent(state, { cardId: op.cardId, type: 'dismiss' }); canvas.removeCard(state, op.cardId); break;
     case 'schedule.cancel': canvas.cancelSchedule(state, op.id); break;
     case 'note.add': if (!state.notes.some((n) => n.id === op.note.id)) state.notes.push(op.note); break;
@@ -250,6 +250,8 @@ const cardSchema = {
     items: { type: 'array', items: { type: 'object' }, description: 'For kind list: [{id, text, sub?, done?}]' },
     value: { description: 'For stat/progress' }, label: str('For stat/progress'), unit: str('For stat'), delta: str('For stat, e.g. +12%'), max: { type: 'number', description: 'For progress' },
     chart: { type: 'object', description: '{type: bar|line, labels: [], series: [{name, values: []}]}' },
+    columns: { type: 'array', description: 'For table: 1 to 8 column names. For board: 1 to 5 columns [{id, title, items: [{id, text, sub?}]}], up to 30 items each' },
+    rows: { type: 'array', items: { type: 'array' }, description: 'For table: up to 50 rows, each an array of cells in column order' },
     html: str('For kind html: an HTML fragment using the design kit; runs sandboxed'),
     height: { type: 'number', description: 'For html: fixed height in px (optional)' },
     accent: str('Color', { enum: canvas.ACCENTS }), icon: str('Optional icon name'), priority: str('low | normal | high', { enum: ['low', 'normal', 'high'] }),
@@ -263,10 +265,10 @@ const cardSchema = {
 };
 const TOOLS = [
   { name: 'get_guide', description: 'Read this first: how the Golden Hour dashboard works, the design system, card formats, events and schedules.', inputSchema: { type: 'object', properties: {} }, annotations: { readOnlyHint: true } },
-  { name: 'put_card', description: 'Create or update a card on the dashboard: text, list, stat, progress, chart, or your own HTML UI. Same id updates in place.', inputSchema: { type: 'object', properties: { card: cardSchema }, required: ['card'] } },
+  { name: 'put_card', description: 'Create or update a card on the dashboard: text, list, stat, progress, chart, table, board, or your own HTML UI. Same id updates in place.', inputSchema: { type: 'object', properties: { card: cardSchema }, required: ['card'] } },
   { name: 'remove_card', description: 'Remove a card by id.', inputSchema: { type: 'object', properties: { id: str('Card id') }, required: ['id'] } },
   { name: 'list_cards', description: 'List cards on the dashboard. mine=true for only yours.', inputSchema: { type: 'object', properties: { mine: { type: 'boolean' } } }, annotations: { readOnlyHint: true } },
-  { name: 'get_events', description: 'What the user did with cards since you last asked (button presses, checks, replies, dismissals). peek=true to not mark them read.', inputSchema: { type: 'object', properties: { peek: { type: 'boolean' }, all: { type: 'boolean', description: 'Include events for other agents' } } } },
+  { name: 'get_events', description: 'What the user did with cards since you last asked (button presses, checks, board clicks, replies, dismissals). peek=true to not mark them read.', inputSchema: { type: 'object', properties: { peek: { type: 'boolean' }, all: { type: 'boolean', description: 'Include events for other agents' } } } },
   { name: 'schedule', description: "Do something later: once at an ISO time (at) or repeating (cron, user's local time). do = {type: card, card} | {type: message, text} | {type: task, title, list}.", inputSchema: { type: 'object', properties: { name: str('Label for the user'), at: str('ISO date-time, runs once'), cron: str('5-field cron, e.g. 0 9 * * 1-5'), do: { type: 'object', description: '{type: card|message|task, ...}' } }, required: ['do'] } },
   { name: 'list_schedules', description: 'List schedules.', inputSchema: { type: 'object', properties: {} }, annotations: { readOnlyHint: true } },
   { name: 'cancel_schedule', description: 'Cancel a schedule by id.', inputSchema: { type: 'object', properties: { id: str('Schedule id') }, required: ['id'] } },

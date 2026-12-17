@@ -5,7 +5,7 @@ import crypto from 'node:crypto';
 
 const uid = () => crypto.randomBytes(6).toString('base64url');
 export const PLACES = ['stack', 'center', 'tile', 'overlay'];
-export const KINDS = ['text', 'list', 'stat', 'progress', 'chart', 'html'];
+export const KINDS = ['text', 'list', 'stat', 'progress', 'chart', 'html', 'table', 'board'];
 export const ACCENTS = ['sage', 'sun', 'sky', 'rose', 'sand', 'none'];
 const MAX_CARDS = 40;
 const MAX_HTML = 120_000;
@@ -19,6 +19,39 @@ export function ensure(state) {
 }
 
 // ---------------------------------------------------------------- cards
+const txt = (v) => String(v ?? '');
+function uniqueIds(list, what) {
+  const seen = new Set();
+  for (const x of list) {
+    if (seen.has(x.id)) throw new Error(`${what} ids must be unique; "${x.id}" is used twice`);
+    seen.add(x.id);
+  }
+}
+function table({ columns, rows = [] }) {
+  if (!Array.isArray(columns) || !columns.length || columns.length > 8) throw new Error('A table needs columns: an array of 1 to 8 names');
+  if (!Array.isArray(rows) || rows.length > 50) throw new Error('rows must be an array of up to 50');
+  rows.forEach((r, i) => {
+    if (!Array.isArray(r) || r.length > columns.length) throw new Error(`Row ${i + 1} must be an array of up to ${columns.length} cells, one per column`);
+  });
+  return { columns: columns.map(txt), rows: rows.map((r) => r.map(txt)) };
+}
+function board({ columns }) {
+  if (!Array.isArray(columns) || !columns.length || columns.length > 5) throw new Error('A board needs columns: an array of 1 to 5, each { id, title, items }');
+  const out = columns.map((col, i) => {
+    if (!col || typeof col !== 'object') throw new Error(`Board column ${i + 1} must be an object { id, title, items }`);
+    const items = col.items ?? [];
+    if (!Array.isArray(items) || items.length > 30) throw new Error(`Board column ${i + 1} needs items: an array of up to 30`);
+    const list = items.map((it, j) => {
+      if (!it || typeof it !== 'object') throw new Error(`Board column ${i + 1}, item ${j + 1} must be an object { id, text, sub? }`);
+      return { id: String(it.id ?? j), text: txt(it.text), sub: it.sub ? String(it.sub) : undefined };
+    });
+    uniqueIds(list, `Board column ${i + 1} item`);
+    return { id: String(col.id ?? i), title: txt(col.title), items: list };
+  });
+  uniqueIds(out, 'Board column');
+  return { columns: out, rows: undefined };
+}
+
 function clean(card, agent) {
   const c = { ...card };
   if (c.place && !PLACES.includes(c.place)) throw new Error(`place must be one of ${PLACES.join(', ')}`);
@@ -34,6 +67,9 @@ function clean(card, agent) {
   }
   c.items = c.items?.map((it, i) => ({ id: String(it.id ?? i), text: String(it.text ?? ''), sub: it.sub ? String(it.sub) : undefined, done: it.done == null ? undefined : !!it.done }));
   c.actions = c.actions?.map((a, i) => ({ id: String(a.id ?? `action${i + 1}`), label: String(a.label ?? a.id ?? 'OK'), style: ['primary', 'danger'].includes(a.style) ? a.style : undefined }));
+  // Tables and boards keep columns (and rows); other kinds never carry them.
+  const kind = c.kind || 'text';
+  Object.assign(c, kind === 'table' ? table(c) : kind === 'board' ? board(c) : { columns: undefined, rows: undefined });
   c.agent = String(card.agent || agent || 'Agent').slice(0, 40);
   return c;
 }
@@ -44,7 +80,9 @@ export function putCard(state, card, agent) {
   const existing = state.cards.find((x) => x.id === id);
   const now = new Date().toISOString();
   if (existing) {
-    Object.assign(existing, clean({ ...existing, ...card, id }, agent), { updatedAt: now });
+    // A new kind starts without the old kind's columns and rows.
+    const base = card.kind && card.kind !== existing.kind ? { ...existing, columns: undefined, rows: undefined } : existing;
+    Object.assign(existing, clean({ ...base, ...card, id }, agent), { updatedAt: now });
     return { card: existing, created: false };
   }
   if (state.cards.length >= MAX_CARDS) throw new Error(`The dashboard already has ${MAX_CARDS} cards. Remove some first.`);
