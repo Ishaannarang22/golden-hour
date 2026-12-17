@@ -69,10 +69,7 @@ let presence = { at: 0 };           // latest status reported by an open dashboa
 let seenLayout = null;              // { values, at }: the layout the last dashboard reported, kept after it closes
 let busStops = { at: 0, list: [] }; // CATA stops, fetched for find_bus_stops
 
-const today = () => {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-};
+const today = () => canvas.localDate(Date.now(), state.timeZone);   // in the person's zone once a dashboard reports it
 const uid = () => crypto.randomBytes(6).toString('base64url');
 
 function commit() {
@@ -80,7 +77,7 @@ function commit() {
   writeJSON(STATE_FILE, state);
   broadcast('state', publicState());
 }
-const publicState = () => ({ tasks: state.tasks, goal: state.goal, top: { items: state.top.items, at: state.top.at, source: state.top.source }, focusLog: state.focusLog, focusSessions: state.focusSessions, widgets: state.widgets, notes: state.notes, cards: state.cards, schedules: state.schedules, updatedAt: state.updatedAt });
+const publicState = () => ({ tasks: state.tasks, goal: state.goal, top: { items: state.top.items, at: state.top.at, source: state.top.source }, focusLog: state.focusLog, focusSessions: state.focusSessions, widgets: state.widgets, notes: state.notes, cards: state.cards, schedules: state.schedules, timeZone: state.timeZone, updatedAt: state.updatedAt });
 
 // ---------------------------------------------------------------- operations (shared by REST, extension sync and MCP)
 function findTask(ref) {
@@ -331,7 +328,7 @@ async function callTool(name, a = {}, source = 'ai', client = '') {
     case 'remove_card': { const ok = canvas.removeCard(state, a.id); if (ok) commit(); return ok ? `Removed card ${a.id}.` : `No card with id ${a.id}.`; }
     case 'list_cards': return text(state.cards.filter((c) => !a.mine || c.agent === agent));
     case 'get_events': { const ev = canvas.takeEvents(state, { agent: a.all ? undefined : agent, peek: !!a.peek }); if (!a.peek && ev.length) commit(); return ev.length ? text(ev) : 'No new events.'; }
-    case 'schedule': { const s = canvas.addSchedule(state, { at: a.at, cron: a.cron, do: a.do, name: a.name }, agent); commit(); return `Scheduled ${s.name || s.do.type} (id ${s.id}). Next run ${new Date(s.nextRun).toLocaleString()}.`; }
+    case 'schedule': { const s = canvas.addSchedule(state, { at: a.at, cron: a.cron, do: a.do, name: a.name }, agent); commit(); return `Scheduled ${s.name || s.do.type} (id ${s.id}). Next run ${new Date(s.nextRun).toLocaleString('en-US', { timeZone: state.timeZone || undefined })}.`; }
     case 'list_schedules': return text(state.schedules);
     case 'cancel_schedule': { const ok = canvas.cancelSchedule(state, a.id); if (ok) commit(); return ok ? 'Cancelled.' : `No schedule with id ${a.id}.`; }
     case 'list_tasks': {
@@ -633,6 +630,7 @@ async function route(req, res) {
   if (key === 'POST /api/presence') {
     presence = { ...body, at: Date.now() };
     if (body.layout && typeof body.layout === 'object') seenLayout = { values: body.layout, at: presence.at };
+    if (canvas.setTimeZone(state, body.timeZone)) commit();
     return send(res, 204, null);
   }
   if (key === 'GET /api/summary') return send(res, 200, await summary());

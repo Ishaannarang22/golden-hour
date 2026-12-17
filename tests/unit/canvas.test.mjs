@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { nextCron, parseCron, putCard, removeCard, addEvent, takeEvents, ensure, addSchedule, runDue, pruneExpired } from '../../bridge/canvas.mjs';
+import { nextCron, parseCron, putCard, removeCard, addEvent, takeEvents, ensure, addSchedule, runDue, pruneExpired, setTimeZone, isTimeZone, localDate, wallTime } from '../../bridge/canvas.mjs';
 
 const at = (y, m, d, h, mi) => new Date(y, m - 1, d, h, mi);
 
@@ -68,4 +68,45 @@ test('schedules: one-off runs once, cron keeps going, bad input rejected', () =>
   assert.throws(() => addSchedule(s, { do: { type: 'task' } }), /exactly one/);
   assert.throws(() => addSchedule(s, { at: 'soon', do: { type: 'task' } }), /valid/);
   assert.throws(() => addSchedule(s, { at: new Date().toISOString(), do: { type: 'dance' } }), /do.type/);
+});
+
+// Time zones: explicit instants and zones, so these pass on any machine and any day.
+const utc = (iso) => new Date(iso).toISOString();
+test('cron in a time zone: Los Angeles winter and summer, India half hour, weekdays by local day', () => {
+  assert.equal(utc(nextCron('30 7 * * *', new Date('2026-01-15T00:00:00Z'), 'America/Los_Angeles')), '2026-01-15T15:30:00.000Z');
+  assert.equal(utc(nextCron('30 7 * * *', new Date('2026-07-15T00:00:00Z'), 'America/Los_Angeles')), '2026-07-15T14:30:00.000Z');
+  assert.equal(utc(nextCron('0 9 * * *', new Date('2026-01-15T00:00:00Z'), 'Asia/Kolkata')), '2026-01-15T03:30:00.000Z');
+  // Friday 10:00 in Tokyo is still Friday 01:00 UTC: the next weekday 9:00 is Monday in Tokyo.
+  assert.equal(utc(nextCron('0 9 * * 1-5', new Date('2026-01-16T01:00:00Z'), 'Asia/Tokyo')), '2026-01-19T00:00:00.000Z');
+});
+test('cron in a time zone: DST nights', () => {
+  // 2:30 does not exist on 8 March 2026 in Los Angeles: it runs an hour later, at 3:30 PDT, then normally.
+  const skipped = nextCron('30 2 * * *', new Date('2026-03-08T08:00:00Z'), 'America/Los_Angeles');
+  assert.equal(utc(skipped), '2026-03-08T10:30:00.000Z');
+  assert.equal(utc(nextCron('30 2 * * *', skipped, 'America/Los_Angeles')), '2026-03-09T09:30:00.000Z');
+  // 1:30 happens twice on 1 November 2026: it runs once, the first time.
+  const twice = nextCron('30 1 * * *', new Date('2026-11-01T07:00:00Z'), 'America/Los_Angeles');
+  assert.equal(utc(twice), '2026-11-01T08:30:00.000Z');
+  assert.equal(utc(nextCron('30 1 * * *', twice, 'America/Los_Angeles')), '2026-11-02T09:30:00.000Z');
+  assert.equal(utc(nextCron('0 * * * *', new Date('2026-11-01T08:30:00Z'), 'America/Los_Angeles')), '2026-11-01T10:00:00.000Z');
+});
+test('time zone: dates, schedules pick up the saved zone, bad zones are ignored', () => {
+  assert.equal(localDate(Date.parse('2026-01-15T02:00:00Z'), 'America/Los_Angeles'), '2026-01-14');
+  assert.equal(localDate(Date.parse('2026-01-15T02:00:00Z'), 'Asia/Kolkata'), '2026-01-15');
+  const hourIn = (iso, tz) => new Date(wallTime(Date.parse(iso), tz)).getUTCHours();
+  const s = {}; ensure(s);
+  assert.equal(s.timeZone, '');
+  assert.equal(setTimeZone(s, 'Mars/Olympus_Mons'), false);
+  assert.equal(setTimeZone(s, ''), false);
+  assert.equal(s.timeZone, '');
+  addSchedule(s, { cron: '0 9 * * *', do: { type: 'message', text: 'hi' } }, 'A');
+  assert.ok(setTimeZone(s, 'Asia/Kolkata'));
+  assert.equal(setTimeZone(s, 'Asia/Kolkata'), false, 'no change');
+  assert.equal(hourIn(s.schedules[0].nextRun, 'Asia/Kolkata'), 9, 'an existing schedule moves to the new zone');
+  addSchedule(s, { cron: '30 7 * * *', do: { type: 'message', text: 'hi' } }, 'A');
+  assert.equal(hourIn(s.schedules[1].nextRun, 'Asia/Kolkata'), 7);
+  s.schedules[1].nextRun = new Date(Date.now() - 1000).toISOString();
+  runDue(s, () => {});
+  assert.equal(hourIn(s.schedules[1].nextRun, 'Asia/Kolkata'), 7, 'the next run stays in the zone');
+  assert.ok(isTimeZone('Europe/Berlin') && !isTimeZone('Nowhere/Town') && !isTimeZone(42));
 });

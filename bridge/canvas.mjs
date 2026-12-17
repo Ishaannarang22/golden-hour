@@ -15,6 +15,7 @@ export function ensure(state) {
   state.cards ||= [];
   state.events ||= [];
   state.schedules ||= [];
+  state.timeZone ||= '';
 }
 
 // ---------------------------------------------------------------- cards
@@ -87,8 +88,45 @@ export function takeEvents(state, { agent, peek = false } = {}) {
   return out.map(({ delivered, ...e }) => e);
 }
 
+// ---------------------------------------------------------------- time zones
+// The person's zone (an IANA name the dashboard reports; '' means this machine's own zone), worked out with Intl.
+const MIN = 60_000;
+const HOUR = 60 * MIN;
+const DAY = 24 * HOUR;
+const formats = new Map();
+function format(tz) {
+  if (!formats.has(tz)) formats.set(tz, new Intl.DateTimeFormat('en-US', { timeZone: tz || undefined, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric' }));
+  return formats.get(tz);
+}
+export function isTimeZone(tz) {
+  try { return typeof tz === 'string' && !!tz && !!new Intl.DateTimeFormat('en-US', { timeZone: tz }); } catch { return false; }
+}
+// The wall clock in `tz` at instant `ms`, to the minute, as a UTC timestamp (read it back with getUTC*).
+export function wallTime(ms, tz = '') {
+  const p = Object.fromEntries(format(tz).formatToParts(ms).map((x) => [x.type, Number(x.value)]));
+  return Date.UTC(p.year, p.month - 1, p.day, p.hour % 24, p.minute);
+}
+export function localDate(ms, tz = '') {
+  return new Date(wallTime(ms, tz)).toISOString().slice(0, 10);
+}
+// The earliest instant whose wall clock in `tz` reads `wall`. A time a DST night skips moves an hour later.
+function fromWall(wall, tz) {
+  const offset = (t) => wallTime(t, tz) - Math.floor(t / MIN) * MIN;
+  for (let w = wall; w < wall + 3 * HOUR; w += HOUR) {
+    const hits = [w - offset(w - DAY), w - offset(w + DAY)].filter((t) => wallTime(t, tz) === w);
+    if (hits.length) return Math.min(...hits);
+  }
+  return wall;
+}
+export function setTimeZone(state, tz) {
+  if (!isTimeZone(tz) || tz === state.timeZone) return false;
+  state.timeZone = tz;
+  for (const s of state.schedules) if (s.cron) s.nextRun = nextCron(s.cron, new Date(), tz).toISOString();
+  return true;
+}
+
 // ---------------------------------------------------------------- schedules
-// Cron: "min hour day-of-month month day-of-week" in local time. Supports * , - and /.
+// Cron: "min hour day-of-month month day-of-week" in the person's time zone. Supports * , - and /.
 function field(spec, min, max) {
   const out = new Set();
   for (const part of spec.split(',')) {
@@ -107,20 +145,23 @@ export function parseCron(expr) {
   const dow = field(f[4].replace(/\b7\b/g, '0'), 0, 6);
   return { min: field(f[0], 0, 59), hour: field(f[1], 0, 23), dom: field(f[2], 1, 31), mon: field(f[3], 1, 12), dow, domAny: f[2] === '*', dowAny: f[4] === '*' };
 }
-export function nextCron(expr, from = new Date()) {
+// Steps through wall-clock minutes in `timeZone`, then turns the first match after `from` back into an instant.
+export function nextCron(expr, from = new Date(), timeZone = '') {
   const c = parseCron(expr);
-  const d = new Date(from);
-  d.setSeconds(0, 0);
-  d.setMinutes(d.getMinutes() + 1);
+  const fromMs = new Date(from).getTime();
+  const d = new Date(wallTime(fromMs, timeZone) + MIN);
   for (let i = 0; i < 366 * 24 * 60; i++) {
     const dayOk = c.domAny && c.dowAny ? true
-      : c.domAny ? c.dow.has(d.getDay())
-        : c.dowAny ? c.dom.has(d.getDate())
-          : c.dom.has(d.getDate()) || c.dow.has(d.getDay());
-    if (c.mon.has(d.getMonth() + 1) && dayOk && c.hour.has(d.getHours()) && c.min.has(d.getMinutes())) return d;
-    if (!c.mon.has(d.getMonth() + 1) || !dayOk) { d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + 1); continue; }
-    if (!c.hour.has(d.getHours())) { d.setMinutes(0); d.setHours(d.getHours() + 1); continue; }
-    d.setMinutes(d.getMinutes() + 1);
+      : c.domAny ? c.dow.has(d.getUTCDay())
+        : c.dowAny ? c.dom.has(d.getUTCDate())
+          : c.dom.has(d.getUTCDate()) || c.dow.has(d.getUTCDay());
+    if (!c.mon.has(d.getUTCMonth() + 1) || !dayOk) { d.setUTCHours(0, 0, 0, 0); d.setUTCDate(d.getUTCDate() + 1); continue; }
+    if (!c.hour.has(d.getUTCHours())) { d.setUTCMinutes(0); d.setUTCHours(d.getUTCHours() + 1); continue; }
+    if (c.min.has(d.getUTCMinutes())) {
+      const t = fromWall(d.getTime(), timeZone);
+      if (t > fromMs) return new Date(t);   // the second pass of a repeated hour is skipped
+    }
+    d.setUTCMinutes(d.getUTCMinutes() + 1);
   }
   throw new Error('That cron expression never runs within a year');
 }
@@ -133,7 +174,7 @@ export function addSchedule(state, { at, cron, do: action, name }, agent) {
   if (at) {
     nextRun = new Date(at);
     if (Number.isNaN(nextRun.getTime())) throw new Error('at is not a valid date-time');
-  } else nextRun = nextCron(cron);
+  } else nextRun = nextCron(cron, new Date(), state.timeZone);
   const s = { id: uid(), name: name ? String(name) : '', agent: agent || 'Agent', at: at || undefined, cron: cron || undefined, do: action, nextRun: nextRun.toISOString(), runs: 0 };
   state.schedules.push(s);
   return s;
@@ -154,7 +195,7 @@ export function runDue(state, run) {
     try { run(s); } catch (e) { s.lastError = e.message; }
     s.runs += 1;
     s.lastRun = new Date().toISOString();
-    if (s.cron) s.nextRun = nextCron(s.cron).toISOString();
+    if (s.cron) s.nextRun = nextCron(s.cron, new Date(), state.timeZone).toISOString();
     else cancelSchedule(state, s.id);
     changed = true;
   }

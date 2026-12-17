@@ -188,3 +188,20 @@ test('public mode: local requests need the token too, and it stays on', async ()
     assert.equal(run('--dot', 'http://mini.example').status, 1, 'needs https');
   } finally { fs.rmSync(home, { recursive: true, force: true }); }
 });
+
+test('time zone: the dashboard reports it with presence, schedules follow it', async () => {
+  const presence = (body) => fetch(`${BASE}/api/presence`, { method: 'POST', headers: json, body: JSON.stringify(body) });
+  const r = await tool('schedule', { name: 'Tea', cron: '15 16 * * *', do: { type: 'message', text: 'Tea' } });
+  const id = r.body.result.match(/id (\w[\w-]*)/)[1];
+  assert.equal((await presence({ timeZone: 'Asia/Kolkata' })).status, 204);
+  let state = await (await fetch(`${BASE}/api/state`)).json();
+  assert.equal(state.timeZone, 'Asia/Kolkata');
+  const at = new Date(state.schedules.find((s) => s.id === id).nextRun);
+  assert.equal(at.toLocaleTimeString('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' }), '16:15');
+  await presence({ timeZone: 'Not/AZone' });
+  state = await (await fetch(`${BASE}/api/state`)).json();
+  assert.equal(state.timeZone, 'Asia/Kolkata', 'an unknown zone is ignored');
+  const dash = JSON.parse((await tool('get_dashboard')).body.result);
+  assert.equal(dash.date, new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }), "today is the person's today");
+  await tool('cancel_schedule', { id });
+});

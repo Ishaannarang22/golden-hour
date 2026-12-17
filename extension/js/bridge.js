@@ -78,6 +78,7 @@ function presence() {
     sound: sound.playing() || (spotifyPlaying() ? `Spotify: ${spotifyPlaying().track || spotifyPlaying().item.name}` : null),
     photo: currentPhoto()?.title,
     layout: currentLayout(settings),
+    timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,   // routine and schedule times follow this
   }).catch(() => {});
 }
 
