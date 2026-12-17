@@ -278,7 +278,7 @@ const cardSchema = {
     link: { type: 'object', description: '{url, label}' },
     removeOnAction: { type: 'boolean' }, dismissible: { type: 'boolean' },
     showAt: str('ISO time to appear'), expiresAt: str('ISO time to disappear'), ttlMinutes: { type: 'number', description: 'Minutes until it disappears' },
-    agent: str('Display name to show as the sender (defaults to your client name)'),
+    agent: str('Display name to show as the sender (defaults to your client name). Its events still come to you'),
   },
 };
 const TOOLS = [
@@ -372,7 +372,7 @@ async function callTool(name, a = {}, source = 'ai', client = '') {
       return `Showing view "${v.title || v.id}" (${v.layout}, ${v.cards.length} card${v.cards.length === 1 ? '' : 's'}) until ${until}. ${clients.size ? 'It is on screen now.' : 'No tab is open; the user will see it on their next new tab.'}`;
     }
     case 'clear_view': { const ok = canvas.endView(state); if (ok) commit(); return ok ? 'The view ended. The usual dashboard is back.' : 'No view is showing.'; }
-    case 'list_cards': return text(state.cards.filter((c) => !a.mine || c.agent === agent));
+    case 'list_cards': return text(state.cards.filter((c) => !a.mine || (c.owner || c.agent).toLowerCase() === agent.toLowerCase()));
     case 'get_events': { const ev = canvas.takeEvents(state, { agent: a.all ? undefined : agent, peek: !!a.peek }); if (!a.peek && ev.length) save(); return ev.length ? text(ev) : 'No new events.'; }
     case 'schedule': { const s = canvas.addSchedule(state, { at: a.at, cron: a.cron, do: a.do, name: a.name }, agent); commit(); return `Scheduled ${s.name || s.do.type} (id ${s.id}). Next run ${new Date(s.nextRun).toLocaleString('en-US', { timeZone: state.timeZone || undefined })}.`; }
     case 'list_schedules': return text(state.schedules);

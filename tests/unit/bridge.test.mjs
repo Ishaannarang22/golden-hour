@@ -374,6 +374,19 @@ test('agent key: calls the display tools; no prompt, notes, deleting, schedules,
 
 const op = (o) => fetch(`${BASE}/api/ops`, { method: 'POST', headers: json, body: JSON.stringify({ op: o }) });
 
+test('agent key: a card shown under another name still sends its events to the agent that put it', async () => {
+  const auth = { ...json, Authorization: `Bearer ${secrets().agentKey}`, 'x-forwarded-for': '1.2.3.4' };
+  const call = async (name, body = {}) => (await (await fetch(`${BASE}/api/tools/${name}`, { method: 'POST', headers: auth, body: JSON.stringify(body) })).json()).result;
+  await call('put_card', { card: { id: 'dot-board', kind: 'board', agent: 'Dot', columns: [{ id: 'todo', title: 'To do', items: [{ id: 'deck', text: 'Deck' }] }] } });
+  assert.equal((await (await fetch(`${BASE}/api/state`)).json()).cards.find((c) => c.id === 'dot-board').agent, 'Dot', 'shown as Dot');
+  await op({ type: 'card.event', eventType: 'click', cardId: 'dot-board', columnId: 'todo', itemId: 'deck' });
+  const r = JSON.parse(await call('check_in'));
+  assert.deepEqual(r.events.map(({ type, cardId, itemId, agent }) => ({ type, cardId, itemId, agent })), [{ type: 'click', cardId: 'dot-board', itemId: 'deck', agent: 'Your agent' }]);
+  await op({ type: 'card.dismiss', cardId: 'dot-board' });
+  assert.deepEqual(JSON.parse(await call('get_events')).map((e) => e.type), ['dismiss']);
+  assert.equal((await tool('get_events', {}, 'Dot')).body.result, 'No new events.', 'nothing for the display name');
+});
+
 test('offline edits survive check-ins, delivered events and a saved time zone', async () => {
   await tool('put_card', { card: { id: 'keep-q', title: 'Ok?', actions: [{ id: 'yes', label: 'Yes' }] } }, 'Keeper');
   await op({ type: 'card.event', cardId: 'keep-q', eventType: 'action', action: 'yes' });
