@@ -37,6 +37,15 @@
       const m = Math.floor((Date.now() - at) / 60000);
       return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.floor(m / 60)}h ago` : `${Math.floor(m / 1440)}d ago`;
     }
+    function clock(at) {
+      const sameDay = new Date(at).toDateString() === new Date().toDateString();
+      return new Date(at).toLocaleString([], sameDay ? { hour: 'numeric', minute: '2-digit' } : { weekday: 'short', hour: 'numeric', minute: '2-digit' });
+    }
+    function routine({ owner, lastCheckIn, staleSince }) {
+      if (!owner) return row('', 'Routine', 'No routine yet');
+      if (staleSince) return row('warn', 'Routine', lastCheckIn ? `${owner} hasn't checked in since ${clock(lastCheckIn)}` : `${owner} hasn't checked in yet`);
+      return row('ok', 'Routine', `Kept by ${owner}. ${lastCheckIn ? `Last check-in ${ago(lastCheckIn)}` : 'No check-in yet'}`);
+    }
     function row(state, name, text) {
       const r = el('div', '', `row ${state}`);
       r.append(el('span', '', 'dot'), el('span', name), el('span', text));
@@ -59,6 +68,7 @@
         row(!s.publicUrl ? '' : open ? 'ok' : 'bad', 'Public address', !s.publicUrl ? 'Not set up' : `${s.publicUrl} ${open ? 'answers' : 'does not answer from here'}`),
         row(s.dashboards ? 'ok' : '', 'Dashboards open', String(s.dashboards)),
         row(s.agentAt ? 'ok' : '', 'Your Dot', s.agentAt ? `Last call ${ago(s.agentAt)}` : 'No call since the bridge started'),
+        routine(s.routine),
         row(fresh ? 'ok' : s.top.at ? 'warn' : '', 'Top three', s.top.at ? `Updated ${ago(s.top.at)}` : 'Not set yet'));
       $('top').replaceChildren(...s.top.items.map((t) => { const li = el('li', t.title, t.done ? 'done' : ''); if (t.why) li.append(' ', el('small', t.why)); return li; }));
     }

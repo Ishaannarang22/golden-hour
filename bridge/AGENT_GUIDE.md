@@ -16,11 +16,14 @@ Read this once per session with `get_guide`. Call `get_dashboard` to see what's 
 | Tool | What it does |
 | --- | --- |
 | `get_guide` | This guide. |
+| `check_in` | Your one call each time you wake up: the time, the person's wishes, your routine, what is due, the dashboard, the current view and new events. See "The routine". |
+| `set_routine` | Write the routine you keep for the person from their wishes. |
 | `get_dashboard` | Today's goal, tasks, focus time, events, and your cards currently on screen. |
 | `put_card` | Create or update a card (same `id` updates it). |
 | `remove_card` | Remove a card by `id`. |
 | `list_cards` | Cards on the dashboard, optionally only yours. |
-| `get_events` | What the user did with your cards since you last asked: button presses, checked items, replies, dismissals. |
+| `get_events` | What the user did with your cards since you last asked: button presses, checked items, board clicks, replies, dismissals. |
+| `show_view`, `clear_view` | Take over the whole screen for a while with cards you already put, and give it back. See "Views". |
 | `schedule` | Make something happen later: once (`at`) or repeating (`cron`). |
 | `list_schedules`, `cancel_schedule` | Manage schedules. |
 | `add_tasks`, `update_task`, `complete_task`, `delete_task`, `list_tasks` | The user's task list (Today and Inbox). |
@@ -52,7 +55,7 @@ A card is a JSON object passed to `put_card` as `card`. Common fields:
 | `id` | Your stable id, e.g. `"standup-2026-11-30"`. Reuse it to update. |
 | `title` | Short heading. |
 | `place` | Where it appears (see below). Default `stack`. |
-| `kind` | `text`, `list`, `stat`, `progress`, `chart` or `html`. Default `text`. |
+| `kind` | `text`, `list`, `stat`, `progress`, `chart`, `table`, `board` or `html`. Default `text`. |
 | `accent` | `sage` (calm, done), `sun` (attention), `sky` (info), `rose` (urgent), `sand` (neutral), `none`. |
 | `icon` | Optional: `calendar`, `tasks`, `focus`, `sun`, `heart`, `flag`, `sound`, `board`, `links`, `edit`. |
 | `priority` | `low`, `normal`, `high`. High floats to the top; use sparingly. |
@@ -87,6 +90,24 @@ A card is a JSON object passed to `put_card` as `card`. Common fields:
 
 **chart**: `chart: { "type": "bar" | "line", "labels": ["Mon", "Tue"], "series": [{ "name": "Hours", "values": [3, 5] }] }`. Up to 3 series, rendered in the dashboard's palette.
 
+**table**: `columns` (1 to 8 names) and `rows` (up to 50, each an array of cells in column order; a row can be shorter, never longer). Cells are plain text. Good for lists with several fields; an `overlay` or a view gives it room.
+```json
+{ "id": "launch-tasks", "title": "Launch", "kind": "table",
+  "columns": ["Task", "Owner", "Due"],
+  "rows": [["Ship v2", "Sam", "Fri"], ["Press note", "Ana", "Mon"]] }
+```
+
+**board**: `columns` (1 to 5), each `{ "id", "title", "items": [{ "id", "text", "sub" }] }` with up to 30 items. Ids default to their position. Read-only: clicking an item sends a `click` event with `columnId` and `itemId`, so you can open detail or move it and send the board again.
+```json
+{ "id": "work", "title": "This week", "kind": "board",
+  "columns": [
+    { "id": "todo", "title": "Not started", "items": [{ "id": "deck", "text": "Investor deck", "sub": "Due Thu" }] },
+    { "id": "doing", "title": "In progress", "items": [{ "id": "v2", "text": "Ship v2" }] },
+    { "id": "done", "title": "Done", "items": [] }] }
+```
+
+All text in tables and boards shows exactly as sent, never as HTML or markdown.
+
 **html**: your own UI. `html` is a fragment (no `<html>` or `<head>`), up to 120,000 characters, optional `height` in px (otherwise it sizes itself).
 - It runs in a sandboxed frame: no access to the dashboard, cookies or storage. Inline `<script>` and `<style>` work, `fetch` to `https:` works, and images, fonts and stylesheets can load from `https:`. Put scripts inline: the Chrome extension doesn't load scripts from other sites (Web Store rule on remotely hosted code), so draw charts with inline SVG or a few lines of canvas.
 - The design kit (`css/kit.css`) is already loaded. Use its tokens and classes so your UI matches: `--gh-display`, `--gh-sans`, `--gh-ink`, `--gh-ink-soft`, `--gh-ink-faint`, `--gh-line`, `--gh-fill`, `--gh-sage`, `--gh-sun`, `--gh-sky`, `--gh-rose`, `--gh-sand`; classes `gh-big`, `gh-label`, `gh-muted`, `gh-faint`, `gh-row`, `gh-between`, `gh-stack`, `gh-grid`, `gh-box`, `gh-divider`, `gh-btn` (`primary`, `danger`), `gh-chip`, `gh-input`, `gh-list`, `gh-table`, `gh-bar`, `gh-rise`.
@@ -98,9 +119,55 @@ A card is a JSON object passed to `put_card` as `card`. Common fields:
   "html": "<div class='gh-grid'><div class='gh-box'><div class='gh-label'>Flight</div><div class='gh-big'>$842</div></div><div class='gh-box'><div class='gh-label'>Hotel</div><div class='gh-big'>$1.2k</div></div></div><div class='gh-row' style='margin-top:12px'><button class='gh-btn primary' data-action='book'>Book both</button><button class='gh-btn' data-action='later'>Later</button></div>" }
 ```
 
+## Views: the whole screen for a while
+
+A view shows cards you already put across the screen for a stretch of time, without changing any settings. Put the cards first, then call `show_view`:
+
+| Field | Meaning |
+| --- | --- |
+| `id`, `title` | Your id for the view, and a short title. |
+| `layout` | `single`: one card, large and alone, for a morning update or anything that deserves full attention. `columns`: 2 to 4 cards side by side, like a work board next to the top three. `normal`: the usual dashboard with only the `keep` pieces showing, plus up to 4 cards. |
+| `cards` | Ids of the cards to show. While the view lasts they leave their usual place. |
+| `keep` | Dashboard pieces that stay: `clock`, `greeting`, `weather`, `calendar`, `goal`, `quote`, `todo`, `links`, `search`, `sounds`, `notes`, `widgets`, `focusButton`, `focusStat`, `transit`, `agenda`. Default `["clock"]`. The photo always stays. |
+| `until` or `minutes` | When it ends: an ISO time at most 12 hours away, or minutes from now (default 60). |
+
+```json
+{ "id": "morning", "title": "Good morning", "layout": "single", "cards": ["brief"], "keep": ["clock", "weather"], "until": "2026-12-01T09:00:00-08:00" }
+```
+
+One view shows at a time; a new `show_view` replaces the old one. It ends at `until`, when you call `clear_view`, when all its cards are gone, or when the person presses "Back to my dashboard". Then you get a `view-ended` event with `viewId` and `by`: `person`, `time` or `empty` (ending it yourself or replacing it sends nothing). After `by: person`, don't show it again this time.
+
+## The routine: the person's day, kept by you
+
+The person describes in their own words what they want from their screen through the day (`wishes`), for example "a morning update when I start, my work board during the day, a wrap-up at 6". You turn that into a routine, and one recurring task on your own platform calls `check_in` every 15 to 30 minutes and does what is due.
+
+`set_routine` replaces the whole routine: up to 20 items, each `{ "id", "when", "what", "enabled" }`. `when` is a 5-field cron in the person's time zone (`now.timeZone` from `check_in`), `what` says what to do in plain words, up to 200 characters.
+
+```json
+{ "items": [
+  { "id": "morning", "when": "30 7 * * 1-5", "what": "Morning update: today's meetings, top three, anything urgent. Show it alone on screen until 9." },
+  { "id": "wrap", "when": "0 18 * * 1-5", "what": "Evening wrap-up: what got done, what moves to tomorrow." }] }
+```
+
+There is one routine, and whoever last called `set_routine` keeps it. The person sees it in Settings and can pause or delete items: a paused item stays paused and a deleted one stays out when you send the routine again (until their wishes change). Keep ids stable so this works.
+
+`check_in` returns one JSON object:
+
+| Field | Meaning |
+| --- | --- |
+| `now` | `iso`, `local` (the person's wall clock), `weekday` and `timeZone`. |
+| `wishes` | `text`, `updatedAt` and `changed`: true once after the wishes change. Then rewrite the routine. |
+| `routine`, `owner` | The items and who keeps them. An empty routine means "write one now". |
+| `due` | Items whose time has come since they were last handed out: `id`, `when`, `what`, `dueAt`, and `late` when over an hour late (show what is still useful now). Each comes once, however many runs were missed. Only the keeper gets them; anyone else gets a `note` naming the keeper. |
+| `dashboard` | The same summary as `get_dashboard`. |
+| `view` | The view showing now, or null. |
+| `events` | New events for you, as from `get_events`. |
+
+If nothing is due and there are no events, change nothing.
+
 ## Events: hearing back from the user
 
-`get_events` returns what happened since your last call and marks it delivered (pass `peek: true` to look without marking). Each event has `cardId`, `type` (`action`, `check`, `reply`, `dismiss`), plus `action`, `itemId`, `value` as relevant, and `at`.
+`get_events` returns what happened since your last call and marks it delivered (pass `peek: true` to look without marking). Each event has `cardId`, `type` (`action`, `check`, `click`, `reply`, `dismiss`, or `view-ended` with `viewId` and `by`), plus `action`, `columnId`, `itemId`, `value` as relevant, and `at`. A `click` is an item clicked on a board.
 
 A typical approval loop: `put_card` with actions, then later `get_events`, act on the answer, then `put_card` again with the result (same `id`) or `remove_card`.
 
@@ -119,4 +186,4 @@ Schedules run on the user's Mac while the bridge is running.
 
 ## Limits
 
-40 cards on the board at most, 4 buttons per card, 50 list items, 120,000 characters of HTML. The user can remove any card, hide your cards, or turn off HTML cards in Settings > Agents. Respect that: if a card keeps getting dismissed, stop sending it.
+40 cards on the dashboard at most, 4 buttons per card, 50 list items, tables of 8 columns and 50 rows, boards of 5 columns with 30 items each, 120,000 characters of HTML. The user can remove any card, hide your cards, or turn off HTML cards in Settings > Agents. Respect that: if a card keeps getting dismissed, stop sending it.

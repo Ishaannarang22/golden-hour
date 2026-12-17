@@ -2,6 +2,7 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
+import http from 'node:http';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -187,4 +188,199 @@ test('public mode: local requests need the token too, and it stays on', async ()
     assert.equal(fs.statSync(path.join(home, 'config.json')).mode & 0o777, 0o600);
     assert.equal(run('--dot', 'http://mini.example').status, 1, 'needs https');
   } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});
+
+test('time zone: the dashboard reports it with presence, schedules follow it', async () => {
+  const presence = (body) => fetch(`${BASE}/api/presence`, { method: 'POST', headers: json, body: JSON.stringify(body) });
+  const r = await tool('schedule', { name: 'Tea', cron: '15 16 * * *', do: { type: 'message', text: 'Tea' } });
+  const id = r.body.result.match(/id (\w[\w-]*)/)[1];
+  assert.equal((await presence({ timeZone: 'Asia/Kolkata' })).status, 204);
+  let state = await (await fetch(`${BASE}/api/state`)).json();
+  assert.equal(state.timeZone, 'Asia/Kolkata');
+  const at = new Date(state.schedules.find((s) => s.id === id).nextRun);
+  assert.equal(at.toLocaleTimeString('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' }), '16:15');
+  await presence({ timeZone: 'Not/AZone' });
+  state = await (await fetch(`${BASE}/api/state`)).json();
+  assert.equal(state.timeZone, 'Asia/Kolkata', 'an unknown zone is ignored');
+  const dash = JSON.parse((await tool('get_dashboard')).body.result);
+  assert.equal(dash.date, new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }), "today is the person's today");
+  await tool('cancel_schedule', { id });
+});
+
+test('tables and boards: put over HTTP, a board click reaches the agent', async () => {
+  assert.equal((await tool('put_card', { card: { id: 'tbl', kind: 'table', columns: ['Task', 'Due'], rows: [['<img src=x onerror=alert(1)>', 'Fri']] } }, 'Bot')).status, 200);
+  const r = await tool('put_card', { card: { id: 'tbl2', kind: 'table', columns: ['A'], rows: [['1', '2']] } }, 'Bot');
+  assert.equal(r.status, 400);
+  assert.match(r.body.error, /Row 1/);
+  await tool('put_card', { card: { id: 'brd', kind: 'board', columns: [{ id: 'todo', title: 'Not started', items: [{ id: 'deck', text: 'Deck' }] }] } }, 'Bot');
+  const state = await (await fetch(`${BASE}/api/state`)).json();
+  assert.equal(state.cards.find((c) => c.id === 'tbl').rows[0][0], '<img src=x onerror=alert(1)>', 'stored as plain text');
+  await fetch(`${BASE}/api/ops`, { method: 'POST', headers: json, body: JSON.stringify({ op: { type: 'card.event', eventType: 'click', cardId: 'brd', columnId: 'todo', itemId: 'deck' } }) });
+  const ev = JSON.parse((await tool('get_events', {}, 'Bot')).body.result);
+  assert.deepEqual(ev.map(({ type, cardId, columnId, itemId, agent }) => ({ type, cardId, columnId, itemId, agent })), [{ type: 'click', cardId: 'brd', columnId: 'todo', itemId: 'deck', agent: 'Bot' }]);
+  await tool('remove_card', { id: 'tbl' });
+  await tool('remove_card', { id: 'brd' });
+});
+
+test('views over HTTP: show one, the person ends it, the agent hears by person', async () => {
+  await tool('put_card', { card: { id: 'brief', title: 'Good morning', text: 'Two meetings' } }, 'Dot');
+  assert.equal((await tool('show_view', { id: 'am', layout: 'single', cards: ['nope'] }, 'Dot')).body.error, 'No card with id nope. Put it first.');
+  const r = await tool('show_view', { id: 'am', title: 'Morning', layout: 'single', cards: ['brief'], keep: ['clock', 'weather'], minutes: 90 }, 'Dot');
+  assert.equal(r.status, 200);
+  assert.match(r.body.result, /Showing view "Morning" \(single, 1 card\) until/);
+  const { view } = await (await fetch(`${BASE}/api/state`)).json();
+  assert.equal(view.id, 'am');
+  assert.deepEqual(view.keep, ['clock', 'weather']);
+  assert.ok(Math.abs(Date.parse(view.until) - Date.now() - 90 * 60_000) < 10_000);
+  await fetch(`${BASE}/api/ops`, { method: 'POST', headers: json, body: JSON.stringify({ op: { type: 'view.end' } }) });
+  assert.equal((await (await fetch(`${BASE}/api/state`)).json()).view, null);
+  const ev = JSON.parse((await tool('get_events', {}, 'Dot')).body.result);
+  assert.deepEqual(ev.map(({ type, viewId, by }) => ({ type, viewId, by })), [{ type: 'view-ended', viewId: 'am', by: 'person' }]);
+  // Dismissing its only card ends it at once; clear_view says nothing.
+  await tool('show_view', { id: 'am2', layout: 'single', cards: ['brief'] }, 'Dot');
+  await fetch(`${BASE}/api/ops`, { method: 'POST', headers: json, body: JSON.stringify({ op: { type: 'card.dismiss', cardId: 'brief' } }) });
+  assert.equal((await (await fetch(`${BASE}/api/state`)).json()).view, null);
+  assert.deepEqual(JSON.parse((await tool('get_events', {}, 'Dot')).body.result).map((e) => e.by || e.type), ['dismiss', 'empty']);
+  await tool('show_view', { layout: 'normal' }, 'Dot');
+  assert.equal((await tool('clear_view', {}, 'Dot')).body.result, 'The view ended. The usual dashboard is back.');
+  assert.equal((await tool('clear_view', {}, 'Dot')).body.result, 'No view is showing.');
+  assert.equal((await tool('get_events', {}, 'Dot')).body.result, 'No new events.');
+});
+
+test('routine over HTTP: wishes, check-in, routine, then a pause that sticks', async () => {
+  const op = (o) => fetch(`${BASE}/api/ops`, { method: 'POST', headers: json, body: JSON.stringify({ op: o }) });
+  const checkIn = async (agent = 'Dot') => JSON.parse((await tool('check_in', {}, agent)).body.result);
+  assert.equal((await op({ type: 'wishes.set', text: 'A morning update when I start' })).status, 200);
+  let r = await checkIn();
+  assert.deepEqual(Object.keys(r), ['now', 'wishes', 'routine', 'owner', 'due', 'note', 'dashboard', 'view', 'events']);
+  assert.equal(r.wishes.text, 'A morning update when I start');
+  assert.equal(r.wishes.changed, true);
+  assert.deepEqual([r.routine, r.owner, r.due], [[], '', []]);
+  assert.match(r.note, /no routine yet/);
+  assert.ok(r.dashboard.date && Array.isArray(r.dashboard.cards));
+  assert.equal(r.now.timeZone, 'Asia/Kolkata', 'the zone the dashboard reported');
+  assert.equal((await checkIn()).wishes.changed, false, 'once');
+  const items = [{ id: 'morning', when: '30 7 * * 1-5', what: 'Morning update' }, { id: 'wrap', when: '0 18 * * 1-5', what: 'Wrap-up' }];
+  assert.equal((await tool('set_routine', { items: [{ id: 'x', when: 'soon', what: 'x' }] }, 'Dot')).status, 400);
+  assert.match((await tool('set_routine', { items }, 'Dot')).body.result, /Routine saved with 2 items/);
+  await op({ type: 'routine.pause', id: 'morning', enabled: false });
+  await op({ type: 'routine.delete', id: 'wrap' });
+  assert.match((await tool('set_routine', { items }, 'Dot')).body.result, /Still paused by the person: morning\. Left out because the person deleted them: wrap\./);
+  const state = await (await fetch(`${BASE}/api/state`)).json();
+  assert.deepEqual(state.wishes.text, 'A morning update when I start');
+  assert.deepEqual(Object.keys(state.routine), ['owner', 'items', 'lastCheckIn', 'staleSince'], 'the bridge keeps its notes to itself');
+  assert.deepEqual(state.routine.items.map((x) => [x.id, x.enabled]), [['morning', false]]);
+  r = await checkIn('dot');
+  assert.equal(r.owner, 'Dot');
+  assert.equal(r.note, undefined);
+  const other = await checkIn('Claude');
+  assert.match(other.note, /Dot keeps this routine/);
+  const status = await (await fetch(`${BASE}/api/status`)).json();
+  assert.equal(status.routine.owner, 'Dot');
+  assert.ok(Date.now() - status.routine.lastCheckIn < 10_000);
+  assert.equal(status.routine.staleSince, 0);
+});
+
+const secrets = () => JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
+async function startBridge(port, home) {
+  const p = spawn(process.execPath, ['bridge/server.mjs'], { env: { ...process.env, PORT: String(port), GOLDEN_HOUR_HOME: home }, stdio: 'ignore' });
+  for (let i = 0; i < 50; i++) {
+    try { if ((await fetch(`http://127.0.0.1:${port}/api/health`)).ok) return p; } catch { /* starting */ }
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  p.kill();
+  throw new Error('second bridge did not start');
+}
+
+test('public address: a wrong one is refused without sending it any secret, this bridge is accepted', async () => {
+  const put = async (url, headers = json) => {
+    const r = await fetch(`${BASE}/api/public-url`, { method: 'PUT', headers, body: JSON.stringify({ url }) });
+    return { status: r.status, body: r.status === 204 ? null : await r.json() };
+  };
+  const prompt = (form) => fetch(`${BASE}/api/agent-prompt?form=${form}`);
+  assert.equal((await prompt('commands')).status, 409);
+  assert.deepEqual(await (await prompt('commands')).json(), { error: 'Set the public address first' });
+  assert.equal((await prompt('fax')).status, 400);
+  for (const bad of ['', 'ftp://mini.example', 'http://mini.example.ts.net', 'https://mini.example/path', 'https://user@mini.example']) {
+    assert.equal((await put(bad)).status, 400, bad);
+  }
+  // Another server: it answers health, but it is not this bridge. Record what it is sent.
+  const seen = [];
+  const other = http.createServer((req, res) => { seen.push(JSON.stringify({ url: req.url, headers: req.headers })); res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify({ ok: true, instance: 'someone-else' })); });
+  await new Promise((r) => other.listen(0, '127.0.0.1', r));
+  const { token, agentKey } = secrets();
+  try {
+    const r = await put(`http://127.0.0.1:${other.address().port}`, { ...json, Authorization: `Bearer ${token}` });
+    assert.deepEqual(r, { status: 400, body: { error: "That address doesn't reach this bridge" } });
+    assert.equal(seen.length, 1);
+    assert.match(JSON.parse(seen[0]).url, /^\/api\/health\?probe=[\w-]{20,}$/);
+    assert.ok(!seen[0].includes(token) && !seen[0].includes(agentKey), 'no token or agent key sent to the address being checked');
+    assert.equal(JSON.parse(seen[0]).headers.authorization, undefined);
+  } finally { other.close(); }
+  // A second bridge on this computer: it answers health with its own instance.
+  const home2 = fs.mkdtempSync(path.join(os.tmpdir(), 'gh-second-'));
+  const port2 = PORT + 2500;
+  const second = await startBridge(port2, home2);
+  try {
+    assert.equal((await put(`http://127.0.0.1:${port2}`)).status, 400);
+  } finally { second.kill(); fs.rmSync(home2, { recursive: true, force: true }); }
+  assert.equal(secrets().publicUrl, undefined, 'nothing saved');
+  // This bridge's own address is accepted and saved privately.
+  assert.equal((await put(`${BASE}/`)).status, 204);
+  assert.equal(secrets().publicUrl, BASE);
+  assert.equal(fs.statSync(path.join(HOME, 'config.json')).mode & 0o777, 0o600);
+  const { prompt: text } = await (await prompt('commands')).json();
+  assert.ok(text.includes(`${BASE}/api/tools/check_in`) && text.includes(agentKey) && !text.includes(token));
+  const { prompt: viaTools } = await (await prompt('tools')).json();
+  assert.ok(!viaTools.includes(agentKey) && !viaTools.includes(token));
+  // Health: a stale or made-up probe gets nothing from outside; the instance is only for authorized callers.
+  const health = await (await fetch(`${BASE}/api/health`)).json();
+  assert.ok(health.ok && health.instance);
+  assert.equal((await fetch(`${BASE}/api/health?probe=made-up`, { headers: { 'cf-connecting-ip': '1.2.3.4' } })).status, 401);
+  assert.equal((await fetch(`${BASE}/api/agent-prompt?form=tools`, { headers: { Origin: 'https://evil.example' } })).status, 401);
+});
+
+test('agent key: the prompt commands run as they are, as "Your agent"', async () => {
+  const { prompt } = await (await fetch(`${BASE}/api/agent-prompt?form=commands`)).json();
+  const curls = prompt.split('\n').filter((l) => l.startsWith('curl '));
+  assert.equal(curls.length, 8);
+  for (const line of curls) {
+    const out = spawnSync('sh', ['-c', line], { encoding: 'utf8' });
+    assert.equal(out.status, 0, line.split(' -H')[0]);
+    assert.ok(JSON.parse(out.stdout).result, `${line.split(' -H')[0]}: ${out.stdout}`);
+  }
+  const state = await (await fetch(`${BASE}/api/state`)).json();
+  assert.equal(state.routine.owner, 'Your agent');
+  assert.deepEqual(state.routine.items.map((x) => x.id), ['morning']);
+  assert.equal(state.cards.some((c) => c.id === 'brief'), false, 'the sample card was put, shown and removed');
+  assert.equal(state.top.items[0].title, '...');
+});
+
+test('agent key: calls the display tools; no prompt, notes, deleting, schedules, Spotify or raw state', async () => {
+  const { agentKey } = secrets();
+  const auth = { ...json, Authorization: `Bearer ${agentKey}`, 'x-forwarded-for': '1.2.3.4' };
+  const post = async (name, body = {}) => (await fetch(`${BASE}/api/tools/${name}`, { method: 'POST', headers: auth, body: JSON.stringify(body) })).status;
+  const allowed = {
+    get_guide: {}, check_in: {}, list_cards: {}, get_events: {}, get_dashboard: {}, get_layout: {}, list_tasks: {}, get_calendar: {},
+    set_routine: { items: [{ id: 'm', when: '0 9 * * *', what: 'Plan' }] },
+    put_card: { card: { id: 'k', title: 'From the key' } }, show_view: { layout: 'single', cards: ['k'] }, clear_view: {}, remove_card: { id: 'k' },
+    set_top_tasks: { tasks: [{ title: 'Key task' }] }, customize: { changes: { 'show.quote': true } },
+    add_tasks: { tasks: [{ title: 'Key added' }] }, update_task: { task: 'Key added', list: 'inbox' }, complete_task: { task: 'Key added' },
+    set_main_goal: { text: 'Key goal' }, set_metric: { label: 'Steps', value: '9k' }, add_countdown: { title: 'Trip', date: '2027-03-01' }, show_message: { text: 'Hi' },
+  };
+  for (const [name, body] of Object.entries(allowed)) assert.equal(await post(name, body), 200, name);
+  for (const name of ['add_note', 'list_notes', 'delete_task', 'clear_completed', 'schedule', 'cancel_schedule', 'list_schedules', 'play_spotify', 'stop_spotify', 'start_focus', 'stop_focus', 'play_sound', 'next_photo', 'complete_main_goal', 'show_today_board']) {
+    assert.equal(await post(name), 403, name);
+  }
+  const r = await fetch(`${BASE}/api/tools/add_note`, { method: 'POST', headers: auth, body: '{}' });
+  assert.match((await r.json()).error, /This key can only call these tools.*check_in/);
+  for (const [method, p] of [['GET', '/api/agent-prompt?form=commands'], ['GET', '/api/agent-prompt?form=tools'], ['GET', '/api/state'], ['PUT', '/api/public-url'], ['GET', '/api/tools'], ['GET', '/api/guide'], ['GET', '/api/health'], ['POST', '/api/ops']]) {
+    assert.equal((await fetch(BASE + p, { method, headers: auth, body: method === 'GET' ? undefined : '{}' })).status, 403, `${method} ${p}`);
+  }
+  assert.equal((await fetch(`${BASE}/mcp`, { method: 'POST', headers: auth, body: '{}' })).status, 401);
+  assert.equal((await fetch(`${BASE}/api/tools/check_in`, { method: 'POST', headers: { ...auth, Origin: 'https://evil.example' }, body: '{}' })).status, 401);
+  assert.equal((await fetch(`${BASE}/api/tools/check_in?token=${agentKey}`, { method: 'POST', headers: { ...json, 'x-forwarded-for': '1.2.3.4' }, body: '{}' })).status, 401, 'only as a Bearer header');
+  const state = await (await fetch(`${BASE}/api/state`)).json();
+  assert.equal(state.routine.owner, 'Your agent');
+  assert.ok(state.tasks.some((t) => t.title === 'Key added' && t.done));
 });
