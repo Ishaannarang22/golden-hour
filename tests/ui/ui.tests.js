@@ -725,6 +725,24 @@ export const TESTS = [
     await until(() => !d.body.classList.contains('viewing'), 'view over');
   }],
 
+  ['A view that hands over to a normal view: the old cards leave at their size, then the kept pieces come back', async () => {
+    const store = await modules('store');
+    store.replaceData({ ...store.data, cards: [card('a'), card('b'), card('c'), card('d'), card('s')],
+      view: view({ id: 'one', layout: 'columns', cards: ['a', 'b', 'c'] }) });
+    await until(() => d.body.classList.contains('view-on') && $$('.view .acard').length === 3, 'the columns view');
+    await sleep(900);
+    const width = $('.view').getBoundingClientRect().width;
+    store.replaceData({ ...store.data, view: view({ id: 'two', layout: 'normal', cards: ['d'], keep: ['clock', 'greeting'] }) });
+    await until(() => $('.view.leaving'), 'the old cards leaving');
+    expect($('#greeting').classList.contains('view-hide') && $('.card-stack').classList.contains('view-hide'), 'the greeting and the stack wait for the old cards to go');
+    const now = $('.view').getBoundingClientRect().width;
+    expect(Math.abs(now - width) < 1, `the old cards keep their size, got ${now} for ${width}`);
+    await until(() => !$('.view.leaving') && $('.view .acard[data-id="d"]'), 'the normal view');
+    expect(!$('#greeting').classList.contains('view-hide') && !$('.card-stack').classList.contains('view-hide'), 'then they come back with its cards');
+    store.replaceData({ ...store.data, cards: [], view: null });
+    await until(() => !d.body.classList.contains('viewing'), 'view over');
+  }],
+
   ['A view from an agent the person hid is ignored', async () => {
     const store = await modules('store');
     const { settings, saveSettings } = store;
@@ -834,6 +852,31 @@ export const TESTS = [
     } finally { resize(1440, 900); }
     store.replaceData({ ...store.data, cards: [], view: null });
     await until(() => !d.body.classList.contains('viewing'), 'view over');
+  }],
+
+  ['A normal view on a short screen gives way: the top three keeps its size and cards keep their content inside', async () => {
+    const store = await modules('store');
+    const { settings, saveSettings } = store;
+    const below = settings.below;
+    const box = (sel) => $(sel).getBoundingClientRect();
+    const items = ['Review the launch plan', 'Finish the investor deck', 'Reply to Jordan'].map((title, i) => ({ id: `t${i}`, title, why: i ? '' : 'Due Friday' }));
+    saveSettings({ below: { ...below, mode: 'top' } });
+    store.replaceData({ ...store.data, top: { items, at: Date.now(), source: 'claude' }, cards: [card('n', { kind: 'stat', title: 'Reviews left', value: '3', label: 'pull requests' }), card('o')],
+      view: view({ layout: 'normal', cards: ['n', 'o'], keep: ['clock', 'greeting', 'goal'] }) });
+    frame.style.width = '1000px'; frame.style.height = '700px';
+    try {
+      await until(() => d.body.classList.contains('view-on') && $('.view .acard[data-id="n"]'), 'the view');
+      await sleep(1200);
+      d.getAnimations().filter((a) => a.effect?.getTiming().iterations !== Infinity).forEach((a) => a.finish());   // the moves into place, at their end
+      expect(box('.view').top >= box('.top-card').bottom, `the view starts under the top three, got ${Math.round(box('.view').top)} and ${Math.round(box('.top-card').bottom)}`);
+      expect(box('.view .ac-stat').bottom <= box('.view .acard[data-id="n"]').bottom + 0.5, 'the number stays inside its card');
+      expect(box('.view').bottom <= box('.region.bottom').top + 1, 'the view stays above the bottom row');
+    } finally {
+      frame.style.width = '1440px'; frame.style.height = '900px';
+      saveSettings({ below });
+      store.replaceData({ ...store.data, cards: [], view: null });
+      await until(() => !d.body.classList.contains('viewing'), 'view over').catch(() => {});
+    }
   }],
 
   ['Low performance turns a view into plain fades', async () => {
@@ -1220,6 +1263,61 @@ export const TESTS = [
     click(byText('.ob-cta', 'Done'));
     await until(() => !$('.ob'), 'done', 8000);
     expect(settings.onboarding.done, 'finished');
+  }],
+
+  ['Onboarding reads whole and fits: long names, quiet focus, a balanced bridge panel, and Done in reach at 1280x720', async () => {
+    const before = await modules('store');
+    // Low performance: plain fades and an instant scroll, so the end state is there to measure under headless time.
+    before.saveSettings({ name: 'Alexandra Montgomery-Whitfield', appearance: { ...before.settings.appearance, theme: 'dark', lowPerformance: true }, onboarding: { done: false, started: true, step: 2, agent: '', publicUrl: '' } });
+    w.__ghBridge.start();
+    await load();
+    frame.style.width = '1280px'; frame.style.height = '720px';
+    try {
+      const b = w.__ghBridge;
+      const box = (el) => el.getBoundingClientRect();
+      await until(() => $('.ob-s-look') && !$('.ob-scene.leaving') && $$('.ob-font-sample').length, 'make it yours');
+      for (const el of $$('.ob-font-sample')) {
+        expect(/^Good \w+, Alexandra Montgomery-Whitfield\.$/.test(el.textContent) && el.scrollWidth <= el.clientWidth + 1 && box(el).bottom <= box(el.closest('button')).bottom,
+          `the whole greeting shows in ${el.nextSibling.textContent}`);
+      }
+      // A choice focused by the page shows no ring; one reached with Tab does.
+      const focused = await until(() => d.activeElement?.closest('.ob') && d.activeElement, 'a choice in focus');
+      expect(w.getComputedStyle(focused).outlineStyle === 'none', 'no ring on a choice the page focused');
+      key('Tab', focused);
+      expect($('.ob').classList.contains('keys'), 'rings once the keyboard moves focus');
+      $('.ob').dispatchEvent(new w.PointerEvent('pointerdown', { bubbles: true }));
+      expect(!$('.ob').classList.contains('keys'), 'and none again after a click');
+      click('.ob-cta');
+      await until(() => byText('.ob-bstate', 'Bridge running') && $('.ob-panel.is-ok') && !$('.ob-scene.leaving'), 'bring your agent, with the bridge');
+      await sleep(900);
+      settle();
+      const [left, right] = $$('.ob-s-agent .ob-panel');
+      const mark = $('.ob-bstate', left);
+      expect(Math.abs(box(mark).left + box(mark).width / 2 - (box(left).left + box(left).width / 2)) < 2, 'the running mark sits in the middle of its panel');
+      const foot = $('.ob-panel-foot', right);
+      expect(box(right).bottom - box(foot).bottom < 40, `the note sits at the foot of its panel, ${Math.round(box(right).bottom - box(foot).bottom)}px above`);
+      click('.ob-cta');
+      const wish = await until(() => $('.ob-s-day .ob-wish'), 'your day');
+      key('Tab', wish);
+      wish.focus();
+      expect(w.getComputedStyle(wish).outlineStyle === 'none', 'the wish box shows focus with its border, not a ring');
+      click(byText('.ob-chip', 'Morning update when I start'));
+      click('.ob-cta');
+      const text = await until(() => $('.ob-s-hand .ob-prompt-text')?.textContent.includes('check_in') && !$('.ob-scene.leaving') && $('.ob-prompt-text'), 'hand it to your agent', 6000);
+      text.textContent = 'The real prompt runs to about a hundred lines. '.repeat(120);   // as long as the real one
+      b.setRoutine([...ROUTINE.slice(0, 2), routineItem('top', '0 10-17 * * 1-5', 'Refresh the top three every hour'),
+        routineItem('midday', '30 12 * * 1-5', 'Midday check-in: what moved, what is left'), routineItem('wrap', '0 18 * * 1-5', 'Evening wrap-up')], 'ChatGPT');
+      b.checkIn('ChatGPT');
+      await until(() => $$('.ob-live .rt-item').length === 5, 'five items arrive');
+      await sleep(1600);
+      settle();
+      d.getAnimations().filter((a) => a.effect?.getTiming().iterations !== Infinity).forEach((a) => a.finish());
+      expect($('.ob-steps').classList.contains('arrived') && $('.ob-prompt-text').clientHeight <= 96, 'the steps fold away and the prompt gets smaller');
+      const done = byText('.ob-cta', 'Done');
+      const seen = () => box(done).top >= 0 && box(done).bottom <= w.innerHeight;
+      await until(seen, 'Done scrolls into view', 3000).catch(() => {});
+      expect(seen(), `Done is on screen, at ${Math.round(box(done).top)} to ${Math.round(box(done).bottom)} of ${w.innerHeight}, scrolled ${$('.ob-stage')?.scrollTop}`);
+    } finally { frame.style.width = '1440px'; frame.style.height = '900px'; }
   }],
 
   ['Onboarding: Run setup again from Settings; people with a name from before never see it', async () => {

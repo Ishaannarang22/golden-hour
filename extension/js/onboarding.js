@@ -109,6 +109,7 @@ function mount() {
   blocked.forEach((el) => { el.inert = true; });
   document.body.append(root);
   root.addEventListener('keydown', onKey);
+  root.addEventListener('pointerdown', () => root.classList.remove('keys'));
   const guard = (e) => {
     if (root?.contains(e.target)) return;
     e.stopPropagation();
@@ -122,6 +123,7 @@ function mount() {
 
 function onKey(e) {
   e.stopPropagation();   // F, T, K, N, comma and / never reach the dashboard
+  if (e.key === 'Tab') root.classList.add('keys');   // focus rings only for someone moving with the keyboard
   if (e.key !== 'Enter' || e.isComposing || e.target.closest('button, a, [data-own-enter]')) return;
   if (e.target.matches('textarea') && !(e.metaKey || e.ctrlKey)) return;
   e.preventDefault();
@@ -366,7 +368,7 @@ const SCENES = {
       const where = bridgeConfig().url.replace(/^https?:\/\//, '');
       if (next === 'looking') status.replaceChildren(dot('wait'), h('span', {}, 'Looking for your bridge…'));
       if (next === 'found') status.replaceChildren(dot('ok'), h('span', {}, 'Bridge found. Connecting…'));
-      if (next === 'connected') status.replaceChildren(dot('ok'), h('b', {}, 'Bridge running'), h('span', { class: 'ob-addr' }, where));
+      if (next === 'connected') status.replaceChildren(h('span', { class: 'ob-dot-s ok' }, iconEl('check')), h('b', {}, 'Bridge running'), h('span', { class: 'ob-addr' }, where));
       if (next === 'token') status.replaceChildren(dot('warn'), h('b', {}, 'Your bridge needs its access token'));
       if (next === 'missing') status.replaceChildren(dot('idle'), h('b', {}, 'Start your bridge'));
       body.replaceChildren(...{
@@ -380,6 +382,7 @@ const SCENES = {
           h('div', { class: 'ob-again' }, h('button', { class: 'ob-btn', onclick: () => check(true) }, 'Check again'), h('span', { class: 'small' }, h('span', { class: 'ob-breath' }), 'Checking every few seconds')),
         ],
       }[next] || []);
+      bridge.classList.toggle('is-ok', next === 'connected');
       if (next === 'connected' && was) spring(bridge);
     };
     async function check(now) {
@@ -399,7 +402,7 @@ const SCENES = {
     }
     // Between checks, follow the dashboard's own connection as it comes and goes.
     const watch = setInterval(() => { if (isConnected() !== (state === 'connected')) (isConnected() ? show('connected') : check(false)); }, 400);
-    const bridge = h('div', { class: 'ob-panel ob-glass ob-g' }, h('h3', {}, iconEl('plug'), 'Your bridge'), status, body, h('div', { class: 'ob-panel-foot' }, other), custom);
+    const bridge = h('div', { class: 'ob-panel ob-glass ob-g' }, h('h3', {}, iconEl('plug'), 'Your bridge'), h('div', { class: 'ob-bmain' }, status, body), h('div', { class: 'ob-panel-foot' }, other), custom);
 
     // How your agent connects. Commands needs the public address that reaches this same bridge.
     const forms = FORMS.map(([value, icon, title, line]) => {
@@ -524,13 +527,16 @@ const SCENES = {
     fetchPrompt();
     // A live line: waiting for the first check-in, then the routine the agent wrote, in plain words.
     const live = h('div', { class: 'ob-live ob-glass ob-g', role: 'status' });
+    const prompt = h('div', { class: 'ob-prompt ob-glass ob-g' }, h('div', { class: 'ob-prompt-head' }, h('span', { class: 'ob-label-s' }, 'Your prompt'), copy), box);
+    const steps = piece('ol', 'ob-steps', ...PASTE[form].map((line) => h('li', {}, line)));
+    const done = cta('Done', () => finale());
     let list = null;
     const paintLive = () => {
       const r = data.routine || { items: [] };
       if (!r.items.length) {
         if (list || !live.childNodes.length) {
           list = null;
-          live.classList.remove('arrived');
+          for (const el of [live, prompt, steps]) el.classList.remove('arrived');
           live.replaceChildren(h('span', { class: 'ob-beacon' }), h('div', {}, h('b', {}, 'Waiting for your agent’s first check-in'),
             h('small', {}, 'Its routine shows up here the moment it writes one. You can finish now too.')));
         }
@@ -538,9 +544,9 @@ const SCENES = {
       }
       if (!list) {
         list = routineList(r.items, { manage: false });
-        live.classList.add('arrived');
+        for (const el of [live, prompt, steps]) el.classList.add('arrived');
         live.replaceChildren(h('span', { class: 'ob-beacon' }), h('div', { class: 'ob-live-body' }, h('b', { class: 'ob-live-title' }), list));
-        setTimeout(() => live.scrollIntoView({ block: 'nearest', behavior: calm() ? 'auto' : 'smooth' }), 300);
+        setTimeout(() => done.scrollIntoView({ block: 'nearest', behavior: calm() ? 'auto' : 'smooth' }), 700);   // once the prompt has made room
       }
       const n = r.items.length;
       live.querySelector('.ob-live-title').textContent = `${r.owner || 'Your agent'} set up a routine of ${n} ${n === 1 ? 'item' : 'items'}`;
@@ -551,10 +557,7 @@ const SCENES = {
     const el = h('section', {}, ...intro('Your agent', 'Hand it to your agent.', form === 'tools'
       ? 'One prompt sets everything up. Paste it into a new chat with your agent.'
       : 'One prompt sets everything up. It holds your agent key, so give it only to your agent.'),
-    h('div', { class: 'ob-prompt ob-glass ob-g' }, h('div', { class: 'ob-prompt-head' }, h('span', { class: 'ob-label-s' }, 'Your prompt'), copy), box),
-    piece('ol', 'ob-steps', ...PASTE[form].map((line) => h('li', {}, line))),
-    live,
-    actions(cta('Done', () => finale())));
+    prompt, steps, live, actions(done));
     return { el, photo: pickFor(PICKS.hand), focus: copy.disabled ? box : copy, next: () => finale(), cleanup: off };
   },
 };
