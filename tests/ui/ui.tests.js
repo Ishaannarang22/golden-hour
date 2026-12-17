@@ -1402,6 +1402,24 @@ export const TESTS = [
     expect(settings.onboarding.done, 'done again');
   }],
 
+  ['Onboarding: once done, an agent clearing the name never brings back the Welcome', async () => {
+    const { needsOnboarding } = await modules('onboarding');
+    expect(needsOnboarding({ name: '', onboarding: { done: false, started: false, step: 0 } }), 'a new person sees it');
+    expect(needsOnboarding({ name: 'Sam', onboarding: { done: false, started: true, step: 3 } }), 'someone who left in the middle resumes');
+    expect(!needsOnboarding({ name: 'Sam', onboarding: { done: false, started: false, step: 0 } }), 'a name from before setup existed');
+    expect(!needsOnboarding({ name: '', onboarding: { done: true, started: true, step: 6 } }), 'done, even with no name');
+    const { settings, saveSettings } = await modules('store');
+    const { applyLayout } = await modules('bridge');
+    applyLayout([{ at: settings.layoutAt + 1, changes: { name: '​', 'show.quote': true }, source: 'Your agent' }]);
+    expect(settings.name === 'Sam' && settings.show.quote, 'a blank name is refused here too; the rest applies');
+    saveSettings({ name: '' });   // as an older bridge might have let through
+    await load();
+    await until(() => $('.settings-btn') && $('#greeting')?.textContent.startsWith('Good'), 'the dashboard', 10_000);
+    await sleep(500);
+    expect(!$('.ob') && !$('#app').inert, 'no Welcome scene');
+    (await modules('store')).saveSettings({ name: 'Sam' });
+  }],
+
   ['Onboarding: low performance turns every move into a plain fade', async () => {
     const { settings, saveSettings } = await modules('store');
     saveSettings({ appearance: { ...settings.appearance, lowPerformance: true } });

@@ -73,8 +73,9 @@ const calm = () => document.body.classList.contains('fades');
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const ob = (patch) => saveSettings({ onboarding: { ...settings.onboarding, ...patch } });
 
-// New people (no name yet) and anyone who left in the middle. People who had a name before setup existed never see it.
-export const needsOnboarding = (s) => !s.name || (!!s.onboarding?.started && !s.onboarding.done);
+// New people (no name yet) and anyone who left in the middle. People who had a name before setup existed never see it,
+// and once it is done only "Run setup again" brings it back.
+export const needsOnboarding = (s) => !s.onboarding?.done && (!s.name || !!s.onboarding?.started);
 
 export function runOnboarding({ from = 'start' } = {}) {
   if (root) return Promise.resolve();
