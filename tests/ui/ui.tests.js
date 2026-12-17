@@ -83,9 +83,13 @@ export const TESTS = [
     localStorage.clear();
     indexedDB.deleteDatabase('golden-hour');
     await load();
-    const input = await until(() => isOpen($('#onboard')) && $('#onboard input'), 'name prompt');
-    type(input, 'Ishaan');
-    await until(() => $('#greeting').textContent.includes('Ishaan'), 'greeting with the name');
+    const input = await until(() => $('.ob .ob-name'), 'name prompt');
+    expect($('.ob-hello').textContent.includes('What\u2019s your name?'), 'it asks for a name');
+    type(input, 'Sam');
+    await until(() => $('.ob-s-screen'), 'the next scene');
+    click(byText('.ob-skip', 'Skip setup'));
+    await until(() => !$('.ob'), 'setup ends and the dashboard shows', 10_000);
+    await until(() => $('#greeting').textContent.includes('Sam'), 'greeting with the name');
   }],
 
   ['Clock shows the time; menu switches 24h, percent and analog', async () => {
@@ -831,6 +835,200 @@ export const TESTS = [
     b.stop();
     await load();
     expect(!w.__ghBridge.on, 'the pretend bridge is off again');
+  }],
+
+  // ---------- Onboarding ----------
+  ['Onboarding: forward and back through the scenes keeps every choice and applies it', async () => {
+    localStorage.clear();
+    await load();
+    const { settings } = await modules('store');
+    const input = await until(() => $('.ob .ob-name'), 'the welcome');
+    expect($('.ob-back').classList.contains('gone') && $('.ob-skip').classList.contains('gone'), 'no Back or Skip before the name');
+    expect(d.activeElement === input, 'focus on the name');
+    expect($$('.ob-hello .ob-word').length === 5, 'the words rise in one by one');
+    key('Enter', input);
+    await sleep(200);
+    expect($('.ob-s-welcome') && !settings.name, 'the name is required');
+    type(input, 'Sam');
+    await until(() => $('.ob-s-screen') && !$('.ob-scene.leaving'), 'your screen');
+    expect(settings.name === 'Sam' && settings.onboarding.started && settings.onboarding.step === 1, 'saved as it goes');
+    expect($('.ob-dot.now') === $$('.ob-dot')[1] && $$('.ob-dot.done').length === 1, 'the progress line moves');
+    expect(d.activeElement === $('.ob-slot button.on'), 'focus on the slot choice');
+    const tile = (name) => byText('.ob-tile', name);
+    expect(tile('Tasks').getAttribute('aria-pressed') === 'true' && tile('Bus times').getAttribute('aria-pressed') === 'false', "today's defaults start on");
+    click(byText('.ob-slot button', 'Top three'));
+    click(tile('Weather'));
+    click(tile('Focus'));
+    expect(settings.below.mode === 'top' && !settings.show.weather && !settings.show.focusButton && !settings.show.focusStat, 'slot and tiles saved');
+    click(tile('Bus times'));
+    const bus = $('.ob-bus');
+    expect(settings.show.transit && !bus.hidden && d.activeElement === $('input', bus), 'bus times opens a stop search');
+    type($('input', bus), 'Vairo', false);
+    click(await until(() => byText('.ob-results button', 'Vairo Blvd at The Pointe Inbound'), 'stop results'));
+    await until(() => settings.transit.stop === 511 && $('.ob-picked').textContent.includes('Vairo Blvd at The Pointe Inbound'), 'the stop saved');
+    click('.ob-cta');
+    await until(() => $('.ob-s-look') && !$('.ob-scene.leaving'), 'make it yours');
+    expect($$('.ob-font-sample').every((el) => /^Good \w+, Sam\.$/.test(el.textContent)), 'each font shows your greeting');
+    click(byText('.ob-theme', 'Light'));
+    click(byText('.ob-font', 'Modern'));
+    click(byText('.ob-region', 'Pennsylvania'));
+    expect(settings.appearance.theme === 'light' && d.body.classList.contains('theme-light'), 'the theme applies live');
+    expect(settings.appearance.font === 'modern' && d.documentElement.style.getPropertyValue('--display').includes('Manrope'), 'the font applies live');
+    expect(settings.photos.region === 'pa', 'photos from Pennsylvania');
+    await until(() => $('.ob-photo.show')?.style.backgroundImage.includes('Golden_Eagle'), 'the background moves to a Pennsylvania photo');
+    click('.ob-back');
+    await until(() => $('.ob-s-screen') && !$('.ob-scene.leaving'), 'back to your screen');
+    expect($('.ob-s-screen').style.getPropertyValue('--dir') === '-1', 'back reverses the direction');
+    expect(byText('.ob-slot button', 'Top three').classList.contains('on') && tile('Weather').getAttribute('aria-pressed') === 'false'
+      && tile('Bus times').classList.contains('on') && !$('.ob-bus').hidden && $('.ob-picked').textContent.includes('Vairo'), 'choices kept');
+    key('Enter', $('.ob-tile'));   // Enter on a control presses it; it doesn't move on
+    key('Enter');
+    await until(() => $('.ob-s-look') && !$('.ob-scene.leaving'), 'Enter continues');
+    expect(byText('.ob-theme', 'Light').getAttribute('aria-pressed') === 'true' && byText('.ob-font', 'Modern').classList.contains('on'), 'look kept');
+    click('.ob-cta');
+    await until(() => $('.ob-s-agent') && byText('.ob-bstate', 'Start your bridge'), 'bring your agent, no bridge yet');
+    expect(settings.onboarding.step === 3, 'the scene is remembered');
+  }],
+
+  ['Onboarding: a reload resumes the scene you were on; the dashboard stays out of reach', async () => {
+    await load();
+    await until(() => $('.ob-s-agent'), 'back on bring your agent');
+    expect(!$('.ob-s-welcome') && $('.ob-back') && !$('.ob-back').classList.contains('gone'), 'not from the start');
+    expect($('#app').inert && $('#settings').inert, 'the dashboard behind it is inert');
+    for (const k of ['k', ',', 't', 'f', 'n', '/']) key(k);
+    await sleep(150);
+    expect($('#settings').hidden && !$('.tasks-pop.open') && $('#board').hidden && !d.body.classList.contains('focus-mode'), 'shortcuts do nothing');
+    const { settings } = await modules('store');
+    expect(settings.appearance.theme === 'light' && settings.transit.stop === 511, 'choices survived the reload');
+  }],
+
+  ['Onboarding without a bridge: a start-your-bridge card, Later skips ahead, the dashboard assembles', async () => {
+    const copied = [];
+    Object.defineProperty(w.navigator, 'clipboard', { configurable: true, value: { writeText: async (text) => { copied.push(text); } } });
+    const card = $('.ob-panel');
+    expect(byText('.ob-cmd', 'npm run bridge', card) && card.textContent.includes('npm run mac-setup') && byText('.ob-btn', 'Check again', card), 'the one command, the Mac setup, Check again');
+    expect($('.ob-cta').disabled, 'no continuing without a bridge');
+    click($('.ob-cmd .icon-btn'));
+    await until(() => copied[0] === 'npm run bridge', 'the command copies');
+    click(byText('.ob-link', 'Use a different bridge'));
+    expect(!$('.ob-custom').hidden && $$('.ob-custom input').length === 2, 'address and token behind a link');
+    const seen = new Set();
+    const watch = new w.MutationObserver(() => $$('.ob-scene').forEach((el) => seen.add(el.className)));
+    watch.observe(d.body, { childList: true, subtree: true });
+    click(byText('.ob-link', 'Later'));
+    const piece = await until(() => $('.ob-rise'), 'the dashboard assembles', 6000);
+    expect(getComputedStyle(piece).animationName.startsWith('ob-rise'), 'pieces rise in');
+    expect($('.ob-finale').textContent.replace(/\s+/g, ' ').trim() === 'Welcome, Sam.', 'welcome');
+    await until(() => !$('.ob'), 'setup ends', 8000);
+    watch.disconnect();
+    expect(![...seen].some((c) => /ob-s-(day|hand)/.test(c)), 'your day and the prompt are skipped');
+    expect(!$('.ob-rise') && !$('#app').inert, 'the dashboard is back to normal');
+    const { settings } = await modules('store');
+    expect(settings.onboarding.done && $('#weather').classList.contains('off') && !$('[data-widget="transit"]').classList.contains('off')
+      && $('.below-switch [data-mode="top"]').classList.contains('on'), 'choices show on the dashboard');
+  }],
+
+  ['Onboarding with a bridge: found when it starts, wishes reach it, the prompt copies with the key hidden, the first check-in shows', async () => {
+    const before = await modules('store');
+    before.saveSettings({ appearance: { ...before.settings.appearance, theme: 'dark' }, onboarding: { done: false, started: true, step: 3, agent: '', publicUrl: '' } });
+    w.__ghBridge.start({ up: false, token: 'sam-token' });
+    await load();
+    const b = w.__ghBridge;
+    const { settings } = await modules('store');
+    await until(() => byText('.ob-bstate', 'Start your bridge'), 'not running yet');
+    b.setUp(true);
+    const token = await until(() => byText('.ob-bstate', 'needs its access token') && $('.ob-bbody input[type="password"]'), 'it asks for the token', 8000);
+    type(token, 'sam-token');
+    await until(() => byText('.ob-bstate', 'Bridge running') && b.connected, 'found and connected', 8000);
+    const go = $('.ob-cta');
+    expect(!go.disabled && byText('.ob-form', 'Tools').classList.contains('on'), 'Tools by default, ready');
+    click(byText('.ob-form', 'Commands'));
+    const box = $('.ob-pub');
+    expect(!box.hidden && go.disabled, 'commands asks for the public address first');
+    type($('input', box), 'not an address');
+    await until(() => $('.ob-msg', box).textContent.startsWith('Use the https address'), 'a bad address');
+    b.set({ refuse: "That address doesn't reach this bridge" });
+    type($('input', box), 'https://sams-mac.example.ts.net');
+    await until(() => $('.ob-msg', box).textContent === "That address doesn't reach this bridge", "the bridge's own words");
+    expect(!b.publicUrl && go.disabled, 'not saved');
+    b.set({ refuse: '' });
+    click(byText('.ob-btn', 'Check and save', box));
+    await until(() => b.publicUrl === 'https://sams-mac.example.ts.net' && $('.ob-msg.ok', box) && !go.disabled, 'saved on the bridge');
+    expect(settings.onboarding.agent === 'commands', 'the way it connects is kept');
+    click(go);
+    const wish = await until(() => $('.ob-s-day .ob-wish'), 'your day');
+    click(byText('.ob-chip', 'Morning update when I start'));
+    expect(wish.value === 'Morning update when I start' && byText('.ob-chip', 'Morning update').classList.contains('on'), 'a chip adds a line');
+    await until(() => b.ops.some((o) => o.type === 'wishes.set' && o.text === 'Morning update when I start'), 'saved to the bridge');
+    click(byText('.ob-chip', 'Evening wrap-up'));
+    type(wish, `${wish.value}\nAnd my work board from 9 to 5.`, false);
+    await until(() => b.state.wishes.text === 'Morning update when I start\nEvening wrap-up\nAnd my work board from 9 to 5.', 'typed words saved too');
+    click(byText('.ob-chip', 'Evening wrap-up'));
+    expect(!wish.value.includes('Evening wrap-up'), 'tapping again takes the line out');
+    click('.ob-cta');
+    const prompt = await until(() => $('.ob-s-hand .ob-prompt-text')?.textContent.includes('Bearer') && $('.ob-prompt-text'), 'the prompt', 6000);
+    await until(() => b.state.wishes.text === 'Morning update when I start\nAnd my work board from 9 to 5.', 'the last change saved on the way out');
+    expect(prompt.textContent.includes('Bearer •••') && !d.documentElement.outerHTML.includes('test-agent-key'), 'the key is masked, and nowhere in the page');
+    expect(!JSON.stringify(localStorage).includes('test-agent-key'), 'nor in storage');
+    const copied = [];
+    Object.defineProperty(w.navigator, 'clipboard', { configurable: true, value: { writeText: async (text) => { copied.push(text); } } });
+    click(byText('.ob-prompt .ob-btn', 'Copy'));
+    await until(() => copied.length === 1 && byText('.ob-prompt .ob-btn', 'Copied'), 'copied');
+    expect(copied[0].includes('Bearer test-agent-key') && copied[0].includes(`${b.publicUrl}/api/tools`), 'the real prompt is copied');
+    const live = $('.ob-live');
+    expect(live.textContent.includes('Waiting for your agent’s first check-in') && $('.ob-beacon', live), 'waiting, quietly alive');
+    b.setRoutine(ROUTINE, 'ChatGPT');
+    b.checkIn('ChatGPT');
+    await until(() => byText('.ob-live b', 'ChatGPT set up a routine of 3 items') && $$('.ob-live .rt-item').length === 3, 'the routine arrives');
+    expect(live.classList.contains('arrived') && live.textContent.includes('Weekdays at 7:30 AM') && !$('.ob-live .switch'), 'in plain words, read-only');
+    expect(!$('.ob img') && !w.__pwned, 'agent text stays text');
+    click(byText('.ob-cta', 'Done'));
+    await until(() => !$('.ob'), 'done', 8000);
+    expect(settings.onboarding.done, 'finished');
+  }],
+
+  ['Onboarding: Run setup again from Settings; people with a name from before never see it', async () => {
+    w.__ghBridge.stop();
+    localStorage.clear();
+    localStorage.setItem('gh.settings', JSON.stringify({ name: 'Sam' }));
+    await load();
+    await until(() => $('#greeting').textContent.includes('Sam'), 'the dashboard', 10_000);
+    await sleep(300);
+    expect(!$('.ob'), 'no setup for an existing person');
+    click('.settings-btn');
+    await until(() => $('#settings.open'), 'settings open');
+    click('#settings nav [data-s="general"]');
+    click(byText('#settings .btn', 'Run setup again'));
+    const input = await until(() => $('.ob .ob-name'), 'setup again');
+    await until(() => $('#settings').hidden, 'settings closed');
+    expect(input.value === 'Sam' && $('#app').inert, 'the name is filled in, the dashboard out of reach');
+    const { settings } = await modules('store');
+    expect(settings.onboarding.started && !settings.onboarding.done, 'remembered as running');
+    type(input, 'Sam');
+    await until(() => $('.ob-s-screen'), 'your screen');
+    click('.ob-skip');
+    await until(() => !$('.ob'), 'skipped', 10_000);
+    expect(settings.onboarding.done, 'done again');
+  }],
+
+  ['Onboarding: low performance turns every move into a plain fade', async () => {
+    const { settings, saveSettings } = await modules('store');
+    saveSettings({ appearance: { ...settings.appearance, lowPerformance: true } });
+    await until(() => d.body.classList.contains('fades'), 'fades on');
+    const { runOnboarding } = await modules('onboarding');
+    runOnboarding({ from: 'settings' });
+    const word = await until(() => $('.ob-word'), 'setup');
+    expect(getComputedStyle(word).animationName === 'ob-fade', `words fade, got ${getComputedStyle(word).animationName}`);
+    expect($$('.ob-photo').every((el) => getComputedStyle(el).animationName === 'none'), 'the photo holds still');
+    type($('.ob-name'), 'Sam');
+    const tile = await until(() => $('.ob-s-screen .ob-tile'), 'your screen');
+    expect(getComputedStyle(tile).animationName === 'ob-fade' && getComputedStyle($('.ob-s-screen .ob-title')).animationName === 'ob-fade', 'scenes fade in');
+    expect(getComputedStyle(tile).backdropFilter === 'none', 'no blur behind glass');
+    click('.ob-skip');
+    const piece = await until(() => $('.ob-rise'), 'assembling', 6000);
+    expect(getComputedStyle(piece).animationName === 'ob-fade', 'the dashboard fades in');
+    await until(() => !$('.ob'), 'done', 8000);
+    saveSettings({ appearance: { ...settings.appearance, lowPerformance: false } });
   }],
 
   ['No uncaught errors during the whole run', async () => {

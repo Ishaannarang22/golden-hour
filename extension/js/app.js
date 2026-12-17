@@ -1,7 +1,7 @@
 // Entry point: wires every widget together.
 import { settings, saveSettings, on, restoreFromBackup } from './store.js';
 import { initBackground, mountPhotoInfo, next as nextPhoto } from './background.js';
-import { initClock, askName } from './clock.js';
+import { initClock } from './clock.js';
 import { initGoal } from './goal.js';
 import { initQuote } from './quote.js';
 import { initTasks, openTasks } from './tasks.js';
@@ -24,6 +24,7 @@ import { initCards } from './cards.js';
 import { initViews } from './views.js';
 import { initTransit } from './transit.js';
 import { initAgenda } from './agenda.js';
+import { needsOnboarding, runOnboarding } from './onboarding.js';
 import { toast } from './ui.js';
 
 function applyVisibility() {
@@ -83,7 +84,7 @@ async function start() {
   applyVisibility();
   on('settings', applyVisibility);
   shortcuts();
-  if (!settings.name) await askName();
+  if (needsOnboarding(settings)) await runOnboarding({ from: 'start' });
 }
 
 start();
