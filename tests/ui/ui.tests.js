@@ -899,13 +899,33 @@ export const TESTS = [
     await until(() => d.body.classList.contains('view-on') && $('.view .acard[data-id="m"]'), 'the view');
     click(byText('.view-back', 'Back to my dashboard'));
     await until(() => b.events.some((e) => e.type === 'view-ended' && e.viewId === 'old' && e.by === 'person'), 'the bridge hears which view ended');
-    expect(b.ops.find((o) => o.type === 'view.end').viewId === 'old' && !b.state.view, 'view.end names the view');
+    expect(b.ops.some((o) => o.type === 'view.end' && o.viewId === 'old' && o.startedAt) && !b.state.view, 'view.end names the view and its showing');
     b.push({ view: view({ id: 'new', cards: ['m'] }) });
     await until(() => d.body.classList.contains('view-on'), 'a newer view');
     await w.fetch(`${w.location.origin}/api/ops`, { method: 'POST', body: JSON.stringify({ op: { type: 'view.end', viewId: 'old' } }) });
     expect(b.state.view?.id === 'new' && b.events.filter((e) => e.type === 'view-ended').length === 1, 'a late end for the old view leaves the new one');
+    await w.fetch(`${w.location.origin}/api/ops`, { method: 'POST', body: JSON.stringify({ op: { type: 'view.end', viewId: 'new', startedAt: '2020-01-01T00:00:00.000Z' } }) });
+    expect(b.state.view?.id === 'new', 'an end for an earlier showing of the same id leaves this one');
     b.push({ cards: [], view: null });
     await until(() => !d.body.classList.contains('viewing'), 'view over');
+    b.stop();
+    await load();
+    await until(() => $('.settings-btn') && !w.__ghBridge.on, 'the dashboard without the bridge');
+  }],
+
+  ['A view ended while the bridge is away stays ended, and the bridge hears when it is back', async () => {
+    const b = await withBridge({ state: { cards: [card('m')], view: view({ id: 'away', cards: ['m'] }) } });
+    await until(() => d.body.classList.contains('view-on') && $('.view .acard[data-id="m"]'), 'the view');
+    b.setUp(false);
+    await until(() => !b.connected, 'the bridge gone');
+    click(byText('.view-back', 'Back to my dashboard'));
+    await until(() => !d.body.classList.contains('viewing'), 'the dashboard back');
+    expect(b.state.view?.id === 'away' && !b.ops.some((o) => o.type === 'view.end'), 'the bridge has not heard yet');
+    b.setUp(true);
+    await until(() => b.connected && !b.state.view, 'the bridge hears on reconnect', 20_000);
+    expect(b.events.some((e) => e.type === 'view-ended' && e.viewId === 'away' && e.by === 'person'), 'ended by the person');
+    expect(!d.body.classList.contains('viewing') && !w.localStorage.getItem('gh.viewEnd'), 'it never came back, and nothing is left waiting');
+    b.push({ cards: [] });
     b.stop();
     await load();
     await until(() => $('.settings-btn') && !w.__ghBridge.on, 'the dashboard without the bridge');

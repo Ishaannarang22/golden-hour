@@ -20,7 +20,7 @@ let sentZone = '';   // the time zone this page last told the bridge
 // so the view doesn't come back; until then the bridge's copy of that view is not shown.
 const END_KEY = 'gh.viewEnd';
 const pendingEnd = () => { try { return JSON.parse(localStorage.getItem(END_KEY)); } catch { return null; } };
-const ended = (view, op = pendingEnd()) => !!(op && view && (!op.viewId || op.viewId === view.id));
+const ended = (view, op = pendingEnd()) => !!(op && view && (!op.viewId || op.viewId === view.id) && (!op.startedAt || op.startedAt === view.startedAt));
 function sendPendingEnd() {
   const op = pendingEnd();
   if (!op) return;

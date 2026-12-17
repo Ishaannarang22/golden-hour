@@ -261,7 +261,9 @@ test('views: ending a view by id leaves a newer one alone', () => {
   assert.equal(endView(s, 'person', 'old'), false);
   assert.equal(s.view.id, 'new');
   assert.equal(takeEvents(s, { agent: 'Dot' }).length, 0);
-  assert.ok(endView(s, 'person', 'new'));
+  assert.equal(endView(s, 'person', 'new', '2020-01-01T00:00:00.000Z'), false, 'an end for an earlier showing of the same id');
+  assert.equal(s.view.id, 'new');
+  assert.ok(endView(s, 'person', 'new', s.view.startedAt));
   assert.deepEqual(takeEvents(s, { agent: 'Dot' }).map((e) => [e.viewId, e.by]), [['new', 'person']]);
 });
 test('ids never start with a dash', () => {

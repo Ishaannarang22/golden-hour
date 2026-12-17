@@ -224,7 +224,7 @@ function end() {
   const v = activeView();
   if (!v) return;
   ended = keyOf(v);
-  mutate((d) => { d.view = null; }, { type: 'view.end', viewId: v.id });
+  mutate((d) => { d.view = null; }, { type: 'view.end', viewId: v.id, startedAt: v.startedAt });
 }
 
 export function initViews() {

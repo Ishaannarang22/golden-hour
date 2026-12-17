@@ -120,7 +120,7 @@
           if (!b.deleted.includes(op.id)) b.deleted.push(op.id);
           break;
         case 'view.end':   // names the view, so an end that races a newer view leaves the newer one
-          if (s.view && (!op.viewId || op.viewId === s.view.id)) { event({ type: 'view-ended', viewId: s.view.id, by: 'person' }); s.view = null; }
+          if (s.view && (!op.viewId || op.viewId === s.view.id) && (!op.startedAt || op.startedAt === s.view.startedAt)) { event({ type: 'view-ended', viewId: s.view.id, by: 'person' }); s.view = null; }
           break;
         case 'card.dismiss': event({ type: 'dismiss', cardId: op.cardId }); s.cards = s.cards.filter((c) => c.id !== op.cardId); break;
         case 'card.event': event({ type: op.eventType, cardId: op.cardId, columnId: op.columnId, itemId: op.itemId, action: op.action, value: op.value }); break;

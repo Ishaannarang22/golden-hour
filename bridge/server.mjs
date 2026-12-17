@@ -183,7 +183,7 @@ function applyClientOp(op) {
     case 'card.event': canvas.addEvent(state, { cardId: op.cardId, type: op.eventType, action: op.action, columnId: op.columnId, itemId: op.itemId, value: op.value }); break;
     case 'card.dismiss': canvas.addEvent(state, { cardId: op.cardId, type: 'dismiss' }); canvas.removeCard(state, op.cardId); break;
     case 'schedule.cancel': canvas.cancelSchedule(state, op.id); break;
-    case 'view.end': canvas.endView(state, 'person', op.viewId); break;
+    case 'view.end': canvas.endView(state, 'person', op.viewId, op.startedAt); break;
     case 'wishes.set': routine.setWishes(state, op.text); break;
     case 'routine.pause': routine.pauseItem(state, op.id, op.enabled); routine.updateStale(state); break;
     case 'routine.delete': routine.deleteItem(state, op.id); routine.updateStale(state); break;

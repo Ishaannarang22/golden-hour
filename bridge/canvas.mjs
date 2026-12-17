@@ -165,10 +165,11 @@ export function showView(state, v, agent, now = Date.now()) {
 }
 
 // Ends the view. `by` (person, time, empty) tells its agent; ending it yourself or replacing it says nothing.
-// With `viewId`, only that view ends: a click on a view that was just replaced leaves the new one alone.
-export function endView(state, by, viewId) {
+// With `viewId` (and `startedAt`), only that showing of that view ends: a click on a view that was just replaced,
+// or an end that arrives late for an earlier showing of the same id, leaves the current one alone.
+export function endView(state, by, viewId, startedAt) {
   const v = state.view;
-  if (!v || (viewId != null && viewId !== v.id)) return false;
+  if (!v || (viewId != null && viewId !== v.id) || (startedAt != null && startedAt !== v.startedAt)) return false;
   state.view = null;
   if (by) addEvent(state, { type: 'view-ended', viewId: v.id, by, agent: v.agent });
   return true;
