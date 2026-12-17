@@ -234,7 +234,7 @@ export function setAway(ids) {
   render();
 }
 
-export function render() {
+function render() {
   const cards = (data.cards || []).filter((c) => visible(c) && !away.has(c.id));
   const by = (p) => cards.filter((c) => (c.place || 'stack') === p);
   const rank = { high: 0, normal: 1, low: 2 };
