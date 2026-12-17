@@ -282,10 +282,10 @@ test('routine over HTTP: wishes, check-in, routine, then a pause that sticks', a
 });
 
 const secrets = () => JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
-async function startBridge(port, home) {
-  const p = spawn(process.execPath, ['bridge/server.mjs'], { env: { ...process.env, PORT: String(port), GOLDEN_HOUR_HOME: home }, stdio: 'ignore' });
+async function startBridge(port, home, { args = [], env = {} } = {}) {
+  const p = spawn(process.execPath, ['bridge/server.mjs', ...args], { env: { ...process.env, PORT: String(port), GOLDEN_HOUR_HOME: home, ...env }, stdio: 'ignore' });
   for (let i = 0; i < 50; i++) {
-    try { if ((await fetch(`http://127.0.0.1:${port}/api/health`)).ok) return p; } catch { /* starting */ }
+    try { if (await fetch(`http://127.0.0.1:${port}/api/health`)) return p; } catch { /* starting */ }   // any answer: --public says 401
     await new Promise((r) => setTimeout(r, 100));
   }
   p.kill();
@@ -383,4 +383,86 @@ test('agent key: calls the display tools; no prompt, notes, deleting, schedules,
   const state = await (await fetch(`${BASE}/api/state`)).json();
   assert.equal(state.routine.owner, 'Your agent');
   assert.ok(state.tasks.some((t) => t.title === 'Key added' && t.done));
+});
+// A request with any Host and headers (fetch won't set Host).
+function raw(port, p, { method = 'GET', headers = {}, body } = {}) {
+  return new Promise((resolve, reject) => {
+    const req = http.request({ host: '127.0.0.1', port, path: p, method, headers }, (res) => {
+      let text = '';
+      res.on('data', (c) => { text += c; });
+      res.on('end', () => resolve({ status: res.statusCode, text }));
+    });
+    req.on('error', reject);
+    req.end(body);
+  });
+}
+
+test('security: the agent key stays away from other localhost pages and rebinding sites', async () => {
+  const port = Number(new URL(BASE).port);
+  assert.equal((await fetch(`${BASE}/api/public-url`, { method: 'PUT', headers: json, body: JSON.stringify({ url: BASE }) })).status, 204);
+  const { agentKey } = secrets();
+  const promptWith = (headers) => raw(port, '/api/agent-prompt?form=commands', { headers });
+  // Another page on this computer, at another port: refused, for the prompt and for the public address.
+  assert.equal((await promptWith({ Origin: 'http://localhost:3000' })).status, 403);
+  assert.equal((await promptWith({ Origin: 'http://127.0.0.1:5173' })).status, 403);
+  assert.equal((await raw(port, '/api/public-url', { method: 'PUT', headers: { ...json, Origin: 'http://localhost:3000' }, body: JSON.stringify({ url: BASE }) })).status, 403);
+  // The extension, the bridge's own pages and plain requests still get it.
+  for (const headers of [{}, { Origin: 'chrome-extension://abcdefghijklmnopabcdefghijklmnop' }, { Origin: BASE }, { Host: `localhost:${port}`, Origin: `http://localhost:${port}` }]) {
+    const r = await promptWith(headers);
+    assert.equal(r.status, 200, JSON.stringify(headers));
+    assert.ok(JSON.parse(r.text).prompt.includes(agentKey));
+  }
+  // DNS rebinding: a site that points its own name at 127.0.0.1 sends that name as Host, and gets nothing without the token.
+  for (const p of ['/api/agent-prompt?form=commands', '/api/state', '/api/status']) {
+    assert.equal((await raw(port, p, { headers: { Host: `evil.example:${port}` } })).status, 401, p);
+  }
+  assert.equal((await raw(port, '/mcp', { method: 'POST', headers: { ...json, Host: `evil.example:${port}` }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping' }) })).status, 401);
+  for (const host of [`localhost:${port}`, `127.0.0.1:${port}`, `[::1]:${port}`]) assert.equal((await raw(port, '/api/state', { headers: { Host: host } })).status, 200, host);
+  const { token } = secrets();
+  assert.equal((await raw(port, '/api/state', { headers: { Host: `evil.example:${port}`, Authorization: `Bearer ${token}` } })).status, 200, 'with the token it is fine');
+});
+
+test('public address: one that forwards without marking requests as outside is refused until --public', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gh-tls-'));
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'gh-open-'));
+  const port = PORT + 4000;
+  const made = spawnSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', path.join(dir, 'key.pem'), '-out', path.join(dir, 'cert.pem'), '-days', '1', '-subj', '/CN=localhost'], { stdio: 'ignore' });
+  assert.equal(made.status, 0, 'openssl makes a throwaway certificate');
+  // A forwarder like a careless tunnel: no X-Forwarded-For, and optionally Host rewritten to the bridge's own.
+  let rewrite = true;
+  const tls = (await import('node:https')).createServer({ key: fs.readFileSync(path.join(dir, 'key.pem')), cert: fs.readFileSync(path.join(dir, 'cert.pem')) }, (req, res) => {
+    const up = http.request({ host: '127.0.0.1', port, path: req.url, method: req.method, headers: { ...req.headers, ...(rewrite ? { host: `127.0.0.1:${port}` } : {}) } }, (r) => { res.writeHead(r.statusCode, r.headers); r.pipe(res); });
+    up.on('error', () => res.destroy());
+    req.pipe(up);
+  });
+  await new Promise((r) => tls.listen(0, '127.0.0.1', r));
+  const address = `https://0.0.0.0:${tls.address().port}`;   // reaches this computer without a local name
+  const env = { NODE_TLS_REJECT_UNAUTHORIZED: '0' };           // the throwaway certificate
+  const put = async (headers = json) => {
+    const r = await fetch(`http://127.0.0.1:${port}/api/public-url`, { method: 'PUT', headers, body: JSON.stringify({ url: address }) });
+    return { status: r.status, body: r.status === 204 ? null : await r.json() };
+  };
+  let bridge = await startBridge(port, home, { env });
+  try {
+    const r = await put();
+    assert.equal(r.status, 400);
+    assert.match(r.body.error, /without marking requests as coming from outside.*Start the bridge with --public first/);
+    assert.equal(JSON.parse(fs.readFileSync(path.join(home, 'config.json'), 'utf8')).publicUrl, undefined);
+    // A forwarder that keeps its own Host doesn't pass as local, so it is fine.
+    rewrite = false;
+    assert.equal((await put()).status, 204);
+    rewrite = true;
+    bridge.kill();
+    await new Promise((r) => bridge.once('exit', r));
+    // With --public every request needs the token, so the same forwarder is fine.
+    bridge = await startBridge(port, home, { args: ['--public'], env });
+    const { token } = JSON.parse(fs.readFileSync(path.join(home, 'config.json'), 'utf8'));
+    assert.equal((await put({ ...json, Authorization: `Bearer ${token}` })).status, 204);
+    assert.equal(JSON.parse(fs.readFileSync(path.join(home, 'config.json'), 'utf8')).publicUrl, address);
+  } finally {
+    bridge.kill();
+    tls.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(home, { recursive: true, force: true });
+  }
 });

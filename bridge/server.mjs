@@ -520,33 +520,47 @@ function safeEqual(a, b) {
 const LOCAL_ONLY = !config.public && (HOST === '127.0.0.1' || HOST === 'localhost');
 // Everything a cloud agent needs to keep the screen; never notes, deleting, schedules, focus, sound or Spotify.
 const AGENT_TOOLS = new Set(['get_guide', 'get_dashboard', 'check_in', 'set_routine', 'put_card', 'remove_card', 'list_cards', 'get_events', 'show_view', 'clear_view', 'set_top_tasks', 'get_layout', 'customize', 'find_bus_stops', 'list_tasks', 'add_tasks', 'update_task', 'complete_task', 'set_main_goal', 'set_metric', 'add_countdown', 'get_calendar', 'show_message']);
+const LOCAL_NAMES = ['localhost', '127.0.0.1', '[::1]'];
+const hostname = (host) => { try { return new URL(`http://${host}`).hostname; } catch { return ''; } };
+// Sent from this computer, not through a proxy, and addressed to it by a local name: a page whose own name was
+// pointed at 127.0.0.1 (DNS rebinding) sends its name as Host, so it doesn't count.
+const trustedLocal = (req) => LOCAL_ONLY && isLoopback(req) && LOCAL_NAMES.includes(hostname(req.headers.host || ''));
 function authorized(req, url, pathToken) {
   const origin = req.headers.origin;
   if (origin && !ALLOWED_ORIGIN.test(origin)) return false;        // web pages can't poke the bridge
-  if (LOCAL_ONLY && isLoopback(req)) return true;
+  if (trustedLocal(req)) return true;
   return safeEqual(pathToken || tokenOf(req, url), config.token);   // remote (tunnel) needs the token
 }
 const usesAgentKey = (req) => !req.headers.origin && safeEqual(req.headers.authorization || '', `Bearer ${config.agentKey}`);
+// The commands prompt holds the agent key: only the extension and the bridge's own pages, never another page on localhost.
+function ownOrigin(req) {
+  const origin = req.headers.origin;
+  if (!origin || /^chrome-extension:\/\/[a-p]{32}$/.test(origin)) return true;
+  try { return new URL(origin).host === req.headers.host; } catch { return false; }
+}
 
 // Checking a public address: fetch <address>/api/health with a one-time value and no credentials, since the
 // address may be wrong or hostile. This bridge answers a health request carrying its own pending value with its
-// instance, so a matching instance proves the address reaches this bridge.
+// instance, so a matching instance proves the address reaches this bridge. It also notes whether the probe
+// arrived looking like a local request, which would let anyone use that address without the token.
 const PUBLIC_URL = /^(https:\/\/[\w.-]+|http:\/\/(localhost|127\.0\.0\.1))(:\d+)?$/;
-const probes = new Map();   // pending value -> expiry
-function takeProbe(value) {
-  for (const [p, until] of probes) {
-    if (until < Date.now()) probes.delete(p);
-    else if (safeEqual(value, p)) { probes.delete(p); return true; }
+const probes = new Map();   // pending value -> { until, local }; local is set once it arrives
+function takeProbe(value, req) {
+  for (const [p, entry] of probes) {
+    if (entry.until < Date.now()) probes.delete(p);
+    else if (entry.local == null && safeEqual(value, p)) { entry.local = trustedLocal(req); return true; }
   }
   return false;
 }
+// { local } when the address reaches this bridge, else null.
 async function reachesThisBridge(base) {
   const probe = crypto.randomBytes(18).toString('base64url');
-  probes.set(probe, Date.now() + 10_000);
+  const entry = { until: Date.now() + 10_000, local: null };
+  probes.set(probe, entry);
   try {
     const r = await fetch(`${base}/api/health?probe=${probe}`, { redirect: 'manual', signal: AbortSignal.timeout(4000) });
-    return r.ok && safeEqual((await r.json()).instance || '', INSTANCE);
-  } catch { return false; } finally { probes.delete(probe); }
+    return r.ok && safeEqual((await r.json()).instance || '', INSTANCE) ? { local: entry.local } : null;
+  } catch { return null; } finally { probes.delete(probe); }
 }
 
 function cors(req, res) {
@@ -649,7 +663,7 @@ async function route(req, res) {
   if (p === '/openapi.json') return send(res, 200, openapi(`${url.protocol}//${req.headers.host}`));
   if (p === '/status') return sendFile(res, path.join(HERE, 'status.html'));
   if (!p.startsWith('/api/')) return serveStatic(req, res, p);
-  if (p === '/api/health' && req.method === 'GET' && url.searchParams.has('probe') && takeProbe(url.searchParams.get('probe'))) return send(res, 200, { ok: true, instance: INSTANCE });
+  if (p === '/api/health' && req.method === 'GET' && url.searchParams.has('probe') && takeProbe(url.searchParams.get('probe'), req)) return send(res, 200, { ok: true, instance: INSTANCE });
   const toolCall = p.match(/^\/api\/tools\/([a-z_]+)$/);
   const viaKey = usesAgentKey(req);
   if (viaKey) {
@@ -678,6 +692,7 @@ async function route(req, res) {
       return send(res, 400, { error: e.message });
     }
   }
+  if ((p === '/api/agent-prompt' || p === '/api/public-url') && !ownOrigin(req)) return send(res, 403, { error: 'Only Golden Hour itself can ask for this' });
   if (key === 'GET /api/agent-prompt') {
     const form = url.searchParams.get('form') || 'tools';
     if (!FORMS.includes(form)) return send(res, 400, { error: 'form must be tools or commands' });
@@ -688,7 +703,11 @@ async function route(req, res) {
   if (key === 'PUT /api/public-url') {
     const base = String(body.url || '').trim().replace(/\/+$/, '');
     if (!PUBLIC_URL.test(base)) return send(res, 400, { error: 'Use the https address that reaches this bridge, like https://your-mac.your-tailnet.ts.net' });
-    if (!await reachesThisBridge(base)) return send(res, 400, { error: "That address doesn't reach this bridge" });
+    const reached = await reachesThisBridge(base);
+    if (!reached) return send(res, 400, { error: "That address doesn't reach this bridge" });
+    if (reached.local && !LOCAL_NAMES.includes(new URL(base).hostname)) {
+      return send(res, 400, { error: 'That address reaches this bridge without marking requests as coming from outside, so anyone could use it without the token. Start the bridge with --public first.' });
+    }
     config.publicUrl = base;
     saveConfig(config);
     return send(res, 204, null);
