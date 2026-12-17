@@ -654,6 +654,11 @@ async function route(req, res) {
     if (req.method !== 'POST') return send(res, 405, { error: 'Method not allowed' });
     const body = await readBody(req);
     let sid = req.headers['mcp-session-id'];
+    // A session this bridge doesn't know (it restarted): 404 tells the client to initialize again, so its name
+    // and its routine are not lost to a nameless new session.
+    if (sid && !sessions.has(sid) && ![].concat(body).some((m) => m?.method === 'initialize')) {
+      return send(res, 404, { jsonrpc: '2.0', id: null, error: { code: -32001, message: 'Session not found. Initialize again.' } });
+    }
     if (!sid || !sessions.has(sid)) { sid = crypto.randomUUID(); sessions.set(sid, { client: '' }); }
     const out = await handleRpcBody(body, sessions.get(sid));
     if (!out) return send(res, 202, null, { 'Mcp-Session-Id': sid });
@@ -807,6 +812,7 @@ function startTunnel() {
 function startStdio(server) {
   const rl = readline.createInterface({ input: process.stdin });
   const session = { client: '' };
+  let init = null;   // the client's initialize, sent again for a new session if the bridge restarts
   let queue = Promise.resolve();
   // Handle messages in order, and finish pending replies before exiting when stdin closes.
   rl.on('line', (line) => { queue = queue.then(() => handleLine(line)).catch((e) => log(e.message)); });
@@ -815,20 +821,25 @@ function startStdio(server) {
     if (!line.trim()) return;
     let msg;
     try { msg = JSON.parse(line); } catch { return; }
-    let out;
-    if (server) {
-      out = await handleRpcBody(msg, session);
-    } else {
-      // Another bridge already owns the port: forward to it so there is one source of truth.
-      const r = await fetch(`http://127.0.0.1:${PORT}/mcp`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${config.token}`, ...(session.sid ? { 'Mcp-Session-Id': session.sid } : {}) },
-        body: JSON.stringify(msg),
-      });
-      session.sid = r.headers.get('mcp-session-id') || session.sid;
-      out = r.status === 202 ? null : await r.json();
-    }
+    // Another bridge already owns the port: forward to it so there is one source of truth.
+    if (!server) init = [].concat(msg).find((m) => m?.method === 'initialize') || init;
+    const out = server ? await handleRpcBody(msg, session) : await forward(msg);
     if (out) process.stdout.write(`${JSON.stringify(out)}\n`);
+  }
+  async function forward(msg, retry = true) {
+    const r = await fetch(`http://127.0.0.1:${PORT}/mcp`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${config.token}`, ...(session.sid ? { 'Mcp-Session-Id': session.sid } : {}) },
+      body: JSON.stringify(msg),
+    });
+    if (r.status === 404 && retry) {
+      // The bridge restarted and forgot our session: start a new one as the same client, then try once more.
+      session.sid = null;
+      if (init) await forward(init, false);
+      return forward(msg, false);
+    }
+    session.sid = r.headers.get('mcp-session-id') || session.sid;
+    return r.status === 202 ? null : r.json();
   }
 }
 

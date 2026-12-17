@@ -384,6 +384,54 @@ test('agent key: calls the display tools; no prompt, notes, deleting, schedules,
   assert.equal(state.routine.owner, 'Your agent');
   assert.ok(state.tasks.some((t) => t.title === 'Key added' && t.done));
 });
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const op = (o) => fetch(`${BASE}/api/ops`, { method: 'POST', headers: json, body: JSON.stringify({ op: o }) });
+
+test('MCP: a session the bridge does not know gets 404, so the client initializes again', async () => {
+  const post = (method, sid, params = {}) => fetch(`${BASE}/mcp`, { method: 'POST', headers: { ...json, ...(sid ? { 'Mcp-Session-Id': sid } : {}) }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) });
+  const lost = await post('tools/list', 'from-before-a-restart');
+  assert.equal(lost.status, 404);
+  assert.equal((await lost.json()).error.code, -32001);
+  assert.equal((await post('tools/list')).status, 200, 'no session id works as before');
+  const init = await post('initialize', 'from-before-a-restart', { protocolVersion: '2025-06-18', clientInfo: { name: 'claude-code' }, capabilities: {} });
+  assert.equal(init.status, 200);
+  const sid = init.headers.get('mcp-session-id');
+  assert.ok(sid && sid !== 'from-before-a-restart');
+  assert.equal((await post('tools/list', sid)).status, 200);
+});
+
+test('MCP over stdio: the forwarder keeps its name across a bridge restart', async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'gh-stdio-'));
+  const port = PORT + 3500;
+  let bridge = await startBridge(port, home);
+  const fwd = spawn(process.execPath, ['bridge/server.mjs', '--stdio'], { env: { ...process.env, PORT: String(port), GOLDEN_HOUR_HOME: home }, stdio: ['pipe', 'pipe', 'ignore'] });
+  const lines = [];
+  let wake = () => {};
+  let buf = '';
+  fwd.stdout.on('data', (c) => { buf += c; let i; while ((i = buf.indexOf('\n')) >= 0) { lines.push(JSON.parse(buf.slice(0, i))); buf = buf.slice(i + 1); wake(); } });
+  const ask = async (id, method, params = {}) => {
+    fwd.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`);
+    for (let i = 0; i < 100 && !lines.some((l) => l.id === id); i++) await Promise.race([new Promise((r) => { wake = r; }), sleep(100)]);
+    return lines.find((l) => l.id === id);
+  };
+  try {
+    assert.equal((await ask(1, 'initialize', { protocolVersion: '2025-06-18', clientInfo: { name: 'claude-code' }, capabilities: {} })).result.serverInfo.name, 'golden-hour');
+    assert.ok((await ask(2, 'tools/list')).result.tools.length > 20);
+    bridge.kill();
+    await new Promise((r) => bridge.once('exit', r));
+    bridge = await startBridge(port, home);
+    const r = await ask(3, 'tools/call', { name: 'set_routine', arguments: { items: [{ id: 'm', when: '0 9 * * *', what: 'Plan' }] } });
+    assert.match(r.result.content[0].text, /Routine saved/);
+    const state = await (await fetch(`http://127.0.0.1:${port}/api/state`)).json();
+    assert.equal(state.routine.owner, 'Claude', 'still the same client, not a nameless "Agent"');
+  } finally {
+    fwd.kill();
+    bridge.kill();
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
 // A request with any Host and headers (fetch won't set Host).
 function raw(port, p, { method = 'GET', headers = {}, body } = {}) {
   return new Promise((resolve, reject) => {
