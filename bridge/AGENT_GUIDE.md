@@ -16,6 +16,8 @@ Read this once per session with `get_guide`. Call `get_dashboard` to see what's 
 | Tool | What it does |
 | --- | --- |
 | `get_guide` | This guide. |
+| `check_in` | Your one call each time you wake up: the time, the person's wishes, your routine, what is due, the dashboard, the current view and new events. See "The routine". |
+| `set_routine` | Write the routine you keep for the person from their wishes. |
 | `get_dashboard` | Today's goal, tasks, focus time, events, and your cards currently on screen. |
 | `put_card` | Create or update a card (same `id` updates it). |
 | `remove_card` | Remove a card by `id`. |
@@ -134,6 +136,34 @@ A view shows cards you already put across the screen for a stretch of time, with
 ```
 
 One view shows at a time; a new `show_view` replaces the old one. It ends at `until`, when you call `clear_view`, when all its cards are gone, or when the person presses "Back to my dashboard". Then you get a `view-ended` event with `viewId` and `by`: `person`, `time` or `empty` (ending it yourself or replacing it sends nothing). After `by: person`, don't show it again this time.
+
+## The routine: the person's day, kept by you
+
+The person describes in their own words what they want from their screen through the day (`wishes`), for example "a morning update when I start, my work board during the day, a wrap-up at 6". You turn that into a routine, and one recurring task on your own platform calls `check_in` every 15 to 30 minutes and does what is due.
+
+`set_routine` replaces the whole routine: up to 20 items, each `{ "id", "when", "what", "enabled" }`. `when` is a 5-field cron in the person's time zone (`now.timeZone` from `check_in`), `what` says what to do in plain words, up to 200 characters.
+
+```json
+{ "items": [
+  { "id": "morning", "when": "30 7 * * 1-5", "what": "Morning update: today's meetings, top three, anything urgent. Show it alone on screen until 9." },
+  { "id": "wrap", "when": "0 18 * * 1-5", "what": "Evening wrap-up: what got done, what moves to tomorrow." }] }
+```
+
+There is one routine, and whoever last called `set_routine` keeps it. The person sees it in Settings and can pause or delete items: a paused item stays paused and a deleted one stays out when you send the routine again (until their wishes change). Keep ids stable so this works.
+
+`check_in` returns one JSON object:
+
+| Field | Meaning |
+| --- | --- |
+| `now` | `iso`, `local` (the person's wall clock), `weekday` and `timeZone`. |
+| `wishes` | `text`, `updatedAt` and `changed`: true once after the wishes change. Then rewrite the routine. |
+| `routine`, `owner` | The items and who keeps them. An empty routine means "write one now". |
+| `due` | Items whose time has come since they were last handed out: `id`, `when`, `what`, `dueAt`, and `late` when over an hour late (show what is still useful now). Each comes once, however many runs were missed. Only the keeper gets them; anyone else gets a `note` naming the keeper. |
+| `dashboard` | The same summary as `get_dashboard`. |
+| `view` | The view showing now, or null. |
+| `events` | New events for you, as from `get_events`. |
+
+If nothing is due and there are no events, change nothing.
 
 ## Events: hearing back from the user
 

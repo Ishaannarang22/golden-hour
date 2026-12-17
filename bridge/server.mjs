@@ -22,6 +22,7 @@ import { parseICS } from '../extension/js/ics.js';
 import { LAYOUT, checkChanges, describe } from '../extension/js/layout.js';
 import { fetchStops, matchStops } from '../extension/js/cata.js';
 import * as canvas from './canvas.mjs';
+import * as routine from './routine.mjs';
 
 const args = new Set(process.argv.slice(2));
 const STDIO = args.has('--stdio');
@@ -61,6 +62,7 @@ if (!config.token || !config.agentKey || (args.has('--public') && !config.public
 }
 let state = Object.assign({ tasks: [], goal: { text: '', date: '', done: false }, focusLog: {}, focusSessions: {}, widgets: { clocks: [], countdowns: [], metrics: [] }, notes: [], top: { items: [], at: 0, source: '', finished: [] }, layout: [], updatedAt: 0, calendarSources: [] }, readJSON(STATE_FILE, {}));
 canvas.ensure(state);
+routine.ensure(state);
 const GUIDE = fs.readFileSync(path.join(HERE, 'AGENT_GUIDE.md'), 'utf8');
 const KIT = fs.readFileSync(path.join(STATIC_ROOT, 'css/kit.css'), 'utf8');
 const startedAt = Date.now();
@@ -78,7 +80,7 @@ function commit() {
   writeJSON(STATE_FILE, state);
   broadcast('state', publicState());
 }
-const publicState = () => ({ tasks: state.tasks, goal: state.goal, top: { items: state.top.items, at: state.top.at, source: state.top.source }, focusLog: state.focusLog, focusSessions: state.focusSessions, widgets: state.widgets, notes: state.notes, cards: state.cards, schedules: state.schedules, timeZone: state.timeZone, view: state.view, updatedAt: state.updatedAt });
+const publicState = () => ({ tasks: state.tasks, goal: state.goal, top: { items: state.top.items, at: state.top.at, source: state.top.source }, focusLog: state.focusLog, focusSessions: state.focusSessions, widgets: state.widgets, notes: state.notes, cards: state.cards, schedules: state.schedules, timeZone: state.timeZone, view: state.view, wishes: state.wishes, routine: routine.publicRoutine(state), updatedAt: state.updatedAt });
 
 // ---------------------------------------------------------------- operations (shared by REST, extension sync and MCP)
 function findTask(ref) {
@@ -171,6 +173,9 @@ function applyClientOp(op) {
     case 'card.dismiss': canvas.addEvent(state, { cardId: op.cardId, type: 'dismiss' }); canvas.removeCard(state, op.cardId); break;
     case 'schedule.cancel': canvas.cancelSchedule(state, op.id); break;
     case 'view.end': canvas.endView(state, 'person'); break;
+    case 'wishes.set': routine.setWishes(state, op.text); break;
+    case 'routine.pause': routine.pauseItem(state, op.id, op.enabled); routine.updateStale(state); break;
+    case 'routine.delete': routine.deleteItem(state, op.id); routine.updateStale(state); break;
     case 'note.add': if (!state.notes.some((n) => n.id === op.note.id)) state.notes.push(op.note); break;
     case 'note.update': { const n = state.notes.find((x) => x.id === op.id); if (n) { n.text = op.text; n.updatedAt = Date.now(); } break; }
     case 'note.delete': state.notes = state.notes.filter((n) => n.id !== op.id); break;
@@ -266,6 +271,8 @@ const cardSchema = {
   },
 };
 const TOOLS = [
+  { name: 'check_in', description: "Your one call each time you wake up: the time in the person's zone, their wishes and whether they changed, your routine and what is due now, the dashboard, the current view and new events. Due items and events are marked handed out.", inputSchema: { type: 'object', properties: {} } },
+  { name: 'set_routine', description: "Replace the routine you keep for the person, written from their wishes: up to 20 items, each a 5-field cron in the person's time zone and what to do in plain words. You keep it from now on and get its due items from check_in. Items the person paused stay paused and ones they deleted stay out.", inputSchema: { type: 'object', properties: { items: { type: 'array', maxItems: 20, items: { type: 'object', properties: { id: str('Stable id, e.g. morning'), when: str("5-field cron in the person's time zone, e.g. 30 7 * * 1-5"), what: str('What to do then, in plain words, up to 200 characters'), enabled: { type: 'boolean' } }, required: ['id', 'when', 'what'] } } }, required: ['items'] } },
   { name: 'get_guide', description: 'Read this first: how the Golden Hour dashboard works, the design system, card formats, events and schedules.', inputSchema: { type: 'object', properties: {} }, annotations: { readOnlyHint: true } },
   { name: 'put_card', description: 'Create or update a card on the dashboard: text, list, stat, progress, chart, table, board, or your own HTML UI. Same id updates in place.', inputSchema: { type: 'object', properties: { card: cardSchema }, required: ['card'] } },
   { name: 'remove_card', description: 'Remove a card by id.', inputSchema: { type: 'object', properties: { id: str('Card id') }, required: ['id'] } },
@@ -325,6 +332,18 @@ async function callTool(name, a = {}, source = 'ai', client = '') {
   switch (name) {
     case 'get_dashboard': return text(await summary());
     case 'get_guide': return GUIDE;
+    case 'check_in': {
+      const dashboard = await summary();
+      const out = { ...routine.checkIn(state, agent), dashboard, view: state.view, events: canvas.takeEvents(state, { agent }) };
+      commit();
+      return text(out);
+    }
+    case 'set_routine': {
+      const { items, paused, deleted } = routine.setRoutine(state, a, agent);
+      commit();
+      const kept = [paused.length ? ` Still paused by the person: ${paused.join(', ')}.` : '', deleted.length ? ` Left out because the person deleted them: ${deleted.join(', ')}.` : ''].join('');
+      return `Routine saved with ${items.length} item${items.length === 1 ? '' : 's'}. You keep it now; check_in hands you what is due.${kept}`;
+    }
     case 'put_card': {
       const { card, created } = canvas.putCard(state, a.card, agent);
       commit();
@@ -612,7 +631,10 @@ async function route(req, res) {
   const src = body.source || 'ai';
 
   if (key === 'GET /api/health') return send(res, 200, { ok: true, version: VERSION, dashboards: clients.size });
-  if (key === 'GET /api/status') return send(res, 200, { startedAt, public: !!config.public, publicUrl: readJSON(CONFIG_FILE, {}).publicUrl || '', dashboards: clients.size, agentAt, top: publicState().top });
+  if (key === 'GET /api/status') {
+    const { owner, lastCheckIn, staleSince } = state.routine;
+    return send(res, 200, { startedAt, public: !!config.public, publicUrl: readJSON(CONFIG_FILE, {}).publicUrl || '', dashboards: clients.size, agentAt, top: publicState().top, routine: { owner, lastCheckIn, staleSince } });
+  }
   // Plain HTTP access to every agent tool, for agents and scripts that don't speak MCP.
   if (key === 'GET /api/tools') return send(res, 200, { guide: `${url.protocol}//${req.headers.host}/api/guide`, tools: TOOLS });
   if (key === 'GET /api/guide') { res.writeHead(200, { 'Content-Type': 'text/markdown; charset=utf-8' }); return res.end(GUIDE); }
@@ -749,6 +771,7 @@ function startStdio(server) {
 setInterval(() => {
   const expired = canvas.pruneExpired(state);
   const ended = canvas.settleView(state);
+  const stale = routine.updateStale(state);   // so open dashboards and the status page see it
   const ran = canvas.runDue(state, (s) => {
     const d = s.do;
     if (d.type === 'card') canvas.putCard(state, d.card, s.agent);
@@ -758,7 +781,7 @@ setInterval(() => {
       else canvas.putCard(state, { id: `msg-${s.id}`, title: s.name || 'Reminder', kind: 'text', text: String(d.text), ttlMinutes: 720 }, s.agent);
     }
   });
-  if (expired || ended || ran) commit();
+  if (expired || ended || stale || ran) commit();
 }, 20_000);
 
 // Keep the bridge running at login (macOS launchd).

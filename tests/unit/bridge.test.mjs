@@ -245,3 +245,37 @@ test('views over HTTP: show one, the person ends it, the agent hears by person',
   assert.equal((await tool('clear_view', {}, 'Dot')).body.result, 'No view is showing.');
   assert.equal((await tool('get_events', {}, 'Dot')).body.result, 'No new events.');
 });
+
+test('routine over HTTP: wishes, check-in, routine, then a pause that sticks', async () => {
+  const op = (o) => fetch(`${BASE}/api/ops`, { method: 'POST', headers: json, body: JSON.stringify({ op: o }) });
+  const checkIn = async (agent = 'Dot') => JSON.parse((await tool('check_in', {}, agent)).body.result);
+  assert.equal((await op({ type: 'wishes.set', text: 'A morning update when I start' })).status, 200);
+  let r = await checkIn();
+  assert.deepEqual(Object.keys(r), ['now', 'wishes', 'routine', 'owner', 'due', 'note', 'dashboard', 'view', 'events']);
+  assert.equal(r.wishes.text, 'A morning update when I start');
+  assert.equal(r.wishes.changed, true);
+  assert.deepEqual([r.routine, r.owner, r.due], [[], '', []]);
+  assert.match(r.note, /no routine yet/);
+  assert.ok(r.dashboard.date && Array.isArray(r.dashboard.cards));
+  assert.equal(r.now.timeZone, 'Asia/Kolkata', 'the zone the dashboard reported');
+  assert.equal((await checkIn()).wishes.changed, false, 'once');
+  const items = [{ id: 'morning', when: '30 7 * * 1-5', what: 'Morning update' }, { id: 'wrap', when: '0 18 * * 1-5', what: 'Wrap-up' }];
+  assert.equal((await tool('set_routine', { items: [{ id: 'x', when: 'soon', what: 'x' }] }, 'Dot')).status, 400);
+  assert.match((await tool('set_routine', { items }, 'Dot')).body.result, /Routine saved with 2 items/);
+  await op({ type: 'routine.pause', id: 'morning', enabled: false });
+  await op({ type: 'routine.delete', id: 'wrap' });
+  assert.match((await tool('set_routine', { items }, 'Dot')).body.result, /Still paused by the person: morning\. Left out because the person deleted them: wrap\./);
+  const state = await (await fetch(`${BASE}/api/state`)).json();
+  assert.deepEqual(state.wishes.text, 'A morning update when I start');
+  assert.deepEqual(Object.keys(state.routine), ['owner', 'items', 'lastCheckIn', 'staleSince'], 'the bridge keeps its notes to itself');
+  assert.deepEqual(state.routine.items.map((x) => [x.id, x.enabled]), [['morning', false]]);
+  r = await checkIn('dot');
+  assert.equal(r.owner, 'Dot');
+  assert.equal(r.note, undefined);
+  const other = await checkIn('Claude');
+  assert.match(other.note, /Dot keeps this routine/);
+  const status = await (await fetch(`${BASE}/api/status`)).json();
+  assert.equal(status.routine.owner, 'Dot');
+  assert.ok(Date.now() - status.routine.lastCheckIn < 10_000);
+  assert.equal(status.routine.staleSince, 0);
+});
