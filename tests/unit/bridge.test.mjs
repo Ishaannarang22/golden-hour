@@ -220,3 +220,28 @@ test('tables and boards: put over HTTP, a board click reaches the agent', async 
   await tool('remove_card', { id: 'tbl' });
   await tool('remove_card', { id: 'brd' });
 });
+
+test('views over HTTP: show one, the person ends it, the agent hears by person', async () => {
+  await tool('put_card', { card: { id: 'brief', title: 'Good morning', text: 'Two meetings' } }, 'Dot');
+  assert.equal((await tool('show_view', { id: 'am', layout: 'single', cards: ['nope'] }, 'Dot')).body.error, 'No card with id nope. Put it first.');
+  const r = await tool('show_view', { id: 'am', title: 'Morning', layout: 'single', cards: ['brief'], keep: ['clock', 'weather'], minutes: 90 }, 'Dot');
+  assert.equal(r.status, 200);
+  assert.match(r.body.result, /Showing view "Morning" \(single, 1 card\) until/);
+  const { view } = await (await fetch(`${BASE}/api/state`)).json();
+  assert.equal(view.id, 'am');
+  assert.deepEqual(view.keep, ['clock', 'weather']);
+  assert.ok(Math.abs(Date.parse(view.until) - Date.now() - 90 * 60_000) < 10_000);
+  await fetch(`${BASE}/api/ops`, { method: 'POST', headers: json, body: JSON.stringify({ op: { type: 'view.end' } }) });
+  assert.equal((await (await fetch(`${BASE}/api/state`)).json()).view, null);
+  const ev = JSON.parse((await tool('get_events', {}, 'Dot')).body.result);
+  assert.deepEqual(ev.map(({ type, viewId, by }) => ({ type, viewId, by })), [{ type: 'view-ended', viewId: 'am', by: 'person' }]);
+  // Dismissing its only card ends it at once; clear_view says nothing.
+  await tool('show_view', { id: 'am2', layout: 'single', cards: ['brief'] }, 'Dot');
+  await fetch(`${BASE}/api/ops`, { method: 'POST', headers: json, body: JSON.stringify({ op: { type: 'card.dismiss', cardId: 'brief' } }) });
+  assert.equal((await (await fetch(`${BASE}/api/state`)).json()).view, null);
+  assert.deepEqual(JSON.parse((await tool('get_events', {}, 'Dot')).body.result).map((e) => e.by || e.type), ['dismiss', 'empty']);
+  await tool('show_view', { layout: 'normal' }, 'Dot');
+  assert.equal((await tool('clear_view', {}, 'Dot')).body.result, 'The view ended. The usual dashboard is back.');
+  assert.equal((await tool('clear_view', {}, 'Dot')).body.result, 'No view is showing.');
+  assert.equal((await tool('get_events', {}, 'Dot')).body.result, 'No new events.');
+});

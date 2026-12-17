@@ -73,11 +73,12 @@ const today = () => canvas.localDate(Date.now(), state.timeZone);   // in the pe
 const uid = () => crypto.randomBytes(6).toString('base64url');
 
 function commit() {
+  canvas.settleView(state);   // a view whose cards just went away ends now
   state.updatedAt = Date.now();
   writeJSON(STATE_FILE, state);
   broadcast('state', publicState());
 }
-const publicState = () => ({ tasks: state.tasks, goal: state.goal, top: { items: state.top.items, at: state.top.at, source: state.top.source }, focusLog: state.focusLog, focusSessions: state.focusSessions, widgets: state.widgets, notes: state.notes, cards: state.cards, schedules: state.schedules, timeZone: state.timeZone, updatedAt: state.updatedAt });
+const publicState = () => ({ tasks: state.tasks, goal: state.goal, top: { items: state.top.items, at: state.top.at, source: state.top.source }, focusLog: state.focusLog, focusSessions: state.focusSessions, widgets: state.widgets, notes: state.notes, cards: state.cards, schedules: state.schedules, timeZone: state.timeZone, view: state.view, updatedAt: state.updatedAt });
 
 // ---------------------------------------------------------------- operations (shared by REST, extension sync and MCP)
 function findTask(ref) {
@@ -169,6 +170,7 @@ function applyClientOp(op) {
     case 'card.event': canvas.addEvent(state, { cardId: op.cardId, type: op.eventType, action: op.action, columnId: op.columnId, itemId: op.itemId, value: op.value }); break;
     case 'card.dismiss': canvas.addEvent(state, { cardId: op.cardId, type: 'dismiss' }); canvas.removeCard(state, op.cardId); break;
     case 'schedule.cancel': canvas.cancelSchedule(state, op.id); break;
+    case 'view.end': canvas.endView(state, 'person'); break;
     case 'note.add': if (!state.notes.some((n) => n.id === op.note.id)) state.notes.push(op.note); break;
     case 'note.update': { const n = state.notes.find((x) => x.id === op.id); if (n) { n.text = op.text; n.updatedAt = Date.now(); } break; }
     case 'note.delete': state.notes = state.notes.filter((n) => n.id !== op.id); break;
@@ -268,6 +270,8 @@ const TOOLS = [
   { name: 'put_card', description: 'Create or update a card on the dashboard: text, list, stat, progress, chart, table, board, or your own HTML UI. Same id updates in place.', inputSchema: { type: 'object', properties: { card: cardSchema }, required: ['card'] } },
   { name: 'remove_card', description: 'Remove a card by id.', inputSchema: { type: 'object', properties: { id: str('Card id') }, required: ['id'] } },
   { name: 'list_cards', description: 'List cards on the dashboard. mine=true for only yours.', inputSchema: { type: 'object', properties: { mine: { type: 'boolean' } } }, annotations: { readOnlyHint: true } },
+  { name: 'show_view', description: 'Take over the screen for a while with cards you already put. layout single: one card, large and alone (a morning update). columns: 2 to 4 cards side by side (a work board next to the top three). normal: the usual dashboard with only the keep pieces showing, plus up to 4 cards. One view at a time; a new one replaces the old. It ends at until (at most 12 hours), with clear_view, or when the person goes back to their dashboard.', inputSchema: { type: 'object', properties: { id: str('Stable id for this view'), title: str('Short title'), layout: str('How the cards fill the screen', { enum: ['single', 'columns', 'normal'] }), cards: { type: 'array', items: { type: 'string' }, description: 'Ids of cards you already put' }, keep: { type: 'array', items: { type: 'string', enum: canvas.KEEPABLE }, description: 'Dashboard pieces that stay visible (default ["clock"]). The photo always stays.' }, until: str('ISO time it ends, at most 12 hours away'), minutes: { type: 'number', description: 'Or how many minutes it lasts (default 60)' } }, required: ['layout'] } },
+  { name: 'clear_view', description: 'End the view now and give the person their usual dashboard back.', inputSchema: { type: 'object', properties: {} } },
   { name: 'get_events', description: 'What the user did with cards since you last asked (button presses, checks, board clicks, replies, dismissals). peek=true to not mark them read.', inputSchema: { type: 'object', properties: { peek: { type: 'boolean' }, all: { type: 'boolean', description: 'Include events for other agents' } } } },
   { name: 'schedule', description: "Do something later: once at an ISO time (at) or repeating (cron, user's local time). do = {type: card, card} | {type: message, text} | {type: task, title, list}.", inputSchema: { type: 'object', properties: { name: str('Label for the user'), at: str('ISO date-time, runs once'), cron: str('5-field cron, e.g. 0 9 * * 1-5'), do: { type: 'object', description: '{type: card|message|task, ...}' } }, required: ['do'] } },
   { name: 'list_schedules', description: 'List schedules.', inputSchema: { type: 'object', properties: {} }, annotations: { readOnlyHint: true } },
@@ -328,6 +332,13 @@ async function callTool(name, a = {}, source = 'ai', client = '') {
       return `${created ? 'Placed' : 'Updated'} card "${card.title || card.id}" (id ${card.id}, ${card.place}). ${shown}`;
     }
     case 'remove_card': { const ok = canvas.removeCard(state, a.id); if (ok) commit(); return ok ? `Removed card ${a.id}.` : `No card with id ${a.id}.`; }
+    case 'show_view': {
+      const v = canvas.showView(state, a, agent);
+      commit();
+      const until = new Date(v.until).toLocaleTimeString('en-US', { timeZone: state.timeZone || undefined, hour: 'numeric', minute: '2-digit' });
+      return `Showing view "${v.title || v.id}" (${v.layout}, ${v.cards.length} card${v.cards.length === 1 ? '' : 's'}) until ${until}. ${clients.size ? 'It is on screen now.' : 'No tab is open; the user will see it on their next new tab.'}`;
+    }
+    case 'clear_view': { const ok = canvas.endView(state); if (ok) commit(); return ok ? 'The view ended. The usual dashboard is back.' : 'No view is showing.'; }
     case 'list_cards': return text(state.cards.filter((c) => !a.mine || c.agent === agent));
     case 'get_events': { const ev = canvas.takeEvents(state, { agent: a.all ? undefined : agent, peek: !!a.peek }); if (!a.peek && ev.length) commit(); return ev.length ? text(ev) : 'No new events.'; }
     case 'schedule': { const s = canvas.addSchedule(state, { at: a.at, cron: a.cron, do: a.do, name: a.name }, agent); commit(); return `Scheduled ${s.name || s.do.type} (id ${s.id}). Next run ${new Date(s.nextRun).toLocaleString('en-US', { timeZone: state.timeZone || undefined })}.`; }
@@ -734,9 +745,10 @@ function startStdio(server) {
   }
 }
 
-// Schedules and card expiry
+// Schedules, card expiry and the end of a view
 setInterval(() => {
   const expired = canvas.pruneExpired(state);
+  const ended = canvas.settleView(state);
   const ran = canvas.runDue(state, (s) => {
     const d = s.do;
     if (d.type === 'card') canvas.putCard(state, d.card, s.agent);
@@ -746,7 +758,7 @@ setInterval(() => {
       else canvas.putCard(state, { id: `msg-${s.id}`, title: s.name || 'Reminder', kind: 'text', text: String(d.text), ttlMinutes: 720 }, s.agent);
     }
   });
-  if (expired || ran) commit();
+  if (expired || ended || ran) commit();
 }, 20_000);
 
 // Keep the bridge running at login (macOS launchd).

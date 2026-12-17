@@ -21,6 +21,7 @@ Read this once per session with `get_guide`. Call `get_dashboard` to see what's 
 | `remove_card` | Remove a card by `id`. |
 | `list_cards` | Cards on the dashboard, optionally only yours. |
 | `get_events` | What the user did with your cards since you last asked: button presses, checked items, board clicks, replies, dismissals. |
+| `show_view`, `clear_view` | Take over the whole screen for a while with cards you already put, and give it back. See "Views". |
 | `schedule` | Make something happen later: once (`at`) or repeating (`cron`). |
 | `list_schedules`, `cancel_schedule` | Manage schedules. |
 | `add_tasks`, `update_task`, `complete_task`, `delete_task`, `list_tasks` | The user's task list (Today and Inbox). |
@@ -116,9 +117,27 @@ All text in tables and boards shows exactly as sent, never as HTML or markdown.
   "html": "<div class='gh-grid'><div class='gh-box'><div class='gh-label'>Flight</div><div class='gh-big'>$842</div></div><div class='gh-box'><div class='gh-label'>Hotel</div><div class='gh-big'>$1.2k</div></div></div><div class='gh-row' style='margin-top:12px'><button class='gh-btn primary' data-action='book'>Book both</button><button class='gh-btn' data-action='later'>Later</button></div>" }
 ```
 
+## Views: the whole screen for a while
+
+A view shows cards you already put across the screen for a stretch of time, without changing any settings. Put the cards first, then call `show_view`:
+
+| Field | Meaning |
+| --- | --- |
+| `id`, `title` | Your id for the view, and a short title. |
+| `layout` | `single`: one card, large and alone, for a morning update or anything that deserves full attention. `columns`: 2 to 4 cards side by side, like a work board next to the top three. `normal`: the usual dashboard with only the `keep` pieces showing, plus up to 4 cards. |
+| `cards` | Ids of the cards to show. While the view lasts they leave their usual place. |
+| `keep` | Dashboard pieces that stay: `clock`, `greeting`, `weather`, `calendar`, `goal`, `quote`, `todo`, `links`, `search`, `sounds`, `notes`, `widgets`, `focusButton`, `focusStat`, `transit`, `agenda`. Default `["clock"]`. The photo always stays. |
+| `until` or `minutes` | When it ends: an ISO time at most 12 hours away, or minutes from now (default 60). |
+
+```json
+{ "id": "morning", "title": "Good morning", "layout": "single", "cards": ["brief"], "keep": ["clock", "weather"], "until": "2026-12-01T09:00:00-08:00" }
+```
+
+One view shows at a time; a new `show_view` replaces the old one. It ends at `until`, when you call `clear_view`, when all its cards are gone, or when the person presses "Back to my dashboard". Then you get a `view-ended` event with `viewId` and `by`: `person`, `time` or `empty` (ending it yourself or replacing it sends nothing). After `by: person`, don't show it again this time.
+
 ## Events: hearing back from the user
 
-`get_events` returns what happened since your last call and marks it delivered (pass `peek: true` to look without marking). Each event has `cardId`, `type` (`action`, `check`, `click`, `reply`, `dismiss`), plus `action`, `columnId`, `itemId`, `value` as relevant, and `at`. A `click` is an item clicked on a board.
+`get_events` returns what happened since your last call and marks it delivered (pass `peek: true` to look without marking). Each event has `cardId`, `type` (`action`, `check`, `click`, `reply`, `dismiss`, or `view-ended` with `viewId` and `by`), plus `action`, `columnId`, `itemId`, `value` as relevant, and `at`. A `click` is an item clicked on a board.
 
 A typical approval loop: `put_card` with actions, then later `get_events`, act on the answer, then `put_card` again with the result (same `id`) or `remove_card`.
 

@@ -1,4 +1,4 @@
-// Agent canvas: cards agents place on the dashboard, events the user sends back, and schedules.
+// Agent canvas: cards agents place on the dashboard, events the user sends back, views, time zones and schedules.
 // Pure logic over the shared `state` object; server.mjs wires it to storage, SSE and MCP.
 
 import crypto from 'node:crypto';
@@ -10,12 +10,16 @@ export const ACCENTS = ['sage', 'sun', 'sky', 'rose', 'sand', 'none'];
 const MAX_CARDS = 40;
 const MAX_HTML = 120_000;
 const MAX_EVENTS = 300;
+const MIN = 60_000;
+const HOUR = 60 * MIN;
+const DAY = 24 * HOUR;
 
 export function ensure(state) {
   state.cards ||= [];
   state.events ||= [];
   state.schedules ||= [];
   state.timeZone ||= '';
+  state.view ||= null;
 }
 
 // ---------------------------------------------------------------- cards
@@ -126,11 +130,56 @@ export function takeEvents(state, { agent, peek = false } = {}) {
   return out.map(({ delivered, ...e }) => e);
 }
 
+// ---------------------------------------------------------------- views
+// A view takes over the screen for a while with cards already put. It always ends by itself.
+export const KEEPABLE = ['clock', 'greeting', 'weather', 'calendar', 'goal', 'quote', 'todo', 'links', 'search', 'sounds', 'notes', 'widgets', 'focusButton', 'focusStat', 'transit', 'agenda'];
+const LAYOUTS = {
+  single: [1, 1, 'A single view needs exactly 1 card'],
+  columns: [2, 4, 'A columns view needs 2 to 4 cards'],
+  normal: [0, 4, 'A normal view takes up to 4 cards'],
+};
+const MAX_VIEW_HOURS = 12;
+
+export function showView(state, v, agent, now = Date.now()) {
+  if (!v || typeof v !== 'object') throw new Error('view is required');
+  const [least, most, count] = LAYOUTS[v.layout] || [];
+  if (!count) throw new Error(`layout must be one of ${Object.keys(LAYOUTS).join(', ')}`);
+  if (v.cards != null && !Array.isArray(v.cards)) throw new Error('cards must be an array of card ids');
+  const cards = [...new Set((v.cards || []).map(String))];
+  if (cards.length < least || cards.length > most) throw new Error(count);
+  const missing = cards.find((id) => !state.cards.some((c) => c.id === id));
+  if (missing) throw new Error(`No card with id ${missing}. Put it first.`);
+  const keep = v.keep ?? ['clock'];
+  if (!Array.isArray(keep) || keep.some((k) => !KEEPABLE.includes(k))) throw new Error(`keep can list only ${KEEPABLE.join(', ')}`);
+  if (v.until == null && v.minutes != null && !(Number(v.minutes) > 0)) throw new Error('minutes must be a positive number');
+  const until = v.until != null ? new Date(v.until).getTime() : now + Number(v.minutes ?? 60) * MIN;
+  if (Number.isNaN(until)) throw new Error('until is not a valid date-time');
+  if (until <= now) throw new Error('until must be in the future');
+  if (until - now > MAX_VIEW_HOURS * HOUR) throw new Error(`A view can last at most ${MAX_VIEW_HOURS} hours`);
+  state.view = { id: String(v.id || uid()), title: txt(v.title).slice(0, 120), layout: v.layout, cards, keep: [...new Set(keep)], until: new Date(until).toISOString(), agent: String(agent || 'Agent').slice(0, 40), startedAt: new Date(now).toISOString() };
+  return state.view;
+}
+
+// Ends the view. `by` (person, time, empty) tells its agent; ending it yourself or replacing it says nothing.
+export function endView(state, by) {
+  const v = state.view;
+  if (!v) return false;
+  state.view = null;
+  if (by) addEvent(state, { type: 'view-ended', viewId: v.id, by, agent: v.agent });
+  return true;
+}
+
+// Ends a view whose time is up or whose cards are all gone. True if it ended.
+export function settleView(state, now = Date.now()) {
+  const v = state.view;
+  if (!v) return false;
+  if (new Date(v.until).getTime() <= now) return endView(state, 'time');
+  if (v.cards.length && !v.cards.some((id) => state.cards.some((c) => c.id === id))) return endView(state, 'empty');
+  return false;
+}
+
 // ---------------------------------------------------------------- time zones
 // The person's zone (an IANA name the dashboard reports; '' means this machine's own zone), worked out with Intl.
-const MIN = 60_000;
-const HOUR = 60 * MIN;
-const DAY = 24 * HOUR;
 const formats = new Map();
 function format(tz) {
   if (!formats.has(tz)) formats.set(tz, new Intl.DateTimeFormat('en-US', { timeZone: tz || undefined, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric' }));

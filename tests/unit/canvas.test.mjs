@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { nextCron, parseCron, putCard, removeCard, addEvent, takeEvents, ensure, addSchedule, runDue, pruneExpired, setTimeZone, isTimeZone, localDate, wallTime } from '../../bridge/canvas.mjs';
+import { nextCron, parseCron, putCard, removeCard, addEvent, takeEvents, ensure, addSchedule, runDue, pruneExpired, setTimeZone, isTimeZone, localDate, wallTime, showView, endView, settleView, KEEPABLE } from '../../bridge/canvas.mjs';
 
 const at = (y, m, d, h, mi) => new Date(y, m - 1, d, h, mi);
 
@@ -166,4 +166,65 @@ test('events: a board click comes back with its column and item', () => {
   assert.equal(e.itemId, 'deck');
   assert.equal(e.agent, 'Dot');
   assert.equal(s.cards.length, 1, 'clicking does not remove the board');
+});
+
+test('views: layouts, card counts, keep and time limits', () => {
+  const s = {}; ensure(s);
+  for (const id of ['a', 'b', 'c', 'd', 'e']) putCard(s, { id }, 'Dot');
+  const now = Date.parse('2026-12-01T08:00:00Z');
+  const v = showView(s, { id: 'm', title: 'Morning', layout: 'single', cards: ['a'] }, 'Dot', now);
+  assert.deepEqual(v, { id: 'm', title: 'Morning', layout: 'single', cards: ['a'], keep: ['clock'], until: '2026-12-01T09:00:00.000Z', agent: 'Dot', startedAt: '2026-12-01T08:00:00.000Z' });
+  assert.equal(s.view, v);
+  assert.throws(() => showView(s, { layout: 'grid', cards: ['a'] }, 'Dot', now), /layout must be one of single, columns, normal/);
+  assert.throws(() => showView(s, { layout: 'single', cards: ['a', 'b'] }, 'Dot', now), /exactly 1 card/);
+  assert.throws(() => showView(s, { layout: 'single' }, 'Dot', now), /exactly 1 card/);
+  assert.throws(() => showView(s, { layout: 'columns', cards: ['a'] }, 'Dot', now), /2 to 4 cards/);
+  assert.throws(() => showView(s, { layout: 'columns', cards: ['a', 'b', 'c', 'd', 'e'] }, 'Dot', now), /2 to 4 cards/);
+  assert.throws(() => showView(s, { layout: 'normal', cards: ['a', 'b', 'c', 'd', 'e'] }, 'Dot', now), /up to 4 cards/);
+  assert.throws(() => showView(s, { layout: 'columns', cards: ['a', 'zz'] }, 'Dot', now), /^Error: No card with id zz\. Put it first\.$/);
+  assert.throws(() => showView(s, { layout: 'normal', keep: ['clock', 'tokens'] }, 'Dot', now), /keep can list only clock, greeting/);
+  assert.throws(() => showView(s, { layout: 'normal', minutes: 721 }, 'Dot', now), /at most 12 hours/);
+  assert.throws(() => showView(s, { layout: 'normal', until: '2026-12-01T20:00:01Z' }, 'Dot', now), /at most 12 hours/);
+  assert.throws(() => showView(s, { layout: 'normal', until: '2026-12-01T07:59:00Z' }, 'Dot', now), /in the future/);
+  assert.throws(() => showView(s, { layout: 'normal', until: 'later' }, 'Dot', now), /valid date-time/);
+  assert.throws(() => showView(s, { layout: 'normal', minutes: -5 }, 'Dot', now), /minutes/);
+  assert.equal(s.view.id, 'm', 'a refused view leaves the current one');
+  const w = showView(s, { layout: 'normal', keep: ['clock', 'weather', 'clock'], minutes: 720 }, 'Dot', now);
+  assert.deepEqual([w.cards, w.keep, w.until], [[], ['clock', 'weather'], '2026-12-01T20:00:00.000Z']);
+  assert.equal(showView(s, { layout: 'columns', cards: ['a', 'b', 'a', 'c'] }, 'Dot', now).cards.length, 3, 'repeated ids count once');
+  assert.ok(KEEPABLE.includes('agenda') && KEEPABLE.length === 16);
+});
+test('views: a new view replaces quietly, ending by time, by emptiness and by the person tells the agent', () => {
+  const s = {}; ensure(s);
+  for (const id of ['a', 'b']) putCard(s, { id }, 'Dot');
+  const now = Date.parse('2026-12-01T08:00:00Z');
+  showView(s, { id: 'one', layout: 'single', cards: ['a'] }, 'Dot', now);
+  showView(s, { id: 'two', layout: 'columns', cards: ['a', 'b'], minutes: 30 }, 'Dot', now);
+  assert.equal(s.events.length, 0, 'replacing says nothing');
+  assert.equal(settleView(s, now + 29 * 60_000), false);
+  assert.ok(settleView(s, now + 30 * 60_000));
+  assert.equal(s.view, null);
+  assert.deepEqual(takeEvents(s, { agent: 'dot' }).map(({ type, viewId, by, agent }) => ({ type, viewId, by, agent })), [{ type: 'view-ended', viewId: 'two', by: 'time', agent: 'Dot' }]);
+  // All its cards gone: dismissed, removed or expired.
+  showView(s, { id: 'three', layout: 'columns', cards: ['a', 'b'] }, 'Dot', now);
+  removeCard(s, 'a');
+  assert.equal(settleView(s, now), false, 'one card is enough to keep it');
+  removeCard(s, 'b');
+  assert.ok(settleView(s, now));
+  assert.equal(takeEvents(s, { agent: 'Dot' })[0].by, 'empty');
+  putCard(s, { id: 'c', expiresAt: new Date(Date.now() + 60_000).toISOString() }, 'Dot');
+  showView(s, { id: 'four', layout: 'single', cards: ['c'] }, 'Dot');
+  s.cards[0].expiresAt = new Date(Date.now() - 1).toISOString();
+  pruneExpired(s);
+  assert.ok(settleView(s));
+  assert.equal(takeEvents(s, { agent: 'Dot' })[0].by, 'empty');
+  // A normal view with no cards ends only by time.
+  showView(s, { id: 'five', layout: 'normal' }, 'Dot', now);
+  assert.equal(settleView(s, now), false);
+  assert.ok(endView(s, 'person'));
+  assert.equal(takeEvents(s, { agent: 'Dot' })[0].by, 'person');
+  showView(s, { id: 'six', layout: 'normal' }, 'Dot', now);
+  assert.ok(endView(s));
+  assert.equal(endView(s, 'person'), false, 'nothing to end');
+  assert.equal(takeEvents(s, { agent: 'Dot' }).length, 0, 'clearing it yourself says nothing');
 });
