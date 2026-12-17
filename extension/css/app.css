@@ -754,6 +754,152 @@ body.focus-mode .below-wrap, body.focus-mode .center-card { display: none; }
 .sheet-close { position: absolute; top: 14px; right: 14px; z-index: 2; }
 body.focus-mode .card-stack, body.focus-mode .ac-pills { opacity: 0; pointer-events: none; }
 
+/* Tables and boards: hairlines and washes follow the card's text color, so they read on dark and light panels */
+.acard { --hair: color-mix(in srgb, currentColor 13%, transparent); --wash: color-mix(in srgb, currentColor 7%, transparent); }
+.ac-table-wrap, .ac-board { max-height: 320px; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--hair) transparent; }
+.sheet-inner :is(.ac-table-wrap, .ac-board) { max-height: 62vh; }
+.ac-table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+.ac-table th {
+  position: sticky; top: 0; z-index: 1; padding: 2px 14px 8px 0; text-align: left; white-space: nowrap;
+  font-size: 10.5px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: color-mix(in srgb, currentColor 58%, transparent);
+  box-shadow: inset 0 -1px var(--hair);
+  animation: th-solid linear both; animation-timeline: scroll(nearest); animation-range: 0 24px;   /* a backing only once rows scroll under it */
+}
+@keyframes th-solid { to { background: linear-gradient(var(--panel), var(--panel)) var(--panel); } }
+.ac-table td { padding: 8px 14px 8px 0; border-top: 1px solid var(--hair); vertical-align: top; }
+.ac-table tbody tr:first-child td { border-top: 0; }
+.ac-table td:first-child { font-weight: 500; min-width: 7em; }
+.ac-table :is(td, th):not(:first-child) { white-space: nowrap; }
+.ac-table :is(td, th):last-child { padding-right: 0; }
+.ac-table .num { text-align: right; }
+.ac-table tbody tr { animation: ac-in var(--med) var(--ease) both; animation-delay: calc(min(var(--i), 12) * 32ms); }
+.ac-board { container-type: inline-size; }
+.ac-cols { display: grid; grid-template-columns: repeat(var(--cols), minmax(138px, 1fr)); gap: 10px; align-items: start; }
+.ac-col { min-width: 0; display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: 12px; background: var(--wash); }
+.ac-col header { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 2px; font-size: 12px; font-weight: 600; }
+.ac-col-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ac-count { min-width: 22px; padding: 1px 7px; border-radius: 999px; background: var(--wash); font-size: 11px; text-align: center; font-variant-numeric: tabular-nums; }
+.ac-col ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.ac-item {
+  width: 100%; display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border-radius: 10px; text-align: left;
+  font-size: 13px; line-height: 1.35; overflow-wrap: anywhere; user-select: text;
+  background: color-mix(in srgb, currentColor 9%, transparent); border: 1px solid color-mix(in srgb, currentColor 10%, transparent); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  transition: background var(--fast), translate var(--fast) var(--ease), scale var(--fast) var(--ease);
+  animation: ac-in var(--med) var(--ease) both; animation-delay: calc(min(var(--i), 14) * 35ms);
+}
+.ac-item:hover { background: color-mix(in srgb, currentColor 14%, transparent); translate: 0 -1px; }
+.ac-item:active { scale: 0.97; }
+.ac-col .ac-item.sent { animation: ac-sent 700ms var(--ease); }
+.ac-item .ac-sub, .ac-count { color: color-mix(in srgb, currentColor 62%, transparent); }
+.ac-empty { height: 36px; border-radius: 10px; border: 1px dashed var(--hair); }
+@container (max-width: 460px) {
+  .ac-cols { grid-template-columns: 1fr; gap: 14px; }
+  .ac-col { padding: 0; background: none; }
+}
+@keyframes ac-in { from { opacity: 0; translate: 0 6px; } }
+@keyframes ac-sent { from { box-shadow: 0 0 0 0 rgba(143, 179, 154, 0.6); } to { box-shadow: 0 0 0 9px rgba(143, 179, 154, 0); } }
+@keyframes gh-fade { from { opacity: 0; } }
+@keyframes gh-fade-out { to { opacity: 0; } }
+/* A card that changes in place: old content fades out over the new (see morph in cards.js) */
+.acard.swap { animation: none; }
+.acard.swap > :not(.ac-ghost) { animation: gh-fade 380ms var(--ease) both; }
+.acard.swap :is(.ac-table tbody tr, .ac-item) { animation: none; }
+.ac-ghost { position: absolute; inset: 0; padding: inherit; overflow: hidden; pointer-events: none; animation: gh-fade-out 380ms var(--ease) both; }
+body.fades :is(.ac-table tbody tr, .ac-item) { animation-name: gh-fade; }
+
+/* ---------- Views (views.js): pieces drift up and blur out, the view's cards rise in; leaving reverses it ---------- */
+body.viewing .view-piece { transition: opacity 560ms var(--ease), translate 560ms var(--ease), filter 560ms var(--ease); }
+body:not(.focus-mode) .view-hide { opacity: 0; pointer-events: none; }
+body:not(.focus-mode, .fades) .view-hide:not(.gpanel) { translate: 0 -18px; }
+/* No blur on glass: a filtered parent would flatten its frosted children */
+body:not(.focus-mode, .fades) .view-hide:not(.acard, :has(.top-card, .gp-card, .acard, .sound-pill)) { filter: blur(10px); }
+body.view-instant :is(.view-piece, .view-bar) { transition: none; }
+body.view-on:not(.focus-mode) .region.center > .view-hide { display: none; }
+body.view-on:not(.focus-mode) .clock { font-size: clamp(56px, 6.4vw, 92px); }
+body.view-on:not(.focus-mode) .clock .analog { width: clamp(76px, 7vw, 108px); }
+body.view-on.view-normal:not(.focus-mode):has(.view-slot) .clock { font-size: clamp(76px, 9vw, 132px); }
+body.view-on:not(.focus-mode, .view-normal) .greeting { font-size: clamp(22px, 2.2vw, 32px); }
+.view {
+  --side: 32px; --max: calc(100vh - 290px);
+  display: flex; gap: 18px; justify-content: center; width: min(var(--w, 760px), calc(100vw - 2 * var(--side)));
+  margin-top: clamp(16px, 3vh, 30px); text-align: left; text-shadow: none;
+}
+.view:empty { display: none; }
+body:has(#clock-wrap.view-hide) .view { --max: calc(100vh - 200px); margin-top: 0; }
+.view.wide { --w: 1100px; }
+body.view-columns .view { --w: 1360px; }
+body.view-normal .view { --w: calc(var(--n) * 340px + 260px); --max: 44vh; flex-wrap: wrap; align-items: flex-start; }
+@media (min-width: 1101px) {
+  body:has(.card-stack:not([hidden], .view-hide)) .view, body:has(.gpanel:not(.view-hide, .off)) .view { --side: 372px; }
+}
+.view-slot { flex: var(--wt, 1) 1 0; min-width: 0; display: flex; }
+body.view-normal .view-slot { flex: 1 1 280px; }
+.view-slot > .acard {
+  flex: 1; min-width: 0; max-height: var(--max); display: flex; flex-direction: column; padding: 20px 22px; border-radius: 20px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.26); animation: view-in 900ms var(--ease) both; animation-delay: calc(var(--i) * 110ms);
+}
+.view-slot > .acard > :not(.ac-ghost) { animation: view-sharpen 900ms var(--ease) both; animation-delay: calc(var(--i) * 110ms); }
+.view .acard > :not(header, .ac-ghost) { min-height: 0; }
+.view .acard > :is(.ac-text, .ac-list, .ac-table-wrap, .ac-board) { max-height: none; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--hair) transparent; }
+.view .acard header { margin-bottom: 12px; }
+.view .ac-title { font-family: var(--display); font-size: 22px; }
+body.view-single .view .ac-title { font-size: 28px; }
+body.view-single .view .ac-text { font-size: 17px; line-height: 1.6; }
+.view .ac-text p { margin-bottom: 10px; }
+.view .ac-list li { font-size: 15px; padding: 9px 0; }
+.view .ac-table { font-size: 14px; }
+.view .ac-table td { padding: 10px 16px 10px 0; }
+.view .acard > .ac-board { flex: 1; }
+.view .ac-cols { min-height: 100%; align-items: stretch; gap: 12px; }
+.view .ac-col { padding: 12px; }
+.view .ac-col header { font-size: 13px; }
+.view .ac-item { font-size: 14px; padding: 10px 12px; }
+.view .ac-big { font-size: 64px; }
+.view.leaving .acard { animation: view-out 460ms var(--ease) both; animation-delay: calc(var(--i) * 45ms); }
+.view.leaving .acard > * { animation: view-blur 460ms var(--ease) both; animation-delay: calc(var(--i) * 45ms); }
+/* The glass frosts over as the card rises (fading the card itself would show the sharp photo through it) */
+@keyframes view-in { from { translate: 0 26px; background-color: transparent; border-color: transparent; box-shadow: none; backdrop-filter: blur(0) saturate(1); } }
+@keyframes view-sharpen { from { opacity: 0; filter: blur(12px); } }
+@keyframes view-out { to { translate: 0 -20px; background-color: transparent; border-color: transparent; box-shadow: none; backdrop-filter: blur(0) saturate(1); } }
+@keyframes view-blur { to { opacity: 0; filter: blur(10px); } }
+body.fades .view-slot > .acard { animation-name: gh-fade; }
+body.fades .view.leaving .acard { animation-name: gh-fade-out; }
+body.fades .view-slot > .acard > :not(.ac-ghost) { animation-name: gh-fade; }
+body.fades .view.leaving .acard > * { animation-name: gh-fade-out; }
+@media (max-width: 1100px) {
+  body.view-columns .view:has(> :nth-child(3)) { --max: calc(50vh - 150px); flex-wrap: wrap; }
+  body.view-columns .view-slot { flex-basis: calc(50% - 9px); }
+  body.view-columns .view:has(> :nth-child(3)) .view-slot:has(.ac-board) { flex-basis: 100%; }
+}
+.view-bar {
+  position: absolute; top: 18px; left: 50%; z-index: 4; translate: -50% -10px; opacity: 0;
+  display: flex; align-items: center; gap: 14px; max-width: calc(100vw - 48px); padding: 5px 5px 5px 18px; border-radius: 999px;
+  background: rgba(20, 22, 21, 0.36); border: 1px solid rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(18px) saturate(1.3); -webkit-backdrop-filter: blur(18px) saturate(1.3);
+  font-size: 13.5px; text-shadow: none; transition: opacity var(--slow) var(--ease), translate var(--slow) var(--ease);
+}
+.view-bar.open { opacity: 1; translate: -50% 0; }
+body.fades .view-bar { translate: -50% 0; }
+.view-label { display: flex; align-items: baseline; gap: 8px; min-width: 0; white-space: nowrap; }
+.view-label:empty { display: none; }
+.view-label b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+.view-label span { font-size: 12.5px; color: var(--ink-soft); }
+.view-back { display: inline-flex; align-items: center; gap: 6px; padding: 7px 15px 7px 10px; border-radius: 999px; background: rgba(255, 255, 255, 0.16); font-weight: 500; white-space: nowrap; transition: background var(--fast); }
+.view-back:hover { background: rgba(255, 255, 255, 0.28); }
+.view-back .ico { width: 16px; height: 16px; }
+body.focus-mode .view { display: none; }
+body.peek .view-bar, body.focus-mode .view-bar { opacity: 0; pointer-events: none; }
+body.theme-light .view-bar { background: rgba(250, 248, 244, 0.84); border-color: rgba(0, 0, 0, 0.08); color: #1d1f1e; --ink-soft: rgba(0, 0, 0, 0.6); }
+body.theme-light .view-back { background: rgba(0, 0, 0, 0.07); }
+body.theme-light .view-back:hover { background: rgba(0, 0, 0, 0.13); }
+body.low-perf .view-bar { backdrop-filter: none; -webkit-backdrop-filter: none; background: var(--panel); }
+@media (max-width: 1100px) { .view-label { display: none; } }
+/* Reduce motion keeps the view's fades (as plain fades) instead of cutting */
+@media (prefers-reduced-motion: reduce) {
+  body.viewing .view-piece, .view-bar { transition-duration: 560ms !important; }
+  .view-slot > .acard, .view.leaving .acard { animation-duration: 560ms !important; }
+}
+
 /* ---------- World clock city search ---------- */
 .city-results { display: flex; flex-direction: column; gap: 2px; max-height: 220px; overflow: auto; }
 .city-results button { display: flex; justify-content: space-between; gap: 8px; text-align: left; padding: 8px 10px; border-radius: 8px; font-size: 14px; }
@@ -843,7 +989,7 @@ body.theme-light .note-item.on { background: rgba(0, 0, 0, 0.08); }
 body.theme-light .scene { color: #fff; }
 body.theme-light .scene.on { outline-color: #1d1f1e; }
 body.theme-light .ac-text a, body.theme-light .ac-link, body.theme-light .sp-setup a { color: #2f6b45; }
-body.theme-light .acard { color: #1d1f1e; }
+body.theme-light .acard { color: #1d1f1e; --ink-soft: rgba(0, 0, 0, 0.7); --ink-faint: rgba(0, 0, 0, 0.5); }
 body.theme-light .settings-body, body.theme-light .sheet-inner, body.theme-light .task-list { scrollbar-color: rgba(0, 0, 0, 0.25) transparent; }
 
 /* ---------- Glass panels: bus times (left middle) and calendar (right middle) until moved ---------- */
