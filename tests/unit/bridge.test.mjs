@@ -250,6 +250,7 @@ test('views over HTTP: show one, the person ends it, the agent hears by person',
 test('routine over HTTP: wishes, check-in, routine, then a pause that sticks', async () => {
   const op = (o) => fetch(`${BASE}/api/ops`, { method: 'POST', headers: json, body: JSON.stringify({ op: o }) });
   const checkIn = async (agent = 'Dot') => JSON.parse((await tool('check_in', {}, agent)).body.result);
+  await fetch(`${BASE}/api/presence`, { method: 'POST', headers: json, body: JSON.stringify({ timeZone: 'Asia/Kolkata' }) });
   assert.equal((await op({ type: 'wishes.set', text: 'A morning update when I start' })).status, 200);
   let r = await checkIn();
   assert.deepEqual(Object.keys(r), ['now', 'wishes', 'routine', 'owner', 'due', 'note', 'dashboard', 'view', 'events']);
@@ -282,10 +283,10 @@ test('routine over HTTP: wishes, check-in, routine, then a pause that sticks', a
 });
 
 const secrets = () => JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
-async function startBridge(port, home) {
-  const p = spawn(process.execPath, ['bridge/server.mjs'], { env: { ...process.env, PORT: String(port), GOLDEN_HOUR_HOME: home }, stdio: 'ignore' });
+async function startBridge(port, home, { args = [], env = {} } = {}) {
+  const p = spawn(process.execPath, ['bridge/server.mjs', ...args], { env: { ...process.env, PORT: String(port), GOLDEN_HOUR_HOME: home, ...env }, stdio: 'ignore' });
   for (let i = 0; i < 50; i++) {
-    try { if ((await fetch(`http://127.0.0.1:${port}/api/health`)).ok) return p; } catch { /* starting */ }
+    try { if (await fetch(`http://127.0.0.1:${port}/api/health`)) return p; } catch { /* starting */ }   // any answer: --public says 401
     await new Promise((r) => setTimeout(r, 100));
   }
   p.kill();
@@ -341,6 +342,7 @@ test('public address: a wrong one is refused without sending it any secret, this
 });
 
 test('agent key: the prompt commands run as they are, as "Your agent"', async () => {
+  await fetch(`${BASE}/api/public-url`, { method: 'PUT', headers: json, body: JSON.stringify({ url: BASE }) });
   const { prompt } = await (await fetch(`${BASE}/api/agent-prompt?form=commands`)).json();
   const curls = prompt.split('\n').filter((l) => l.startsWith('curl '));
   assert.equal(curls.length, 8);
@@ -383,4 +385,182 @@ test('agent key: calls the display tools; no prompt, notes, deleting, schedules,
   const state = await (await fetch(`${BASE}/api/state`)).json();
   assert.equal(state.routine.owner, 'Your agent');
   assert.ok(state.tasks.some((t) => t.title === 'Key added' && t.done));
+});
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const op = (o) => fetch(`${BASE}/api/ops`, { method: 'POST', headers: json, body: JSON.stringify({ op: o }) });
+
+test('offline edits survive check-ins, delivered events and a saved time zone', async () => {
+  await tool('put_card', { card: { id: 'keep-q', title: 'Ok?', actions: [{ id: 'yes', label: 'Yes' }] } }, 'Keeper');
+  await op({ type: 'card.event', cardId: 'keep-q', eventType: 'action', action: 'yes' });
+  // A laptop goes offline with this state and, a moment later, adds a task.
+  const offline = await (await fetch(`${BASE}/api/state`)).json();
+  await sleep(10);
+  offline.tasks = [...offline.tasks, { id: 'offline-1', title: 'Written offline', done: false, list: 'today', createdAt: Date.now(), doneAt: null, source: 'user' }];
+  offline.updatedAt = Date.now();
+  await sleep(10);
+  // Meanwhile the agent checks in (handing out events) and another dashboard reports a new zone.
+  assert.equal(JSON.parse((await tool('check_in', {}, 'Keeper')).body.result).events[0].action, 'yes');
+  const zone = offline.timeZone === 'Europe/Paris' ? 'Europe/Lisbon' : 'Europe/Paris';
+  await fetch(`${BASE}/api/presence`, { method: 'POST', headers: json, body: JSON.stringify({ timeZone: zone }) });
+  const now = await (await fetch(`${BASE}/api/state`)).json();
+  assert.equal(now.timeZone, zone);
+  assert.ok(now.updatedAt < offline.updatedAt, 'bookkeeping leaves updatedAt alone');
+  // The laptop comes back: its edit wins.
+  const merged = await (await fetch(`${BASE}/api/state`, { method: 'PUT', headers: json, body: JSON.stringify(offline) })).json();
+  assert.ok(merged.tasks.some((t) => t.id === 'offline-1'), 'the offline task is kept');
+  await fetch(`${BASE}/api/tasks/offline-1`, { method: 'DELETE' });
+  await tool('remove_card', { id: 'keep-q' }, 'Keeper');
+});
+
+test('check-in settles first: a view past its time is gone and its end is in the same reply', async () => {
+  await tool('put_card', { card: { id: 'settle', title: 'Brief' } }, 'Settler');
+  await tool('put_card', { card: { id: 'settle-gone', title: 'Soon gone', expiresAt: new Date(Date.now() + 800).toISOString() } }, 'Settler');
+  assert.equal((await tool('show_view', { id: 'short', layout: 'single', cards: ['settle'], until: new Date(Date.now() + 1000).toISOString() }, 'Settler')).status, 200);
+  await sleep(1200);
+  const r = JSON.parse((await tool('check_in', {}, 'Settler')).body.result);
+  assert.equal(r.view, null);
+  assert.deepEqual(r.events.map(({ type, viewId, by }) => ({ type, viewId, by })), [{ type: 'view-ended', viewId: 'short', by: 'time' }]);
+  assert.ok(!r.dashboard.cards.some((c) => c.id === 'settle-gone'), 'expired cards are left out');
+  await tool('remove_card', { id: 'settle' }, 'Settler');
+});
+
+test('view.end names its view: a click on a replaced view leaves the new one', async () => {
+  await tool('put_card', { card: { id: 'vc', title: 'Board' } }, 'Viewer');
+  await tool('show_view', { id: 'first', layout: 'single', cards: ['vc'] }, 'Viewer');
+  await tool('show_view', { id: 'second', layout: 'single', cards: ['vc'] }, 'Viewer');
+  await op({ type: 'view.end', viewId: 'first' });
+  assert.equal((await (await fetch(`${BASE}/api/state`)).json()).view.id, 'second');
+  assert.equal((await tool('get_events', {}, 'Viewer')).body.result, 'No new events.');
+  await op({ type: 'view.end', viewId: 'second' });
+  assert.equal((await (await fetch(`${BASE}/api/state`)).json()).view, null);
+  assert.deepEqual(JSON.parse((await tool('get_events', {}, 'Viewer')).body.result).map((e) => [e.viewId, e.by]), [['second', 'person']]);
+  await tool('remove_card', { id: 'vc' }, 'Viewer');
+});
+
+test('MCP: a session the bridge does not know gets 404, so the client initializes again', async () => {
+  const post = (method, sid, params = {}) => fetch(`${BASE}/mcp`, { method: 'POST', headers: { ...json, ...(sid ? { 'Mcp-Session-Id': sid } : {}) }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) });
+  const lost = await post('tools/list', 'from-before-a-restart');
+  assert.equal(lost.status, 404);
+  assert.equal((await lost.json()).error.code, -32001);
+  assert.equal((await post('tools/list')).status, 200, 'no session id works as before');
+  const init = await post('initialize', 'from-before-a-restart', { protocolVersion: '2025-06-18', clientInfo: { name: 'claude-code' }, capabilities: {} });
+  assert.equal(init.status, 200);
+  const sid = init.headers.get('mcp-session-id');
+  assert.ok(sid && sid !== 'from-before-a-restart');
+  assert.equal((await post('tools/list', sid)).status, 200);
+});
+
+test('MCP over stdio: the forwarder keeps its name across a bridge restart', async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'gh-stdio-'));
+  const port = PORT + 3500;
+  let bridge = await startBridge(port, home);
+  const fwd = spawn(process.execPath, ['bridge/server.mjs', '--stdio'], { env: { ...process.env, PORT: String(port), GOLDEN_HOUR_HOME: home }, stdio: ['pipe', 'pipe', 'ignore'] });
+  const lines = [];
+  let wake = () => {};
+  let buf = '';
+  fwd.stdout.on('data', (c) => { buf += c; let i; while ((i = buf.indexOf('\n')) >= 0) { lines.push(JSON.parse(buf.slice(0, i))); buf = buf.slice(i + 1); wake(); } });
+  const ask = async (id, method, params = {}) => {
+    fwd.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`);
+    for (let i = 0; i < 100 && !lines.some((l) => l.id === id); i++) await Promise.race([new Promise((r) => { wake = r; }), sleep(100)]);
+    return lines.find((l) => l.id === id);
+  };
+  try {
+    assert.equal((await ask(1, 'initialize', { protocolVersion: '2025-06-18', clientInfo: { name: 'claude-code' }, capabilities: {} })).result.serverInfo.name, 'golden-hour');
+    assert.ok((await ask(2, 'tools/list')).result.tools.length > 20);
+    bridge.kill();
+    await new Promise((r) => bridge.once('exit', r));
+    bridge = await startBridge(port, home);
+    const r = await ask(3, 'tools/call', { name: 'set_routine', arguments: { items: [{ id: 'm', when: '0 9 * * *', what: 'Plan' }] } });
+    assert.match(r.result.content[0].text, /Routine saved/);
+    const state = await (await fetch(`http://127.0.0.1:${port}/api/state`)).json();
+    assert.equal(state.routine.owner, 'Claude', 'still the same client, not a nameless "Agent"');
+  } finally {
+    fwd.kill();
+    bridge.kill();
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+// A request with any Host and headers (fetch won't set Host).
+function raw(port, p, { method = 'GET', headers = {}, body } = {}) {
+  return new Promise((resolve, reject) => {
+    const req = http.request({ host: '127.0.0.1', port, path: p, method, headers }, (res) => {
+      let text = '';
+      res.on('data', (c) => { text += c; });
+      res.on('end', () => resolve({ status: res.statusCode, text }));
+    });
+    req.on('error', reject);
+    req.end(body);
+  });
+}
+
+test('security: the agent key stays away from other localhost pages and rebinding sites', async () => {
+  const port = Number(new URL(BASE).port);
+  assert.equal((await fetch(`${BASE}/api/public-url`, { method: 'PUT', headers: json, body: JSON.stringify({ url: BASE }) })).status, 204);
+  const { agentKey } = secrets();
+  const promptWith = (headers) => raw(port, '/api/agent-prompt?form=commands', { headers });
+  // Another page on this computer, at another port: refused, for the prompt and for the public address.
+  assert.equal((await promptWith({ Origin: 'http://localhost:3000' })).status, 403);
+  assert.equal((await promptWith({ Origin: 'http://127.0.0.1:5173' })).status, 403);
+  assert.equal((await raw(port, '/api/public-url', { method: 'PUT', headers: { ...json, Origin: 'http://localhost:3000' }, body: JSON.stringify({ url: BASE }) })).status, 403);
+  // The extension, the bridge's own pages and plain requests still get it.
+  for (const headers of [{}, { Origin: 'chrome-extension://abcdefghijklmnopabcdefghijklmnop' }, { Origin: BASE }, { Host: `localhost:${port}`, Origin: `http://localhost:${port}` }]) {
+    const r = await promptWith(headers);
+    assert.equal(r.status, 200, JSON.stringify(headers));
+    assert.ok(JSON.parse(r.text).prompt.includes(agentKey));
+  }
+  // DNS rebinding: a site that points its own name at 127.0.0.1 sends that name as Host, and gets nothing without the token.
+  for (const p of ['/api/agent-prompt?form=commands', '/api/state', '/api/status']) {
+    assert.equal((await raw(port, p, { headers: { Host: `evil.example:${port}` } })).status, 401, p);
+  }
+  assert.equal((await raw(port, '/mcp', { method: 'POST', headers: { ...json, Host: `evil.example:${port}` }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping' }) })).status, 401);
+  for (const host of [`localhost:${port}`, `127.0.0.1:${port}`, `[::1]:${port}`]) assert.equal((await raw(port, '/api/state', { headers: { Host: host } })).status, 200, host);
+  const { token } = secrets();
+  assert.equal((await raw(port, '/api/state', { headers: { Host: `evil.example:${port}`, Authorization: `Bearer ${token}` } })).status, 200, 'with the token it is fine');
+});
+
+test('public address: one that forwards without marking requests as outside is refused until --public', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gh-tls-'));
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'gh-open-'));
+  const port = PORT + 4000;
+  const made = spawnSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', path.join(dir, 'key.pem'), '-out', path.join(dir, 'cert.pem'), '-days', '1', '-subj', '/CN=localhost'], { stdio: 'ignore' });
+  assert.equal(made.status, 0, 'openssl makes a throwaway certificate');
+  // A forwarder like a careless tunnel: no X-Forwarded-For, and optionally Host rewritten to the bridge's own.
+  let rewrite = true;
+  const tls = (await import('node:https')).createServer({ key: fs.readFileSync(path.join(dir, 'key.pem')), cert: fs.readFileSync(path.join(dir, 'cert.pem')) }, (req, res) => {
+    const up = http.request({ host: '127.0.0.1', port, path: req.url, method: req.method, headers: { ...req.headers, ...(rewrite ? { host: `127.0.0.1:${port}` } : {}) } }, (r) => { res.writeHead(r.statusCode, r.headers); r.pipe(res); });
+    up.on('error', () => res.destroy());
+    req.pipe(up);
+  });
+  await new Promise((r) => tls.listen(0, '127.0.0.1', r));
+  const address = `https://0.0.0.0:${tls.address().port}`;   // reaches this computer without a local name
+  const env = { NODE_TLS_REJECT_UNAUTHORIZED: '0' };           // the throwaway certificate
+  const put = async (headers = json) => {
+    const r = await fetch(`http://127.0.0.1:${port}/api/public-url`, { method: 'PUT', headers, body: JSON.stringify({ url: address }) });
+    return { status: r.status, body: r.status === 204 ? null : await r.json() };
+  };
+  let bridge = await startBridge(port, home, { env });
+  try {
+    const r = await put();
+    assert.equal(r.status, 400);
+    assert.match(r.body.error, /without marking requests as coming from outside.*Start the bridge with --public first/);
+    assert.equal(JSON.parse(fs.readFileSync(path.join(home, 'config.json'), 'utf8')).publicUrl, undefined);
+    // A forwarder that keeps its own Host doesn't pass as local, so it is fine.
+    rewrite = false;
+    assert.equal((await put()).status, 204);
+    rewrite = true;
+    bridge.kill();
+    await new Promise((r) => bridge.once('exit', r));
+    // With --public every request needs the token, so the same forwarder is fine.
+    bridge = await startBridge(port, home, { args: ['--public'], env });
+    const { token } = JSON.parse(fs.readFileSync(path.join(home, 'config.json'), 'utf8'));
+    assert.equal((await put({ ...json, Authorization: `Bearer ${token}` })).status, 204);
+    assert.equal(JSON.parse(fs.readFileSync(path.join(home, 'config.json'), 'utf8')).publicUrl, address);
+  } finally {
+    bridge.kill();
+    tls.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(home, { recursive: true, force: true });
+  }
 });

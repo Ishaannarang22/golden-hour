@@ -81,12 +81,16 @@ let busStops = { at: 0, list: [] }; // CATA stops, fetched for find_bus_stops
 const today = () => canvas.localDate(Date.now(), state.timeZone);   // in the person's zone once a dashboard reports it
 const uid = () => crypto.randomBytes(6).toString('base64url');
 
-function commit() {
+// Saves and sends the state. updatedAt marks a change, and a dashboard that was offline only pushes its own
+// copy (tasks, goal, notes, widgets) if it is newer, so bookkeeping that isn't the person's data uses save().
+function commit({ bump = true } = {}) {
   canvas.settleView(state);   // a view whose cards just went away ends now
-  state.updatedAt = Date.now();
+  if (bump) state.updatedAt = Date.now();
   writeJSON(STATE_FILE, state);
   broadcast('state', publicState());
 }
+// Check-ins, delivered events, the time zone, card expiry and the overdue flag.
+const save = () => commit({ bump: false });
 const publicState = () => ({ tasks: state.tasks, goal: state.goal, top: { items: state.top.items, at: state.top.at, source: state.top.source }, focusLog: state.focusLog, focusSessions: state.focusSessions, widgets: state.widgets, notes: state.notes, cards: state.cards, schedules: state.schedules, timeZone: state.timeZone, view: state.view, wishes: state.wishes, routine: routine.publicRoutine(state), updatedAt: state.updatedAt });
 
 // ---------------------------------------------------------------- operations (shared by REST, extension sync and MCP)
@@ -179,7 +183,7 @@ function applyClientOp(op) {
     case 'card.event': canvas.addEvent(state, { cardId: op.cardId, type: op.eventType, action: op.action, columnId: op.columnId, itemId: op.itemId, value: op.value }); break;
     case 'card.dismiss': canvas.addEvent(state, { cardId: op.cardId, type: 'dismiss' }); canvas.removeCard(state, op.cardId); break;
     case 'schedule.cancel': canvas.cancelSchedule(state, op.id); break;
-    case 'view.end': canvas.endView(state, 'person'); break;
+    case 'view.end': canvas.endView(state, 'person', op.viewId); break;
     case 'wishes.set': routine.setWishes(state, op.text); break;
     case 'routine.pause': routine.pauseItem(state, op.id, op.enabled); routine.updateStale(state); break;
     case 'routine.delete': routine.deleteItem(state, op.id); routine.updateStale(state); break;
@@ -340,9 +344,12 @@ async function callTool(name, a = {}, source = 'ai', client = '') {
     case 'get_dashboard': return text(await summary());
     case 'get_guide': return GUIDE;
     case 'check_in': {
+      // Settle first, so a view past its time is gone and its view-ended event is in this reply.
+      canvas.pruneExpired(state);
+      canvas.settleView(state);
       const dashboard = await summary();
       const out = { ...routine.checkIn(state, agent), dashboard, view: state.view, events: canvas.takeEvents(state, { agent }) };
-      commit();
+      save();
       return text(out);
     }
     case 'set_routine': {
@@ -366,7 +373,7 @@ async function callTool(name, a = {}, source = 'ai', client = '') {
     }
     case 'clear_view': { const ok = canvas.endView(state); if (ok) commit(); return ok ? 'The view ended. The usual dashboard is back.' : 'No view is showing.'; }
     case 'list_cards': return text(state.cards.filter((c) => !a.mine || c.agent === agent));
-    case 'get_events': { const ev = canvas.takeEvents(state, { agent: a.all ? undefined : agent, peek: !!a.peek }); if (!a.peek && ev.length) commit(); return ev.length ? text(ev) : 'No new events.'; }
+    case 'get_events': { const ev = canvas.takeEvents(state, { agent: a.all ? undefined : agent, peek: !!a.peek }); if (!a.peek && ev.length) save(); return ev.length ? text(ev) : 'No new events.'; }
     case 'schedule': { const s = canvas.addSchedule(state, { at: a.at, cron: a.cron, do: a.do, name: a.name }, agent); commit(); return `Scheduled ${s.name || s.do.type} (id ${s.id}). Next run ${new Date(s.nextRun).toLocaleString('en-US', { timeZone: state.timeZone || undefined })}.`; }
     case 'list_schedules': return text(state.schedules);
     case 'cancel_schedule': { const ok = canvas.cancelSchedule(state, a.id); if (ok) commit(); return ok ? 'Cancelled.' : `No schedule with id ${a.id}.`; }
@@ -520,33 +527,47 @@ function safeEqual(a, b) {
 const LOCAL_ONLY = !config.public && (HOST === '127.0.0.1' || HOST === 'localhost');
 // Everything a cloud agent needs to keep the screen; never notes, deleting, schedules, focus, sound or Spotify.
 const AGENT_TOOLS = new Set(['get_guide', 'get_dashboard', 'check_in', 'set_routine', 'put_card', 'remove_card', 'list_cards', 'get_events', 'show_view', 'clear_view', 'set_top_tasks', 'get_layout', 'customize', 'find_bus_stops', 'list_tasks', 'add_tasks', 'update_task', 'complete_task', 'set_main_goal', 'set_metric', 'add_countdown', 'get_calendar', 'show_message']);
+const LOCAL_NAMES = ['localhost', '127.0.0.1', '[::1]'];
+const hostname = (host) => { try { return new URL(`http://${host}`).hostname; } catch { return ''; } };
+// Sent from this computer, not through a proxy, and addressed to it by a local name: a page whose own name was
+// pointed at 127.0.0.1 (DNS rebinding) sends its name as Host, so it doesn't count.
+const trustedLocal = (req) => LOCAL_ONLY && isLoopback(req) && LOCAL_NAMES.includes(hostname(req.headers.host || ''));
 function authorized(req, url, pathToken) {
   const origin = req.headers.origin;
   if (origin && !ALLOWED_ORIGIN.test(origin)) return false;        // web pages can't poke the bridge
-  if (LOCAL_ONLY && isLoopback(req)) return true;
+  if (trustedLocal(req)) return true;
   return safeEqual(pathToken || tokenOf(req, url), config.token);   // remote (tunnel) needs the token
 }
 const usesAgentKey = (req) => !req.headers.origin && safeEqual(req.headers.authorization || '', `Bearer ${config.agentKey}`);
+// The commands prompt holds the agent key: only the extension and the bridge's own pages, never another page on localhost.
+function ownOrigin(req) {
+  const origin = req.headers.origin;
+  if (!origin || /^chrome-extension:\/\/[a-p]{32}$/.test(origin)) return true;
+  try { return new URL(origin).host === req.headers.host; } catch { return false; }
+}
 
 // Checking a public address: fetch <address>/api/health with a one-time value and no credentials, since the
 // address may be wrong or hostile. This bridge answers a health request carrying its own pending value with its
-// instance, so a matching instance proves the address reaches this bridge.
+// instance, so a matching instance proves the address reaches this bridge. It also notes whether the probe
+// arrived looking like a local request, which would let anyone use that address without the token.
 const PUBLIC_URL = /^(https:\/\/[\w.-]+|http:\/\/(localhost|127\.0\.0\.1))(:\d+)?$/;
-const probes = new Map();   // pending value -> expiry
-function takeProbe(value) {
-  for (const [p, until] of probes) {
-    if (until < Date.now()) probes.delete(p);
-    else if (safeEqual(value, p)) { probes.delete(p); return true; }
+const probes = new Map();   // pending value -> { until, local }; local is set once it arrives
+function takeProbe(value, req) {
+  for (const [p, entry] of probes) {
+    if (entry.until < Date.now()) probes.delete(p);
+    else if (entry.local == null && safeEqual(value, p)) { entry.local = trustedLocal(req); return true; }
   }
   return false;
 }
+// { local } when the address reaches this bridge, else null.
 async function reachesThisBridge(base) {
   const probe = crypto.randomBytes(18).toString('base64url');
-  probes.set(probe, Date.now() + 10_000);
+  const entry = { until: Date.now() + 10_000, local: null };
+  probes.set(probe, entry);
   try {
     const r = await fetch(`${base}/api/health?probe=${probe}`, { redirect: 'manual', signal: AbortSignal.timeout(4000) });
-    return r.ok && safeEqual((await r.json()).instance || '', INSTANCE);
-  } catch { return false; } finally { probes.delete(probe); }
+    return r.ok && safeEqual((await r.json()).instance || '', INSTANCE) ? { local: entry.local } : null;
+  } catch { return null; } finally { probes.delete(probe); }
 }
 
 function cors(req, res) {
@@ -640,6 +661,11 @@ async function route(req, res) {
     if (req.method !== 'POST') return send(res, 405, { error: 'Method not allowed' });
     const body = await readBody(req);
     let sid = req.headers['mcp-session-id'];
+    // A session this bridge doesn't know (it restarted): 404 tells the client to initialize again, so its name
+    // and its routine are not lost to a nameless new session.
+    if (sid && !sessions.has(sid) && ![].concat(body).some((m) => m?.method === 'initialize')) {
+      return send(res, 404, { jsonrpc: '2.0', id: null, error: { code: -32001, message: 'Session not found. Initialize again.' } });
+    }
     if (!sid || !sessions.has(sid)) { sid = crypto.randomUUID(); sessions.set(sid, { client: '' }); }
     const out = await handleRpcBody(body, sessions.get(sid));
     if (!out) return send(res, 202, null, { 'Mcp-Session-Id': sid });
@@ -649,7 +675,7 @@ async function route(req, res) {
   if (p === '/openapi.json') return send(res, 200, openapi(`${url.protocol}//${req.headers.host}`));
   if (p === '/status') return sendFile(res, path.join(HERE, 'status.html'));
   if (!p.startsWith('/api/')) return serveStatic(req, res, p);
-  if (p === '/api/health' && req.method === 'GET' && url.searchParams.has('probe') && takeProbe(url.searchParams.get('probe'))) return send(res, 200, { ok: true, instance: INSTANCE });
+  if (p === '/api/health' && req.method === 'GET' && url.searchParams.has('probe') && takeProbe(url.searchParams.get('probe'), req)) return send(res, 200, { ok: true, instance: INSTANCE });
   const toolCall = p.match(/^\/api\/tools\/([a-z_]+)$/);
   const viaKey = usesAgentKey(req);
   if (viaKey) {
@@ -678,6 +704,7 @@ async function route(req, res) {
       return send(res, 400, { error: e.message });
     }
   }
+  if ((p === '/api/agent-prompt' || p === '/api/public-url') && !ownOrigin(req)) return send(res, 403, { error: 'Only Golden Hour itself can ask for this' });
   if (key === 'GET /api/agent-prompt') {
     const form = url.searchParams.get('form') || 'tools';
     if (!FORMS.includes(form)) return send(res, 400, { error: 'form must be tools or commands' });
@@ -688,7 +715,11 @@ async function route(req, res) {
   if (key === 'PUT /api/public-url') {
     const base = String(body.url || '').trim().replace(/\/+$/, '');
     if (!PUBLIC_URL.test(base)) return send(res, 400, { error: 'Use the https address that reaches this bridge, like https://your-mac.your-tailnet.ts.net' });
-    if (!await reachesThisBridge(base)) return send(res, 400, { error: "That address doesn't reach this bridge" });
+    const reached = await reachesThisBridge(base);
+    if (!reached) return send(res, 400, { error: "That address doesn't reach this bridge" });
+    if (reached.local && !LOCAL_NAMES.includes(new URL(base).hostname)) {
+      return send(res, 400, { error: 'That address reaches this bridge without marking requests as coming from outside, so anyone could use it without the token. Start the bridge with --public first.' });
+    }
     config.publicUrl = base;
     saveConfig(config);
     return send(res, 204, null);
@@ -711,7 +742,7 @@ async function route(req, res) {
   if (key === 'POST /api/presence') {
     presence = { ...body, at: Date.now() };
     if (body.layout && typeof body.layout === 'object') seenLayout = { values: body.layout, at: presence.at };
-    if (canvas.setTimeZone(state, body.timeZone)) commit();
+    if (canvas.setTimeZone(state, body.timeZone)) save();
     return send(res, 204, null);
   }
   if (key === 'GET /api/summary') return send(res, 200, await summary());
@@ -788,6 +819,7 @@ function startTunnel() {
 function startStdio(server) {
   const rl = readline.createInterface({ input: process.stdin });
   const session = { client: '' };
+  let init = null;   // the client's initialize, sent again for a new session if the bridge restarts
   let queue = Promise.resolve();
   // Handle messages in order, and finish pending replies before exiting when stdin closes.
   rl.on('line', (line) => { queue = queue.then(() => handleLine(line)).catch((e) => log(e.message)); });
@@ -796,20 +828,25 @@ function startStdio(server) {
     if (!line.trim()) return;
     let msg;
     try { msg = JSON.parse(line); } catch { return; }
-    let out;
-    if (server) {
-      out = await handleRpcBody(msg, session);
-    } else {
-      // Another bridge already owns the port: forward to it so there is one source of truth.
-      const r = await fetch(`http://127.0.0.1:${PORT}/mcp`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${config.token}`, ...(session.sid ? { 'Mcp-Session-Id': session.sid } : {}) },
-        body: JSON.stringify(msg),
-      });
-      session.sid = r.headers.get('mcp-session-id') || session.sid;
-      out = r.status === 202 ? null : await r.json();
-    }
+    // Another bridge already owns the port: forward to it so there is one source of truth.
+    if (!server) init = [].concat(msg).find((m) => m?.method === 'initialize') || init;
+    const out = server ? await handleRpcBody(msg, session) : await forward(msg);
     if (out) process.stdout.write(`${JSON.stringify(out)}\n`);
+  }
+  async function forward(msg, retry = true) {
+    const r = await fetch(`http://127.0.0.1:${PORT}/mcp`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${config.token}`, ...(session.sid ? { 'Mcp-Session-Id': session.sid } : {}) },
+      body: JSON.stringify(msg),
+    });
+    if (r.status === 404 && retry) {
+      // The bridge restarted and forgot our session: start a new one as the same client, then try once more.
+      session.sid = null;
+      if (init) await forward(init, false);
+      return forward(msg, false);
+    }
+    session.sid = r.headers.get('mcp-session-id') || session.sid;
+    return r.status === 202 ? null : r.json();
   }
 }
 
@@ -827,7 +864,8 @@ setInterval(() => {
       else canvas.putCard(state, { id: `msg-${s.id}`, title: s.name || 'Reminder', kind: 'text', text: String(d.text), ttlMinutes: 720 }, s.agent);
     }
   });
-  if (expired || ended || stale || ran) commit();
+  if (ran) commit();   // a schedule may add a task
+  else if (expired || ended || stale) save();
 }, 20_000);
 
 // Keep the bridge running at login (macOS launchd).

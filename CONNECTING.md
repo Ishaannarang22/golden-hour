@@ -144,7 +144,7 @@ On that Mac, with Node and [Tailscale](https://tailscale.com/download) installed
    node bridge/server.mjs --dot https://<your-mac>.<your-tailnet>.ts.net | pbcopy
    ```
 
-   The bridge also serves the same prompt at `GET /api/agent-prompt?form=commands` (token only), once the public address is saved with `--dot` or `PUT /api/public-url`. That call first checks the address reaches this same bridge, without sending it the token or the key. `form=tools` gives the prompt for an agent that uses the tools directly.
+   The bridge also serves the same prompt at `GET /api/agent-prompt?form=commands` (token only), once the public address is saved with `--dot` or `PUT /api/public-url`. That call first checks the address reaches this same bridge, without sending it the token or the key, and refuses an address that would let requests in without the token (start the bridge with `--public` first). `form=tools` gives the prompt for an agent that uses the tools directly.
 
 The status page at `http://127.0.0.1:7788/status` shows whether the bridge and public address work, when your Dot last called, who keeps your routine and when it last checked in, and the current top three.
 
@@ -196,7 +196,7 @@ The current bridge is the single-user version of exactly this, so the tool surfa
 
 ## Security model
 
-- Locally, the bridge listens on 127.0.0.1 only. Requests from other websites are refused by origin, so a page you visit can't edit your dashboard.
+- Locally, the bridge listens on 127.0.0.1 only. Requests from other websites are refused by origin, so a page you visit can't edit your dashboard. A local request without the token must also be addressed to `localhost` or `127.0.0.1`, which stops sites that point their own name at your computer. The agent prompt, which holds the agent key, goes only to the extension and the bridge's own pages, not to other pages on `localhost`.
 - Remote and hosted requests need the token. Treat a URL with the token in it like a password.
 - Agent HTML runs in a sandboxed frame. It can't read your tasks, storage, cookies or the extension, and it talks to the dashboard only through `gh.action(...)`.
 - In Settings > Agents you can hide any agent's cards, turn off HTML cards, remove cards and cancel schedules.

@@ -3,7 +3,8 @@
 
 import crypto from 'node:crypto';
 
-const uid = () => crypto.randomBytes(6).toString('base64url');
+// Never starting with '-', so an id reads as a plain word and never looks like a command-line flag.
+const uid = () => crypto.randomBytes(6).toString('base64url').replace(/^-/, 'x');
 export const PLACES = ['stack', 'center', 'tile', 'overlay'];
 export const KINDS = ['text', 'list', 'stat', 'progress', 'chart', 'html', 'table', 'board'];
 export const ACCENTS = ['sage', 'sun', 'sky', 'rose', 'sand', 'none'];
@@ -139,11 +140,14 @@ const LAYOUTS = {
   normal: [0, 4, 'A normal view takes up to 4 cards'],
 };
 const MAX_VIEW_HOURS = 12;
+const MAX_VIEW_ID = 60;
+const MAX_VIEW_TITLE = 120;
 
 export function showView(state, v, agent, now = Date.now()) {
   if (!v || typeof v !== 'object') throw new Error('view is required');
-  const [least, most, count] = LAYOUTS[v.layout] || [];
+  const [least, most, count] = Object.hasOwn(LAYOUTS, v.layout) ? LAYOUTS[v.layout] : [];
   if (!count) throw new Error(`layout must be one of ${Object.keys(LAYOUTS).join(', ')}`);
+  if (v.id != null && String(v.id).length > MAX_VIEW_ID) throw new Error(`id can be up to ${MAX_VIEW_ID} characters`);
   if (v.cards != null && !Array.isArray(v.cards)) throw new Error('cards must be an array of card ids');
   const cards = [...new Set((v.cards || []).map(String))];
   if (cards.length < least || cards.length > most) throw new Error(count);
@@ -156,14 +160,15 @@ export function showView(state, v, agent, now = Date.now()) {
   if (Number.isNaN(until)) throw new Error('until is not a valid date-time');
   if (until <= now) throw new Error('until must be in the future');
   if (until - now > MAX_VIEW_HOURS * HOUR) throw new Error(`A view can last at most ${MAX_VIEW_HOURS} hours`);
-  state.view = { id: String(v.id || uid()), title: txt(v.title).slice(0, 120), layout: v.layout, cards, keep: [...new Set(keep)], until: new Date(until).toISOString(), agent: String(agent || 'Agent').slice(0, 40), startedAt: new Date(now).toISOString() };
+  state.view = { id: String(v.id || uid()), title: txt(v.title).slice(0, MAX_VIEW_TITLE), layout: v.layout, cards, keep: [...new Set(keep)], until: new Date(until).toISOString(), agent: String(agent || 'Agent').slice(0, 40), startedAt: new Date(now).toISOString() };
   return state.view;
 }
 
 // Ends the view. `by` (person, time, empty) tells its agent; ending it yourself or replacing it says nothing.
-export function endView(state, by) {
+// With `viewId`, only that view ends: a click on a view that was just replaced leaves the new one alone.
+export function endView(state, by, viewId) {
   const v = state.view;
-  if (!v) return false;
+  if (!v || (viewId != null && viewId !== v.id)) return false;
   state.view = null;
   if (by) addEvent(state, { type: 'view-ended', viewId: v.id, by, agent: v.agent });
   return true;
@@ -214,14 +219,14 @@ export function setTimeZone(state, tz) {
 
 // ---------------------------------------------------------------- schedules
 // Cron: "min hour day-of-month month day-of-week" in the person's time zone. Supports * , - and /.
+// Each comma part is *, n or n-m, with an optional /step. Agents write these, so anything else is refused.
 function field(spec, min, max) {
   const out = new Set();
   for (const part of spec.split(',')) {
-    const [range, stepStr] = part.split('/');
-    const step = Number(stepStr || 1);
-    let [a, b] = range === '*' ? [min, max] : range.split('-').map(Number);
-    if (b === undefined) b = stepStr ? max : a;
-    if ([a, b, step].some((n) => Number.isNaN(n)) || a < min || b > max || step < 1) throw new Error(`Bad cron field "${spec}"`);
+    const m = part.match(/^(?:(\*)|(\d+)(?:-(\d+))?)(?:\/(\d+))?$/);
+    const step = Number(m?.[4] || 1);
+    const [a, b] = !m ? [] : m[1] ? [min, max] : [Number(m[2]), Number(m[3] ?? (m[4] ? max : m[2]))];
+    if (!m || a < min || b > max || a > b || step < 1) throw new Error(`Bad cron field "${spec}"`);
     for (let v = a; v <= b; v += step) out.add(v);
   }
   return out;
@@ -229,7 +234,8 @@ function field(spec, min, max) {
 export function parseCron(expr) {
   const f = String(expr).trim().split(/\s+/);
   if (f.length !== 5) throw new Error('cron needs 5 fields: minute hour day-of-month month day-of-week');
-  const dow = field(f[4].replace(/\b7\b/g, '0'), 0, 6);
+  const dow = field(f[4], 0, 7);   // 7 is Sunday too, also inside ranges like 1-7
+  if (dow.delete(7)) dow.add(0);
   return { min: field(f[0], 0, 59), hour: field(f[1], 0, 23), dom: field(f[2], 1, 31), mon: field(f[3], 1, 12), dow, domAny: f[2] === '*', dowAny: f[4] === '*' };
 }
 // Steps through wall-clock minutes in `timeZone`, then turns the first match after `from` back into an instant.
