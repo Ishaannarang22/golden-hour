@@ -112,11 +112,11 @@ export const TESTS = [
     click('#greeting .edit');
     const name = $('#greeting .name');
     expect(name.isContentEditable, 'name is editable');
-    name.textContent = 'Ish';
+    name.textContent = 'Sammy';
     key('Enter', name);
-    await until(() => $('#greeting').textContent.includes('Ish.'), 'updated name');
+    await until(() => $('#greeting').textContent.includes('Sammy.'), 'updated name');
     click('#greeting .edit');
-    $('#greeting .name').textContent = 'Ishaan';
+    $('#greeting .name').textContent = 'Sam';
     key('Enter', $('#greeting .name'));
   }],
 
