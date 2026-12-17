@@ -113,10 +113,16 @@ function tableEl(card) {
   const rows = card.rows || [];
   const num = cols.map((_, j) => rows.some((r) => r[j] != null && r[j] !== '') && rows.every((r) => r[j] == null || r[j] === '' || NUM.test(String(r[j]).trim())));
   const cell = (tag, j, text) => h(tag, { class: num[j] ? 'num' : '' }, text ?? '');
-  return h('div', { class: 'ac-table-wrap' }, h('table', { class: 'ac-table' },
+  const wrap = h('div', { class: 'ac-table-wrap', onscroll: () => edge(wrap) }, h('table', { class: 'ac-table' },
     h('thead', {}, h('tr', {}, ...cols.map((c, j) => cell('th', j, c)))),
     h('tbody', {}, ...rows.map((r, i) => h('tr', { style: { '--i': i } }, ...cols.map((_, j) => cell('td', j, r[j])))))));
+  const seen = new ResizeObserver(() => edge(wrap));
+  seen.observe(wrap);
+  seen.observe(wrap.firstChild);   // the table grows when its font arrives
+  return wrap;
 }
+// A table wider than its card scrolls sideways; its far edge fades while there is more to see.
+const edge = (wrap) => wrap.classList.toggle('more', wrap.scrollLeft + wrap.clientWidth < wrap.scrollWidth - 1);
 
 function boardEl(card) {
   const cols = card.columns || [];
@@ -228,7 +234,7 @@ export function setAway(ids) {
   render();
 }
 
-export function render() {
+function render() {
   const cards = (data.cards || []).filter((c) => visible(c) && !away.has(c.id));
   const by = (p) => cards.filter((c) => (c.place || 'stack') === p);
   const rank = { high: 0, normal: 1, low: 2 };

@@ -908,6 +908,35 @@ export const TESTS = [
     }
   }],
 
+  ['A wide table stays inside the screen: it scrolls in its card and the clock stays centered', async () => {
+    const store = await modules('store');
+    const wide = (id, n) => card(id, { kind: 'table', columns: ['Task', 'Owner', 'Due date', 'Status', 'Estimate', 'Reviewer', 'Priority', 'Area'].slice(0, n),
+      rows: [['Ship the second version', 'Sam Rivera', 'Friday at 5 PM', 'In progress', '12 hours', 'Ana Lopez', 'High', 'Product'].slice(0, n),
+        ['Press note for the launch', 'Ana Lopez', 'Monday morning', 'Not started', '3.5 hours', 'Sam Rivera', 'Medium', 'Marketing'].slice(0, n)] });
+    const box = (el) => el.getBoundingClientRect();
+    const check = async (layout, cards) => {
+      store.replaceData({ ...store.data, cards: [wide('w8', 8), wide('w6', 6)], view: view({ id: layout, layout, cards, keep: ['clock', 'greeting'] }) });
+      await until(() => d.body.classList.contains(`view-${layout}`) && $$('.view .acard').length === cards.length, `the ${layout} view`);
+      await sleep(1000);
+      d.getAnimations().filter((a) => a.effect?.getTiming().iterations !== Infinity).forEach((a) => a.finish());
+      const vw = w.innerWidth;
+      for (const el of [$('.region.center'), $('.view'), ...$$('.view .acard'), $('.top-right')]) {
+        expect(box(el).left >= -0.5 && box(el).right <= vw + 0.5, `${layout}: ${el.className.split(' ')[0]} stays in the window, got ${Math.round(box(el).left)} to ${Math.round(box(el).right)} of ${vw}`);
+      }
+      const clock = box($('#clock-wrap'));
+      expect(Math.abs(clock.left + clock.width / 2 - vw / 2) < 2, `${layout}: the clock stays centered, ${Math.round(clock.left + clock.width / 2)} of ${vw}`);
+      const wrap = $('.view .acard[data-id="w8"] .ac-table-wrap');
+      expect(wrap.scrollWidth > wrap.clientWidth, `${layout}: the table scrolls inside its card`);
+    };
+    try {
+      await check('normal', ['w8']);
+      await check('columns', ['w8', 'w6']);
+    } finally {
+      store.replaceData({ ...store.data, cards: [], view: null });
+      await until(() => !d.body.classList.contains('viewing'), 'view over').catch(() => {});
+    }
+  }],
+
   ['Low performance turns a view into plain fades', async () => {
     const store = await modules('store');
     const { settings, saveSettings } = store;
@@ -1127,6 +1156,60 @@ export const TESTS = [
     click($('.btn', commands));
     await until(() => copied.length === 3, 'copies straight away now');
     expect(b.requests.filter((r) => r.path === '/api/agent-prompt?form=commands').length === 3, 'every copy asks the bridge');
+  }],
+
+  ['Settings > Agents: the saved public address shows quietly on the cloud row and changes through the same check', async () => {
+    const b = w.__ghBridge;
+    const copied = [];
+    Object.defineProperty(w.navigator, 'clipboard', { configurable: true, value: { writeText: async (text) => { copied.push(text); } } });
+    click('#settings nav [data-s="agents"]');   // drawn again, as when Settings opens
+    const commands = await until(() => $$('.settings-body .pr')[1], 'the cloud agent row');
+    const where = await until(() => !$('.pa-where', commands).hidden && $('.pa-where', commands), 'the address under its title');
+    const box = $('.pa-box', commands);
+    expect(where.textContent.includes('sams-mac.example.ts.net') && !where.textContent.includes('this computer') && box.hidden, `the address, and no field in the way, got ${where.textContent}`);
+    click(byText('.pa-change', 'Change', where));
+    expect(!box.hidden && $('input', box).value === 'https://sams-mac.example.ts.net', 'Change opens the field with the address in it');
+    type($('input', box), 'https://sams-mini.example.ts.net');
+    await until(() => copied.length === 1 && b.publicUrl === 'https://sams-mini.example.ts.net', 'checked, saved and copied');
+    expect(copied[0].includes('https://sams-mini.example.ts.net/api/tools') && box.hidden && where.textContent.includes('sams-mini.example.ts.net'), 'the new address everywhere');
+    click(byText('.pa-change', 'Change', where));
+    type($('input', box), 'http://localhost:7788');
+    await until(() => b.publicUrl === 'http://localhost:7788' && where.textContent.includes('works only for an agent on this computer'), 'a local address says so');
+    click(byText('.pa-change', 'Change', where));
+    type($('input', box), 'https://sams-mac.example.ts.net');
+    await until(() => b.publicUrl === 'https://sams-mac.example.ts.net' && copied.length === 3, 'back to the first address');
+  }],
+
+  ['Settings > Agents: an unsaved draft of your day survives the bridge going and coming back', async () => {
+    const b = w.__ghBridge;
+    type(await until(() => $('.settings-body .wishes'), 'the wishes field'), 'My unsaved plan for the mornings', false);
+    b.setUp(false);
+    await until(() => byText('.settings-body .rt-empty', "Your bridge isn't connected"), 'the calm line');
+    b.setUp(true);
+    (await modules('bridge')).reconnect();   // look now rather than at the next quiet check
+    const input = await until(() => $('.settings-body .wishes'), 'back with the bridge', 20_000);
+    expect(input.value === 'My unsaved plan for the mornings' && !byText('.settings-body .day-foot .btn', 'Save').disabled, `the draft is still there, got "${input.value}"`);
+    type(input, b.state.wishes.text, false);   // nothing left unsaved for the next test
+  }],
+
+  ['Settings > Agents: a pause the bridge could not take stays paused, and is sent again', async () => {
+    const b = w.__ghBridge;
+    const store = await modules('store');
+    const row = await until(() => $('.settings-body .rt-item[data-id="morning"]'), 'the morning row');
+    expect(!row.classList.contains('paused'), 'on to start');
+    b.set({ failOps: true });
+    const asked = b.requests.length;
+    click($('.switch', row));
+    await until(() => b.requests.slice(asked).some((r) => r.path === '/api/ops'), 'the bridge was asked');
+    await sleep(100);
+    b.push({ routine: { ...b.state.routine } });   // any state it sends still has the item on
+    await sleep(300);
+    expect(row.classList.contains('paused') && !$('.switch', row).checked && !store.data.routine.items.find((x) => x.id === 'morning').enabled, 'it never flips back');
+    expect(w.localStorage.getItem('gh.opQueue')?.includes('routine.pause'), 'kept to send again');
+    b.set({ failOps: false });
+    await until(() => !b.state.routine.items.find((x) => x.id === 'morning').enabled && !w.localStorage.getItem('gh.opQueue'), 'sent again and taken', 10_000);
+    click($('.switch', row));
+    await until(() => b.state.routine.items.find((x) => x.id === 'morning').enabled && !row.classList.contains('paused'), 'on again');
   }],
 
   ['Settings > Agents: when the bridge quits the calm line shows, and it comes back by itself', async () => {
@@ -1349,10 +1432,102 @@ export const TESTS = [
     } finally { frame.style.width = '1440px'; frame.style.height = '900px'; }
   }],
 
+  ['Onboarding: words typed while the bridge is away reach it when it is back, never flashing back; the prompt comes by itself', async () => {
+    const store = await modules('store');
+    const NEW = 'New wishes, written while the bridge was away';
+    store.saveSettings({ onboarding: { done: false, started: true, step: 4, agent: 'tools', publicUrl: '' } });
+    w.__ghBridge.start({ state: { wishes: { text: 'Old wishes', updatedAt: Date.now() - 60_000 } } });
+    await load();
+    await until(() => w.__ghBridge.connected, 'connected');
+    await load();   // so the scene starts from the words on the bridge
+    const b = w.__ghBridge;
+    const wish = await until(() => b.connected && $('.ob-s-day .ob-wish')?.value === 'Old wishes' && $('.ob-s-day .ob-wish'), 'your day, as the bridge has it');
+    const { data, on } = await modules('store');
+    const seen = [];
+    const off = on('data', (x) => seen.push(x.wishes.text));
+    b.setUp(false);
+    await until(() => !b.connected, 'the bridge gone');
+    type(wish, NEW, false);
+    click('.ob-cta');
+    const box = await until(() => byText('.ob-s-hand .ob-prompt-text', "isn't answering"), 'no prompt while it is away', 6000);
+    expect((await modules('store')).data.wishes.text === NEW && b.state.wishes.text === 'Old wishes', 'kept here; the bridge has not heard yet');
+    b.setUp(true);
+    (await modules('bridge')).reconnect();
+    await until(() => b.connected && b.state.wishes.text === NEW, 'the bridge hears once it is back', 20_000);
+    await until(() => box.textContent.includes('check_in') && !byText('.ob-prompt .ob-btn', 'Copy').disabled, 'the prompt comes by itself');
+    await sleep(200);
+    off();
+    expect((await modules('store')).data.wishes.text === NEW && !seen.includes('Old wishes'), `never back to the old words, saw ${JSON.stringify(seen)}`);
+    expect(!w.localStorage.getItem('gh.opQueue') && data, 'nothing left waiting');
+  }],
+
+  ['Onboarding at 1280x720: no scene scrolls; the address box comes at once, and a local address says it only works here', async () => {
+    const store = await modules('store');
+    store.saveSettings({ appearance: { ...store.settings.appearance, lowPerformance: false }, show: { ...store.settings.show, transit: false }, onboarding: { done: false, started: true, step: 1, agent: 'tools', publicUrl: '' } });
+    await load();
+    frame.style.width = '1280px'; frame.style.height = '720px';
+    const fits = async (what) => {
+      await sleep(1100);
+      d.getAnimations().filter((a) => a.timeline === d.timeline && a.effect?.getTiming().iterations !== Infinity).forEach((a) => a.finish());
+      const s = $('.ob-stage');
+      expect(s.scrollHeight <= s.clientHeight + 1, `${what} fits without scrolling, ${s.scrollHeight - s.clientHeight}px over`);
+    };
+    try {
+      await until(() => $('.ob-s-screen') && !$('.ob-scene.leaving'), 'your screen');
+      await fits('Your screen');
+      click('.ob-cta');
+      await until(() => $('.ob-s-look') && !$('.ob-scene.leaving'), 'make it yours');
+      click('.ob-cta');
+      await until(() => $('.ob-panel.is-ok') && !$('.ob-scene.leaving'), 'bring your agent, with the bridge', 8000);
+      await sleep(1100);
+      click(byText('.ob-form', 'Commands'));
+      const pub = $('.ob-pub');
+      const t = pub.getAnimations()[0]?.effect.getComputedTiming();
+      expect(!pub.hidden && t && t.delay === 0 && t.duration <= 600, `the address box comes in at once, delay ${t?.delay} for ${t?.duration}`);
+      await fits('Commands');
+      type($('input', pub), 'not an address');
+      await until(() => $('.ob-msg', pub).textContent.startsWith('Use the https address'), 'a bad address');
+      await fits('Commands with a message');
+      type($('input', pub), 'http://localhost:7788');
+      await until(() => $('.ob-msg.ok', pub)?.textContent === 'Saved. This address works only for an agent on this computer.', 'a local address says it works only here');
+      type($('input', pub), 'https://sams-mac.example.ts.net');
+      await until(() => $('.ob-msg.ok', pub)?.textContent === 'Saved. Your agent reaches this bridge there.', 'a public one reaches the agent');
+    } finally { frame.style.width = '1440px'; frame.style.height = '900px'; }
+  }],
+
+  ['Onboarding: when the routine arrives the headline stays whole, a long routine scrolls in its panel, and Done sits clear of the edge', async () => {
+    const items = (n) => Array.from({ length: n }, (_, i) => routineItem(`i${i}`, `${(i * 7) % 60} ${7 + (i % 12)} * * 1-5`, `Item ${i + 1}: meetings, the top three and anything urgent`));
+    const box = (el) => el.getBoundingClientRect();
+    try {
+      for (const [width, height, n] of [[1280, 720, 5], [1440, 900, 8], [1440, 900, 20]]) {
+        const store = await modules('store');
+        store.saveSettings({ appearance: { ...store.settings.appearance, lowPerformance: true }, onboarding: { done: false, started: true, step: 5, agent: 'tools', publicUrl: '' } });
+        w.__ghBridge.start();
+        await load();
+        frame.style.width = `${width}px`; frame.style.height = `${height}px`;
+        const text = await until(() => $('.ob-s-hand .ob-prompt-text')?.textContent.includes('check_in') && !$('.ob-scene.leaving') && $('.ob-prompt-text'), 'hand it to your agent', 8000);
+        text.textContent = 'The real prompt runs to about a hundred lines. '.repeat(120);
+        w.__ghBridge.setRoutine(items(n), 'ChatGPT');
+        await until(() => $$('.ob-live .rt-item').length === n, `${n} items arrive`);
+        await sleep(1600);
+        d.getAnimations().filter((a) => a.timeline === d.timeline && a.effect?.getTiming().iterations !== Infinity).forEach((a) => a.finish());
+        await sleep(800);
+        const stage = $('.ob-stage');
+        const h1 = $('.ob-s-hand h1');
+        const done = byText('.ob-cta', 'Done');
+        const list = $('.ob-live .rt-list');
+        const at = `${width}x${height}, ${n} items`;
+        expect(box(h1).top >= box(stage).top - 0.5, `${at}: the headline is whole, its top at ${Math.round(box(h1).top)} under ${Math.round(box(stage).top)}`);
+        expect(box(done).top >= 0 && w.innerHeight - box(done).bottom >= 24, `${at}: Done sits clear of the edge, ${Math.round(w.innerHeight - box(done).bottom)}px above it`);
+        if (n >= 8) expect(list.scrollHeight > list.clientHeight + 20 && getComputedStyle(list).overflowY === 'auto', `${at}: the routine scrolls in its own panel`);
+      }
+    } finally { frame.style.width = '1440px'; frame.style.height = '900px'; }
+  }],
+
   ['Onboarding: Run setup again from Settings; people with a name from before never see it', async () => {
     w.__ghBridge.stop();
     localStorage.clear();
-    localStorage.setItem('gh.settings', JSON.stringify({ name: 'Sam' }));
+    localStorage.setItem('gh.settings', JSON.stringify({ name: 'Sam', mantras: { enabled: false } }));   // so no mantra takes the greeting's place
     await load();
     await until(() => $('#greeting').textContent.includes('Sam'), 'the dashboard', 10_000);
     await sleep(300);
@@ -1371,6 +1546,24 @@ export const TESTS = [
     click('.ob-skip');
     await until(() => !$('.ob'), 'skipped', 10_000);
     expect(settings.onboarding.done, 'done again');
+  }],
+
+  ['Onboarding: once done, an agent clearing the name never brings back the Welcome', async () => {
+    const { needsOnboarding } = await modules('onboarding');
+    expect(needsOnboarding({ name: '', onboarding: { done: false, started: false, step: 0 } }), 'a new person sees it');
+    expect(needsOnboarding({ name: 'Sam', onboarding: { done: false, started: true, step: 3 } }), 'someone who left in the middle resumes');
+    expect(!needsOnboarding({ name: 'Sam', onboarding: { done: false, started: false, step: 0 } }), 'a name from before setup existed');
+    expect(!needsOnboarding({ name: '', onboarding: { done: true, started: true, step: 6 } }), 'done, even with no name');
+    const { settings, saveSettings } = await modules('store');
+    const { applyLayout } = await modules('bridge');
+    applyLayout([{ at: settings.layoutAt + 1, changes: { name: '​', 'show.quote': true }, source: 'Your agent' }]);
+    expect(settings.name === 'Sam' && settings.show.quote, 'a blank name is refused here too; the rest applies');
+    saveSettings({ name: '' });   // as an older bridge might have let through
+    await load();
+    await until(() => $('.settings-btn') && $('#greeting')?.textContent.startsWith('Good'), 'the dashboard', 10_000);
+    await sleep(500);
+    expect(!$('.ob') && !$('#app').inert, 'no Welcome scene');
+    (await modules('store')).saveSettings({ name: 'Sam' });
   }],
 
   ['Onboarding: low performance turns every move into a plain fade', async () => {

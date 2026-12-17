@@ -76,6 +76,7 @@ function clean(card, agent) {
   const kind = c.kind || 'text';
   Object.assign(c, kind === 'table' ? table(c) : kind === 'board' ? board(c) : { columns: undefined, rows: undefined });
   c.agent = String(card.agent || agent || 'Agent').slice(0, 40);
+  c.owner = String(agent || 'Agent').slice(0, 40);   // who really put it: its events go there, whatever name it shows
   return c;
 }
 
@@ -112,7 +113,7 @@ export function pruneExpired(state) {
 // ---------------------------------------------------------------- events (user -> agent)
 export function addEvent(state, ev) {
   const card = state.cards.find((c) => c.id === ev.cardId);
-  const e = { id: uid(), at: new Date().toISOString(), agent: card?.agent || ev.agent || '', cardTitle: card?.title || '', delivered: false, ...ev };
+  const e = { id: uid(), at: new Date().toISOString(), agent: card?.owner || card?.agent || ev.agent || '', cardTitle: card?.title || '', delivered: false, ...ev };
   state.events.push(e);
   if (state.events.length > MAX_EVENTS) state.events = state.events.slice(-MAX_EVENTS);
   // Optional behaviors the card asked for.

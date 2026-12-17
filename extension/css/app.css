@@ -52,7 +52,7 @@ body.focus-mode #scrim { background: rgba(0, 0, 0, 0.26); }
 /* ---------- Layout ---------- */
 #app {
   position: fixed; inset: 0; z-index: 2;
-  display: grid; grid-template-rows: auto 1fr auto;
+  display: grid; grid-template-rows: auto 1fr auto; grid-template-columns: minmax(0, 1fr);   /* a wide table scrolls in its card, never widens the page */
   padding: 22px 26px 20px;
   text-shadow: var(--shadow-text);
   transition: opacity var(--slow) var(--ease);
@@ -752,6 +752,7 @@ body.focus-mode .card-stack, body.focus-mode .ac-pills { opacity: 0; pointer-eve
 /* Tables and boards: hairlines and washes follow the card's text color, so they read on dark and light panels */
 .acard { --hair: color-mix(in srgb, currentColor 13%, transparent); --wash: color-mix(in srgb, currentColor 7%, transparent); }
 .ac-table-wrap, .ac-board { max-height: 320px; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--hair) transparent; }
+.ac-table-wrap.more { mask-image: linear-gradient(to left, transparent, #000 56px); }
 .sheet-inner :is(.ac-table-wrap, .ac-board) { max-height: 62vh; }
 .ac-table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
 /* Headers stay in place; rows and items fade out as they slide under one, so the header is the card's own glass in every theme */
@@ -1174,7 +1175,11 @@ body:has(.card-stack .acard):has(.agenda:not(.placed):not(.off)) .card-stack { t
 .pa-box { display: flex; flex-direction: column; gap: 10px; padding: 0 0 12px; animation: rise var(--med) var(--ease); }
 .pa-line { display: flex; gap: 8px; }
 .pa-error { font-size: 12.5px; color: #f0a39b; }
-:is(.rt-head, .rt-late, .rt-empty, .pa-box)[hidden], .pa-error:empty { display: none; }
+.pa-where { margin-top: 6px; }
+.pa-where b { font-weight: 500; color: var(--ink); }
+.pa-change { margin-left: 8px; font-size: inherit; color: var(--ink); opacity: 0.75; text-decoration: underline; text-underline-offset: 2px; }
+.pa-change:hover { opacity: 1; }
+:is(.rt-head, .rt-late, .rt-empty, .pa-box, .pa-where)[hidden], .pa-error:empty { display: none; }
 body.fades :is(.rt-item.arrive, .rt-late, .pa-box) { animation-name: gh-fade; }
 body.fades .rt-item.leaving { height: auto !important; padding-block: 12px; transform: none; }
 body.theme-light :is(.rt-item, .pr + .pr) { border-color: rgba(0, 0, 0, 0.07); }
@@ -1369,7 +1374,7 @@ body.theme-light .ob-checks .ico { color: #2f6b45; }
 .ob-again { display: flex; align-items: center; gap: 14px; margin-top: 2px; }
 .ob-panel .ob-panel-foot { margin-top: auto; }
 .ob-panel-foot .ob-link { font-size: 13px; padding: 0; }
-.ob-custom { display: grid; gap: 10px; animation: ob-sharpen 500ms var(--ease) both; }
+.ob-custom { display: grid; gap: 10px; }
 .ob-custom label { display: grid; gap: 5px; font-size: 12px; font-weight: 600; letter-spacing: 0.06em; opacity: 0.9; }
 .ob-forms { display: flex; flex-direction: column; gap: 8px; }
 .ob-form {
@@ -1383,7 +1388,7 @@ body.theme-light .ob-checks .ico { color: #2f6b45; }
 .ob-form > .ico { width: 20px; height: 20px; opacity: 0.75; }
 .ob-radio { width: 18px; height: 18px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.6); transition: box-shadow var(--med) var(--ease); }
 .ob-form.on .ob-radio { box-shadow: inset 0 0 0 5px #fff; }
-.ob-pub { display: grid; gap: 10px; animation: ob-sharpen 500ms var(--ease) both; }
+.ob-pub { display: grid; gap: 10px; }
 .ob-pub-line { display: flex; gap: 8px; }
 /* On a soft dark backing, so it reads on every photo */
 .ob-msg { justify-self: start; align-self: start; font-size: 13px; line-height: 1.45; color: #ffcbc4; display: flex; align-items: center; gap: 6px; padding: 6px 11px; border-radius: 10px; background: rgba(20, 16, 18, 0.34); }
@@ -1438,6 +1443,18 @@ body.theme-light .ob-checks .ico { color: #2f6b45; }
 .ob-live.arrived .ob-beacon { background: #7fe0a0; box-shadow: 0 0 12px rgba(127, 224, 160, 0.8); }
 .ob-live.arrived .ob-beacon::before, .ob-live.arrived .ob-beacon::after { animation: none; opacity: 0; }
 .ob-live.arrived > * { animation: ob-sharpen 800ms var(--ease) both; animation-delay: 0ms; }
+/* With the routine in, the scene fits the screen: the headline stays whole, Done stays clear of the edge, and a long
+   routine scrolls in its own panel, its last rows fading out until you reach them */
+.ob-s-hand:has(.ob-live.arrived) { max-height: 100%; }
+.ob-s-hand > * { flex-shrink: 0; }
+.ob-s-hand > .ob-live.arrived { flex-shrink: 1; min-height: 150px; }
+.ob-live.arrived .ob-live-body { align-self: stretch; display: flex; flex-direction: column; min-height: 0; }
+@property --ob-more { syntax: '<length>'; inherits: false; initial-value: 0px; }
+.ob-live.arrived .rt-list {
+  min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, 0.3) transparent;
+  mask-image: linear-gradient(to top, transparent, #000 var(--ob-more)); animation: ob-more linear both; animation-timeline: scroll(self);
+}
+@keyframes ob-more { from, 92% { --ob-more: 48px; } to { --ob-more: 0px; } }
 
 /* 7. Finale: "Welcome, Sam." on glass, then the glass dissolves into the dashboard */
 .ob-finale { position: relative; display: grid; place-items: center; min-height: 300px; }
@@ -1459,6 +1476,8 @@ body.theme-light .ob-checks .ico { color: #2f6b45; }
 .ob-scene .ob-p { animation: ob-in 820ms var(--ease) both; animation-delay: calc(var(--i) * 70ms + 120ms); }
 .ob-scene .ob-g { animation: ob-frost 820ms var(--ease) both; animation-delay: calc(var(--i) * 70ms + 120ms); }
 .ob-scene .ob-g > * { animation: ob-sharpen 820ms var(--ease) both; animation-delay: calc(var(--i) * 70ms + 180ms); }
+/* Boxes opened later (the public address, a different bridge) come in at once, not with the scene's stagger */
+.ob-g > :is(.ob-pub, .ob-custom) { animation: ob-sharpen 500ms var(--ease) both; }
 .ob-scene.leaving :is(.ob-p, .ob-word) { animation: ob-out 460ms var(--ease) both; animation-delay: calc(min(var(--i, 0), 8) * 20ms); }
 .ob-scene.leaving .ob-g { animation: ob-defrost 460ms var(--ease) both; animation-delay: calc(min(var(--i), 8) * 20ms); }
 .ob-scene.leaving .ob-g > * { animation: ob-blur-out 360ms var(--ease) both; }
@@ -1499,10 +1518,15 @@ body.theme-light .ob-glass .ob-prompt-text { scrollbar-color: rgba(0, 0, 0, 0.3)
 }
 @media (max-width: 960px) { .ob-steps { grid-template-columns: 1fr; gap: 8px; } }
 @media (max-height: 780px) {
-  .ob-label { margin: 22px 0 10px; }
-  .ob-actions { margin-top: 26px; }
-  .ob-tile { padding-block: 11px; }
-  .ob-two, .ob-chips, .ob-prompt { margin-top: 22px; }
+  .ob-title { font-size: clamp(32px, 3.6vw, 50px); }
+  .ob-eyebrow { margin-bottom: 10px; }
+  .ob-lede { margin-top: 12px; }
+  .ob-label { margin: 18px 0 10px; }
+  .ob-actions { margin-top: 22px; }
+  .ob-tile { padding-block: 9px; }
+  .ob-two, .ob-chips, .ob-prompt { margin-top: 20px; }
+  .ob-panel { padding-block: 16px; gap: 10px; }
+  .ob-form { padding-block: 10px; }
   .ob-prompt.arrived .ob-prompt-text { max-height: 74px; }
   .ob-live .rt-item { padding-block: 6px; }
 }

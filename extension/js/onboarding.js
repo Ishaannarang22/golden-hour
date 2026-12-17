@@ -73,8 +73,9 @@ const calm = () => document.body.classList.contains('fades');
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const ob = (patch) => saveSettings({ onboarding: { ...settings.onboarding, ...patch } });
 
-// New people (no name yet) and anyone who left in the middle. People who had a name before setup existed never see it.
-export const needsOnboarding = (s) => !s.name || (!!s.onboarding?.started && !s.onboarding.done);
+// New people (no name yet) and anyone who left in the middle. People who had a name before setup existed never see it,
+// and once it is done only "Run setup again" brings it back.
+export const needsOnboarding = (s) => !s.onboarding?.done && (!s.name || !!s.onboarding?.started);
 
 export function runOnboarding({ from = 'start' } = {}) {
   if (root) return Promise.resolve();
@@ -427,7 +428,7 @@ const SCENES = {
         await setPublicUrl(clean(url.value));
         ob({ publicUrl: clean(url.value) });
         msg.classList.add('ok');
-        msg.replaceChildren(iconEl('check'), 'Saved. Your agent reaches this bridge there.');
+        msg.replaceChildren(iconEl('check'), savedLine(clean(url.value)));
       } catch (e) {
         ob({ publicUrl: '' });
         msg.textContent = e.message;   // the bridge's own words
@@ -441,7 +442,7 @@ const SCENES = {
     const pub = h('div', { class: 'ob-pub' },
       h('p', { class: 'small' }, 'The public address that reaches this same bridge, like a Tailscale Funnel or a Cloudflare Tunnel. Golden Hour checks it before saving.'),
       h('div', { class: 'ob-pub-line' }, url, save), msg);
-    if (saved()) { msg.classList.add('ok'); msg.replaceChildren(iconEl('check'), 'Saved. Your agent reaches this bridge there.'); }
+    if (saved()) { msg.classList.add('ok'); msg.replaceChildren(iconEl('check'), savedLine(settings.onboarding.publicUrl)); }
     const connects = h('div', { class: 'ob-panel ob-glass ob-g' }, h('h3', {}, iconEl('spark'), 'How your agent connects'),
       h('div', { class: 'ob-forms', role: 'radiogroup', 'aria-label': 'How your agent connects' }, ...forms), pub,
       h('p', { class: 'small ob-panel-foot' }, 'Next, your agent gets one prompt that sets everything up.'));
@@ -510,13 +511,17 @@ const SCENES = {
     let text = '';   // the real prompt; the commands form holds the agent key, so it is copied but never shown or kept
     const box = h('div', { class: 'ob-prompt-text', tabindex: '0', 'aria-label': 'The prompt for your agent' }, 'Getting your prompt…');
     const copy = h('button', { class: 'ob-btn', disabled: true }, iconEl('copy'), 'Copy');
+    let failed = false;
     const fetchPrompt = () => getAgentPrompt(form).then((t) => {
+      failed = false;
       text = t;
       box.textContent = t.replace(/(Bearer\s+)[^\s'"]+/g, '$1••••••••••••');
       copy.disabled = false;
     }, (e) => {
+      failed = true;
       box.replaceChildren(h('span', { class: 'ob-msg' }, e.message), ' ', h('button', { class: 'ob-link', onclick: fetchPrompt }, 'Try again'));
     });
+    const retry = on('bridge', (ok) => { if (ok && failed) fetchPrompt(); });   // the bridge is back: try again by itself
     copy.addEventListener('click', async () => {
       try { await navigator.clipboard.writeText(text); } catch { toast("Couldn't copy. Try once more."); return; }
       copy.replaceChildren(iconEl('check'), 'Copied');
@@ -546,7 +551,8 @@ const SCENES = {
         list = routineList(r.items, { manage: false });
         for (const el of [live, prompt, steps]) el.classList.add('arrived');
         live.replaceChildren(h('span', { class: 'ob-beacon' }), h('div', { class: 'ob-live-body' }, h('b', { class: 'ob-live-title' }), list));
-        setTimeout(() => done.scrollIntoView({ block: 'nearest', behavior: calm() ? 'auto' : 'smooth' }), 700);   // once the prompt has made room
+        // The scene now fits (see .ob-s-hand in app.css); on a very small window, show Done with room below it.
+        setTimeout(() => stage.scrollTo({ top: stage.scrollHeight, behavior: calm() ? 'auto' : 'smooth' }), 700);
       }
       const n = r.items.length;
       live.querySelector('.ob-live-title').textContent = `${r.owner || 'Your agent'} set up a routine of ${n} ${n === 1 ? 'item' : 'items'}`;
@@ -558,7 +564,7 @@ const SCENES = {
       ? 'One prompt sets everything up. Paste it into a new chat with your agent.'
       : 'One prompt sets everything up. It holds your agent key, so give it only to your agent.'),
     prompt, steps, live, actions(done));
-    return { el, photo: pickFor(PICKS.hand), focus: copy.disabled ? box : copy, next: () => finale(), cleanup: off };
+    return { el, photo: pickFor(PICKS.hand), focus: copy.disabled ? box : copy, next: () => finale(), cleanup: () => { off(); retry(); } };
   },
 };
 
@@ -573,6 +579,9 @@ async function probe() {
     return 'missing';
   }
 }
+
+// The bridge accepts a local address too, but only an agent on this computer reaches it there.
+const savedLine = (url) => (/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(url) ? 'Saved. This address works only for an agent on this computer.' : 'Saved. Your agent reaches this bridge there.');
 
 function command(text) {
   const btn = h('button', { class: 'icon-btn', title: 'Copy', 'aria-label': `Copy ${text}` }, iconEl('copy'));

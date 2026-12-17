@@ -12,7 +12,7 @@ import { enter as startFocus } from './focus.js';
 import { cataStops } from './transit.js';
 import { resetPlacement } from './panel.js';
 import { matchStops } from './cata.js';
-import { getAgentPrompt, setPublicUrl, isConnected } from './bridge.js';
+import { getAgentPrompt, setPublicUrl, getPublicUrl, isConnected } from './bridge.js';
 import { cronWords, sinceWords } from './routine.js';
 import { runOnboarding } from './onboarding.js';
 
@@ -317,13 +317,14 @@ function tipCard() {
 // ---------- Agents: your day, the routine, the prompt ----------
 const MAX_WISHES = 2000;
 let live = {};   // the Agents cards on screen, updated in place as the bridge's state changes
+let draft = null;   // unsaved words in Your day, kept while the card is redrawn (the bridge going and coming back)
 
 function dayCard() {
   const saved = () => data.wishes?.text || '';
   let known = saved();   // the text before any edit here, so an update from elsewhere never overwrites a draft
   let justSaved = 0;
   const input = h('textarea', { class: 'field wishes', rows: 4, maxlength: MAX_WISHES, 'aria-label': 'Your day', placeholder: 'A morning update when I start, my work board during the day, and a wrap-up at 6.' });
-  input.value = known;
+  input.value = draft ?? known;
   const note = h('span', { class: 'day-note' });
   const save = h('button', { class: 'btn primary' }, 'Save');
   const refresh = () => {
@@ -338,12 +339,13 @@ function dayCard() {
   const commit = () => {
     if (save.disabled) return;
     known = input.value.trim();
+    draft = null;
     justSaved = Date.now();
     mutate((d) => { d.wishes = { text: known, updatedAt: Date.now() }; }, { type: 'wishes.set', text: known });
     setTimeout(refresh, 5100);
   };
   save.addEventListener('click', commit);
-  input.addEventListener('input', refresh);
+  input.addEventListener('input', () => { draft = input.value.trim() === saved() ? null : input.value; refresh(); });
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) commit(); });
   const el = card('Your day', h('p', { class: 'muted' }, 'What should your screen do for you through the day?'), input, h('div', { class: 'day-foot' }, note, save));
   el.sync = () => {
@@ -433,6 +435,7 @@ export function routineList(items = data.routine.items, { manage = true } = {}) 
 }
 
 // Copy the prompt that hands the screen to an agent. The commands form holds the agent key, so it is never shown.
+const LOCAL = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;   // the bridge accepts these, but a cloud agent can't reach them
 const FORMS = [
   ['tools', 'ChatGPT, Claude or a connector', 'An app on this computer with the Golden Hour tools. Paste it into a new chat.'],
   ['commands', 'A Dot or another cloud agent', 'An agent on a computer of its own, using ready-made commands. Send it as a message.'],
@@ -454,6 +457,15 @@ function promptRow([form, title, desc]) {
     h('div', { class: 'pa-line' }, url, save), error);
   url.addEventListener('keydown', (e) => { if (e.key === 'Enter') saveAddress(); });
   url.addEventListener('input', () => { error.textContent = ''; });
+  // The address saved now, quietly under the title, with a way to change it (a tunnel's address can change).
+  let current = '';
+  const where = h('div', { class: 'row-desc pa-where', hidden: true });
+  const paintWhere = () => {
+    where.hidden = !current;
+    where.replaceChildren(h('span', {}, 'Public address: ', h('b', {}, current.replace(/^https:\/\//, '')), LOCAL.test(current) ? ', which works only for an agent on this computer.' : ''),
+      h('button', { class: 'pa-change', onclick: () => { box.hidden = !box.hidden; if (!box.hidden) { url.value = current; url.focus(); } } }, 'Change'));
+  };
+  if (form === 'commands') getPublicUrl().then((u) => { current = u; paintWhere(); }, () => {});
   async function copy() {
     show('copy', 'Copying…', true);
     try {
@@ -475,6 +487,8 @@ function promptRow([form, title, desc]) {
     save.textContent = 'Checking…';
     try {
       await setPublicUrl(url.value.trim());
+      current = url.value.trim().replace(/\/+$/, '');
+      paintWhere();
       await copy();
     } catch (e) {
       error.textContent = e.message;   // the bridge's own words, e.g. that the address doesn't reach it
@@ -483,7 +497,7 @@ function promptRow([form, title, desc]) {
     save.textContent = 'Save and copy';
   }
   return h('div', { class: 'pr' },
-    h('div', { class: 'row' }, h('div', {}, h('div', { class: 'row-title' }, title), h('div', { class: 'row-desc' }, desc)), btn),
+    h('div', { class: 'row' }, h('div', {}, h('div', { class: 'row-title' }, title), h('div', { class: 'row-desc' }, desc), form === 'commands' ? where : ''), btn),
     form === 'commands' ? box : '');
 }
 

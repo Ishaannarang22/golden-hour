@@ -40,7 +40,7 @@ Read this once per session with `get_guide`. Call `get_dashboard` (or `check_in`
 Golden Hour is a set of building blocks. The user can ask you to shape their screen, for example "show my calendar on the right and hide the quote" or "bus times for College and Allen".
 
 1. Call `get_layout`. `canChange` lists every setting you may change and what it accepts. `now` is how the screen is set right now (null if no dashboard has reported yet).
-2. Call `customize` with only the settings to change: `{"changes": {"show.agenda": true, "show.quote": false}}`. Every dashboard applies it, now if open, otherwise the next time it opens, and shows the user who changed it.
+2. Call `customize` with only the settings to change: `{"changes": {"show.agenda": true, "show.quote": false}}`. Every dashboard applies it, now if open, otherwise the next time it opens, and shows the user who changed it. Text settings such as `name` need at least one visible character.
 3. Panel spots are fractions of the window: `agenda.x: 0.7, agenda.y: 0.2` puts the calendar panel's top-left corner 70% across and 20% down. `null` puts it back in its default spot.
 4. For bus times, find the stop with `find_bus_stops`, then send `{"show.transit": true, "transit.stop": <id>}`.
 
@@ -66,6 +66,8 @@ A card is a JSON object passed to `put_card` as `card`. Common fields:
 | `showAt` / `expiresAt` | ISO times to appear and disappear. |
 | `ttlMinutes` | Shortcut for `expiresAt`. |
 | `link` | `{ "url": "https://...", "label": "Open doc" }`. |
+
+`put_card` also takes an optional `agent`: the name to show as the sender. Events on the card still come to you, whatever name it shows.
 
 ### Places
 

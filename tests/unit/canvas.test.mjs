@@ -270,3 +270,18 @@ test('ids never start with a dash', () => {
   const s = {}; ensure(s);
   for (let i = 0; i < 300; i++) assert.match(addSchedule(s, { at: '2027-01-01T00:00:00Z', do: { type: 'message', text: 'x' } }, 'A').id, /^\w/);
 });
+test('events go to whoever put the card, whatever name it shows', () => {
+  const s = {}; ensure(s);
+  putCard(s, { id: 'b', title: 'Board', agent: 'Dot', owner: 'Someone else' }, 'Your agent');
+  assert.deepEqual([s.cards[0].agent, s.cards[0].owner], ['Dot', 'Your agent'], 'shown as Dot, owned by the caller, never by a name in the card');
+  putCard(s, { id: 'b', title: 'Board, updated' }, 'Your agent');
+  assert.deepEqual([s.cards[0].agent, s.cards[0].owner], ['Dot', 'Your agent'], 'an update by the same caller keeps both');
+  addEvent(s, { cardId: 'b', type: 'click', columnId: 'c', itemId: 'i' });
+  addEvent(s, { cardId: 'b', type: 'dismiss' });
+  assert.equal(takeEvents(s, { agent: 'Dot' }).length, 0, 'not to the display name');
+  assert.deepEqual(takeEvents(s, { agent: 'your agent' }).map((e) => [e.type, e.agent]), [['click', 'Your agent'], ['dismiss', 'Your agent']]);
+  // A card saved before owners were recorded still reaches the agent it names.
+  s.cards.push({ id: 'old', agent: 'Claude', kind: 'text' });
+  addEvent(s, { cardId: 'old', type: 'dismiss' });
+  assert.equal(takeEvents(s, { agent: 'Claude' }).length, 1);
+});

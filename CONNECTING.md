@@ -153,7 +153,7 @@ On that Mac, with Node and [Tailscale](https://tailscale.com/download) installed
    ```
 
 3. In Golden Hour, put the token from `~/.golden-hour/config.json` in Settings > Connections and turn the bridge on (the setup asks for it too). On that Mac keep the default URL; elsewhere use the public address. If you want the top three under the greeting, pick it in Settings > General > Below the center.
-4. Copy the prompt, with the key already in its commands, and paste it into your Dot. In Golden Hour: the setup's "Bring your agent" step (choose Commands and save the public address) then "Hand it to your agent", or Settings > Agents > Copy prompt for "A Dot or another cloud agent". Or from the command line, which also saves the address:
+4. Copy the prompt, with the key already in its commands, and paste it into your Dot. In Golden Hour: the setup's "Bring your agent" step (choose Commands and save the public address) then "Hand it to your agent", or Settings > Agents > Copy prompt for "A Dot or another cloud agent", where the saved public address shows under the row with Change to replace it. Or from the command line, which also saves the address:
 
    ```bash
    node bridge/server.mjs --dot https://<your-mac>.<your-tailnet>.ts.net | pbcopy
@@ -161,7 +161,7 @@ On that Mac, with Node and [Tailscale](https://tailscale.com/download) installed
 
    It hands your screen to the Dot: it writes a routine from your day and checks in every 15 minutes. Cards, views and the routine it writes show "Your agent" as the sender.
 
-   The bridge also serves the same prompt at `GET /api/agent-prompt?form=commands` (token only), once the public address is saved with `--dot` or `PUT /api/public-url`. That call first checks the address reaches this same bridge, without sending it the token or the key, and refuses an address that would let requests in without the token (start the bridge with `--public` first). `form=tools` gives the prompt for an agent that uses the tools directly.
+   The bridge also serves the same prompt at `GET /api/agent-prompt?form=commands` (token only), once the public address is saved with `--dot` or `PUT /api/public-url`. That call first checks the address reaches this same bridge, without sending it the token or the key, and refuses an address that would let requests in without the token (start the bridge with `--public` first). `http://localhost` and `http://127.0.0.1` are accepted, but only an agent on this computer reaches them. `form=tools` gives the prompt for an agent that uses the tools directly.
 
 The status page at `http://127.0.0.1:7788/status` shows whether the bridge and public address work, when your Dot last called, who keeps your routine and when it last checked in (with a quiet warning when something has been due for over 2 hours without a check-in), and the current top three.
 
