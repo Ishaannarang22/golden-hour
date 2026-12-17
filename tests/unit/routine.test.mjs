@@ -75,7 +75,8 @@ test('routine: paused and deleted items survive the agent resending them, until 
   setRoutine(s, { items: ITEMS }, 'Dot', t0 + 55 * MIN);
   assert.deepEqual(s.routine.items.map((x) => [x.id, x.enabled]), [['morning', false], ['wrap', true]]);
   // Resuming does not bring back the runs missed while paused.
-  assert.ok(pauseItem(s, 'morning', true));
+  assert.ok(pauseItem(s, 'morning', true, t0 + 56 * MIN));
+  assert.equal(s.routine.items[0].handedAt, t0 + 56 * MIN);
   assert.deepEqual(checkIn(s, 'Dot', t0 + 60 * MIN).due, []);
   setRoutine(s, { items: ITEMS }, 'Dot', t0 + 61 * MIN);
   assert.equal(s.routine.items[0].enabled, true, 'a resumed item is no longer held paused');
@@ -155,4 +156,19 @@ test('overdue: reported when something has been due over 2 hours with no check-i
   pauseItem(s, 'wrap', false);
   assert.equal(staleSince(s, T('2026-12-02T06:00:00Z')), 0);
   assert.equal(staleSince(fresh(), t0), 0);
+});
+
+test('routine: a new time for an item counts from now, not from its last run', () => {
+  const s = fresh();
+  setRoutine(s, { items: [{ id: 'morning', when: '30 7 * * *', what: 'Morning update' }] }, 'Dot', t0);
+  checkIn(s, 'Dot', t0 + 31 * MIN);
+  // At 14:00 the agent moves it to 9:00: it is not handed out again at once, marked late.
+  const two = T('2026-12-01T22:00:00Z');
+  setRoutine(s, { items: [{ id: 'morning', when: '0 9 * * *', what: 'Morning update' }] }, 'Dot', two);
+  assert.equal(s.routine.items[0].createdAt, t0, 'still the same item');
+  assert.deepEqual(checkIn(s, 'Dot', two + 5 * MIN).due, []);
+  assert.deepEqual(checkIn(s, 'Dot', T('2026-12-02T17:01:00Z')).due.map((d) => [d.id, d.dueAt, d.late]), [['morning', '2026-12-02T17:00:00.000Z', false]]);
+  // The same time sent again keeps its place.
+  setRoutine(s, { items: [{ id: 'morning', when: '0 9 * * *', what: 'Shorter' }] }, 'Dot', T('2026-12-02T18:00:00Z'));
+  assert.equal(s.routine.items[0].handedAt, T('2026-12-02T17:01:00Z'));
 });

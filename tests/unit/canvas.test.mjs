@@ -228,3 +228,43 @@ test('views: a new view replaces quietly, ending by time, by emptiness and by th
   assert.equal(endView(s, 'person'), false, 'nothing to end');
   assert.equal(takeEvents(s, { agent: 'Dot' }).length, 0, 'clearing it yourself says nothing');
 });
+
+test('cron: 7 is Sunday inside ranges and lists too', () => {
+  const days = (expr) => [...parseCron(expr).dow].sort();
+  assert.deepEqual(days('0 9 * * 1-7'), [0, 1, 2, 3, 4, 5, 6]);
+  assert.deepEqual(days('0 9 * * 0-7'), [0, 1, 2, 3, 4, 5, 6]);
+  assert.deepEqual(days('0 9 * * 5-7'), [0, 5, 6]);
+  assert.deepEqual(days('0 9 * * 1,7'), [0, 1]);
+  assert.equal(utc(nextCron('0 9 * * 1-7', new Date('2026-12-05T12:00:00Z'), 'UTC')), '2026-12-06T09:00:00.000Z', 'Sunday runs');
+});
+test('cron: malformed fields are refused', () => {
+  for (const expr of ['-5 * * * *', '1,,2 * * * *', '5- * * * *', '1-2-3 * * * *', '*/ * * * *', '*/0 * * * *', '5-1 * * * *', 'a * * * *', '1.5 * * * *', '0 9 * * 8', ',5 * * * *']) {
+    assert.throws(() => parseCron(expr), /Bad cron field/, expr);
+  }
+  assert.deepEqual([...parseCron('5/20 * * * *').min], [5, 25, 45], 'a start with a step runs to the end');
+});
+test('views: odd input gets a plain answer; id and title are capped', () => {
+  const s = {}; ensure(s);
+  putCard(s, { id: 'a' }, 'Dot');
+  for (const layout of ['constructor', 'toString', '__proto__', 'hasOwnProperty']) {
+    assert.throws(() => showView(s, { layout, cards: ['a'] }, 'Dot'), /^Error: layout must be one of single, columns, normal$/, layout);
+  }
+  assert.throws(() => showView(s, { id: 'x'.repeat(61), layout: 'single', cards: ['a'] }, 'Dot'), /id can be up to 60 characters/);
+  const v = showView(s, { id: 'x'.repeat(60), title: 't'.repeat(500), layout: 'single', cards: ['a'] }, 'Dot');
+  assert.deepEqual([v.id.length, v.title.length], [60, 120]);
+});
+test('views: ending a view by id leaves a newer one alone', () => {
+  const s = {}; ensure(s);
+  putCard(s, { id: 'a' }, 'Dot');
+  showView(s, { id: 'old', layout: 'single', cards: ['a'] }, 'Dot');
+  showView(s, { id: 'new', layout: 'single', cards: ['a'] }, 'Dot');
+  assert.equal(endView(s, 'person', 'old'), false);
+  assert.equal(s.view.id, 'new');
+  assert.equal(takeEvents(s, { agent: 'Dot' }).length, 0);
+  assert.ok(endView(s, 'person', 'new'));
+  assert.deepEqual(takeEvents(s, { agent: 'Dot' }).map((e) => [e.viewId, e.by]), [['new', 'person']]);
+});
+test('ids never start with a dash', () => {
+  const s = {}; ensure(s);
+  for (let i = 0; i < 300; i++) assert.match(addSchedule(s, { at: '2027-01-01T00:00:00Z', do: { type: 'message', text: 'x' } }, 'A').id, /^\w/);
+});

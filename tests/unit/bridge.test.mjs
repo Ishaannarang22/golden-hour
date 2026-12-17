@@ -250,6 +250,7 @@ test('views over HTTP: show one, the person ends it, the agent hears by person',
 test('routine over HTTP: wishes, check-in, routine, then a pause that sticks', async () => {
   const op = (o) => fetch(`${BASE}/api/ops`, { method: 'POST', headers: json, body: JSON.stringify({ op: o }) });
   const checkIn = async (agent = 'Dot') => JSON.parse((await tool('check_in', {}, agent)).body.result);
+  await fetch(`${BASE}/api/presence`, { method: 'POST', headers: json, body: JSON.stringify({ timeZone: 'Asia/Kolkata' }) });
   assert.equal((await op({ type: 'wishes.set', text: 'A morning update when I start' })).status, 200);
   let r = await checkIn();
   assert.deepEqual(Object.keys(r), ['now', 'wishes', 'routine', 'owner', 'due', 'note', 'dashboard', 'view', 'events']);
@@ -341,6 +342,7 @@ test('public address: a wrong one is refused without sending it any secret, this
 });
 
 test('agent key: the prompt commands run as they are, as "Your agent"', async () => {
+  await fetch(`${BASE}/api/public-url`, { method: 'PUT', headers: json, body: JSON.stringify({ url: BASE }) });
   const { prompt } = await (await fetch(`${BASE}/api/agent-prompt?form=commands`)).json();
   const curls = prompt.split('\n').filter((l) => l.startsWith('curl '));
   assert.equal(curls.length, 8);
@@ -421,6 +423,19 @@ test('check-in settles first: a view past its time is gone and its end is in the
   assert.deepEqual(r.events.map(({ type, viewId, by }) => ({ type, viewId, by })), [{ type: 'view-ended', viewId: 'short', by: 'time' }]);
   assert.ok(!r.dashboard.cards.some((c) => c.id === 'settle-gone'), 'expired cards are left out');
   await tool('remove_card', { id: 'settle' }, 'Settler');
+});
+
+test('view.end names its view: a click on a replaced view leaves the new one', async () => {
+  await tool('put_card', { card: { id: 'vc', title: 'Board' } }, 'Viewer');
+  await tool('show_view', { id: 'first', layout: 'single', cards: ['vc'] }, 'Viewer');
+  await tool('show_view', { id: 'second', layout: 'single', cards: ['vc'] }, 'Viewer');
+  await op({ type: 'view.end', viewId: 'first' });
+  assert.equal((await (await fetch(`${BASE}/api/state`)).json()).view.id, 'second');
+  assert.equal((await tool('get_events', {}, 'Viewer')).body.result, 'No new events.');
+  await op({ type: 'view.end', viewId: 'second' });
+  assert.equal((await (await fetch(`${BASE}/api/state`)).json()).view, null);
+  assert.deepEqual(JSON.parse((await tool('get_events', {}, 'Viewer')).body.result).map((e) => [e.viewId, e.by]), [['second', 'person']]);
+  await tool('remove_card', { id: 'vc' }, 'Viewer');
 });
 
 test('MCP: a session the bridge does not know gets 404, so the client initializes again', async () => {

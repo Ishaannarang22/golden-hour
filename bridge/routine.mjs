@@ -51,7 +51,8 @@ export function setRoutine(state, { items } = {}, agent, now = Date.now()) {
   r.items = list.filter((x) => !deleted.includes(x.id)).map((x) => {
     const was = r.items.find((y) => y.id === x.id);
     const item = { ...x, enabled: x.enabled && !r.paused.includes(x.id), createdAt: was?.createdAt ?? now, handedAt: was?.handedAt ?? 0 };
-    if (was && !was.enabled && item.enabled) item.handedAt = now;   // runs missed while paused don't come due
+    // Runs missed while paused don't come due, and a new time counts from now, not from the old one's last run.
+    if (was && ((!was.enabled && item.enabled) || was.when !== item.when)) item.handedAt = now;
     return item;
   });
   r.owner = String(agent || 'Agent').slice(0, 40);
@@ -60,11 +61,11 @@ export function setRoutine(state, { items } = {}, agent, now = Date.now()) {
 }
 
 // From the dashboard: the person pauses, resumes or deletes an item.
-export function pauseItem(state, id, enabled) {
+export function pauseItem(state, id, enabled, now = Date.now()) {
   const r = state.routine;
   const it = r.items.find((x) => x.id === id);
   if (!it) return false;
-  if (!it.enabled && enabled) it.handedAt = Date.now();
+  if (!it.enabled && enabled) it.handedAt = now;
   it.enabled = !!enabled;
   r.paused = r.paused.filter((x) => x !== id).concat(enabled ? [] : [id]);
   return true;
