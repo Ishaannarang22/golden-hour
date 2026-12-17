@@ -2,6 +2,7 @@
 // HTML cards run in a sandboxed frame (card.html) with the design kit loaded.
 import { settings, data, mutate, on } from './store.js';
 import { h, iconEl, escapeHtml, toast, setOpen } from './ui.js';
+import { inView } from './views.js';
 
 const PALETTE = { sage: '#8fb39a', sun: '#f3c58f', sky: '#a9cbe0', rose: '#f3a5a5', sand: '#d9c7a7' };
 const SERIES = ['#cde4d2', '#f3c58f', '#a9cbe0'];
@@ -23,7 +24,7 @@ const inExtension = location.protocol === 'chrome-extension:';
 if (!inExtension) fetch('card.html').then((r) => r.text()).then((t) => { frameDoc = t; render(); }).catch(() => {});
 
 // ---------- helpers ----------
-function visible(c) {
+export function visible(c) {
   const now = Date.now();
   if (c.showAt && new Date(c.showAt).getTime() > now) return false;
   if (c.expiresAt && new Date(c.expiresAt).getTime() <= now) return false;
@@ -187,7 +188,7 @@ export function cardEl(card, { compact = false } = {}) {
 }
 
 function tileEl(card) {
-  return h('div', { class: 'tile w-tile agent-tile', title: `${card.title || ''} · ${card.agent}` },
+  return h('div', { class: 'tile w-tile agent-tile', 'data-id': card.id, title: `${card.title || ''} · ${card.agent}` },
     h('span', { class: 'big' }, `${card.value ?? card.text ?? ''}${card.unit || ''}`), card.label || card.title || '');
 }
 
@@ -209,19 +210,20 @@ function morph(el, next) {
 }
 
 // Reuse an element when its card hasn't changed, so HTML frames keep their state; morph it when it has.
-function keyed(card, make) {
+export function keyed(card, make, cache = rendered) {
   const sig = JSON.stringify(card) + (card.kind === 'html' && !inExtension ? String(!!frameDoc) : '');
-  const prev = rendered.get(card.id);
+  const prev = cache.get(card.id);
   if (prev && prev.sig === sig) return prev.el;
   const el = make(card);
-  if (prev?.el.isConnected && prev.el.tagName === el.tagName) { morph(prev.el, el); rendered.set(card.id, { el: prev.el, sig }); return prev.el; }
-  rendered.set(card.id, { el, sig });
+  if (prev?.el.isConnected && prev.el.tagName === el.tagName) { morph(prev.el, el); cache.set(card.id, { el: prev.el, sig }); return prev.el; }
+  cache.set(card.id, { el, sig });
   return el;
 }
 
 // ---------- regions ----------
-function render() {
-  const cards = (data.cards || []).filter(visible);
+// Cards shown in a view leave their usual place while it lasts.
+export function render() {
+  const cards = (data.cards || []).filter((c) => visible(c) && !inView(c.id));
   const by = (p) => cards.filter((c) => (c.place || 'stack') === p);
   const rank = { high: 0, normal: 1, low: 2 };
   const stack = by('stack').sort((a, b) => rank[a.priority || 'normal'] - rank[b.priority || 'normal'] || new Date(b.updatedAt) - new Date(a.updatedAt));
@@ -238,7 +240,7 @@ function render() {
   centerEl.hidden = !center;
 
   const overlays = by('overlay');
-  pillsEl.replaceChildren(...overlays.map((c) => h('button', { class: 'pill-btn ac-pill', onclick: () => openSheet(c) }, iconEl(c.icon || 'board'), `${c.agent}: ${c.title || 'Open'}`)));
+  pillsEl.replaceChildren(...overlays.map((c) => h('button', { class: 'pill-btn ac-pill', 'data-id': c.id, onclick: () => openSheet(c) }, iconEl(c.icon || 'board'), `${c.agent}: ${c.title || 'Open'}`)));
   if (!sheetEl.hidden) {
     const open = overlays.find((c) => c.id === sheetEl.dataset.id);
     if (open) setChildren(sheetEl.querySelector('.sheet-body'), [keyed(open, (c) => cardEl(c))]);

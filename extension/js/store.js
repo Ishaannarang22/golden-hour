@@ -67,6 +67,10 @@ const DEFAULT_DATA = {
   notes: [],                       // {id, text, updatedAt, source}
   cards: [],                       // placed by agents through the bridge
   schedules: [],                   // read-only mirror of the bridge's schedules
+  view: null,                      // an agent's view of the whole screen: {id, title, layout, cards, keep, until, agent, startedAt}
+  timeZone: '',                    // the person's time zone, as the bridge knows it
+  wishes: { text: '', updatedAt: 0 },   // what the person wants from their screen, in their words
+  routine: { owner: '', items: [], lastCheckIn: 0, staleSince: 0 },   // the routine their agent keeps
   updatedAt: 0,
 };
 
