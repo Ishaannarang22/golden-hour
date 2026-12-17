@@ -1381,7 +1381,7 @@ export const TESTS = [
   ['Onboarding: Run setup again from Settings; people with a name from before never see it', async () => {
     w.__ghBridge.stop();
     localStorage.clear();
-    localStorage.setItem('gh.settings', JSON.stringify({ name: 'Sam' }));
+    localStorage.setItem('gh.settings', JSON.stringify({ name: 'Sam', mantras: { enabled: false } }));   // so no mantra takes the greeting's place
     await load();
     await until(() => $('#greeting').textContent.includes('Sam'), 'the dashboard', 10_000);
     await sleep(300);
