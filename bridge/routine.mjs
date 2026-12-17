@@ -26,6 +26,7 @@ export function setWishes(state, text, now = Date.now()) {
   if (t === state.wishes.text) return false;
   state.wishes = { text: t, updatedAt: now };
   state.routine.deleted = [];   // new wishes: the agent may bring back what the person deleted
+  prunePaused(state.routine);
   return true;
 }
 
@@ -55,10 +56,14 @@ export function setRoutine(state, { items } = {}, agent, now = Date.now()) {
     if (was && ((!was.enabled && item.enabled) || was.when !== item.when)) item.handedAt = now;
     return item;
   });
+  prunePaused(r);
   r.owner = String(agent || 'Agent').slice(0, 40);
   updateStale(state, now);
   return { items: r.items, paused: r.items.filter((x) => r.paused.includes(x.id)).map((x) => x.id), deleted };
 }
+
+// Pauses are kept only for items the routine still has.
+const prunePaused = (r) => { r.paused = r.paused.filter((id) => r.items.some((x) => x.id === id)); };
 
 // From the dashboard: the person pauses, resumes or deletes an item.
 export function pauseItem(state, id, enabled, now = Date.now()) {

@@ -172,3 +172,19 @@ test('routine: a new time for an item counts from now, not from its last run', (
   setRoutine(s, { items: [{ id: 'morning', when: '0 9 * * *', what: 'Shorter' }] }, 'Dot', T('2026-12-02T18:00:00Z'));
   assert.equal(s.routine.items[0].handedAt, T('2026-12-02T17:01:00Z'));
 });
+
+test('routine: pauses for items that are gone are let go when the routine or the wishes change', () => {
+  const s = fresh();
+  setRoutine(s, { items: [...ITEMS, { id: 'gym', when: '0 6 * * 1', what: 'Gym reminder' }] }, 'Dot', t0);
+  pauseItem(s, 'morning', false);
+  pauseItem(s, 'gym', false);
+  setRoutine(s, { items: ITEMS }, 'Dot', t0 + MIN);
+  assert.deepEqual(s.routine.paused, ['morning'], 'gym left the routine, so its pause goes too');
+  assert.equal(s.routine.items[0].enabled, false, 'a paused item the agent sends again stays paused');
+  pauseItem(s, 'wrap', false);
+  deleteItem(s, 'wrap');
+  setWishes(s, 'Just mornings', t0 + 2 * MIN);
+  assert.deepEqual(s.routine.paused, ['morning'], 'new wishes let go of the deleted item too');
+  setRoutine(s, { items: ITEMS }, 'Dot', t0 + 3 * MIN);
+  assert.deepEqual(s.routine.items.map((x) => [x.id, x.enabled]), [['morning', false], ['wrap', true]]);
+});
