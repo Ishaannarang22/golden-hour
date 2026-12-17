@@ -428,7 +428,7 @@ const SCENES = {
         await setPublicUrl(clean(url.value));
         ob({ publicUrl: clean(url.value) });
         msg.classList.add('ok');
-        msg.replaceChildren(iconEl('check'), 'Saved. Your agent reaches this bridge there.');
+        msg.replaceChildren(iconEl('check'), savedLine(clean(url.value)));
       } catch (e) {
         ob({ publicUrl: '' });
         msg.textContent = e.message;   // the bridge's own words
@@ -442,7 +442,7 @@ const SCENES = {
     const pub = h('div', { class: 'ob-pub' },
       h('p', { class: 'small' }, 'The public address that reaches this same bridge, like a Tailscale Funnel or a Cloudflare Tunnel. Golden Hour checks it before saving.'),
       h('div', { class: 'ob-pub-line' }, url, save), msg);
-    if (saved()) { msg.classList.add('ok'); msg.replaceChildren(iconEl('check'), 'Saved. Your agent reaches this bridge there.'); }
+    if (saved()) { msg.classList.add('ok'); msg.replaceChildren(iconEl('check'), savedLine(settings.onboarding.publicUrl)); }
     const connects = h('div', { class: 'ob-panel ob-glass ob-g' }, h('h3', {}, iconEl('spark'), 'How your agent connects'),
       h('div', { class: 'ob-forms', role: 'radiogroup', 'aria-label': 'How your agent connects' }, ...forms), pub,
       h('p', { class: 'small ob-panel-foot' }, 'Next, your agent gets one prompt that sets everything up.'));
@@ -578,6 +578,9 @@ async function probe() {
     return 'missing';
   }
 }
+
+// The bridge accepts a local address too, but only an agent on this computer reaches it there.
+const savedLine = (url) => (/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(url) ? 'Saved. This address works only for an agent on this computer.' : 'Saved. Your agent reaches this bridge there.');
 
 function command(text) {
   const btn = h('button', { class: 'icon-btn', title: 'Copy', 'aria-label': `Copy ${text}` }, iconEl('copy'));

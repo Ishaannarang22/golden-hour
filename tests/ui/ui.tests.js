@@ -1158,6 +1158,40 @@ export const TESTS = [
     expect(b.requests.filter((r) => r.path === '/api/agent-prompt?form=commands').length === 3, 'every copy asks the bridge');
   }],
 
+  ['Settings > Agents: the saved public address shows quietly on the cloud row and changes through the same check', async () => {
+    const b = w.__ghBridge;
+    const copied = [];
+    Object.defineProperty(w.navigator, 'clipboard', { configurable: true, value: { writeText: async (text) => { copied.push(text); } } });
+    click('#settings nav [data-s="agents"]');   // drawn again, as when Settings opens
+    const commands = await until(() => $$('.settings-body .pr')[1], 'the cloud agent row');
+    const where = await until(() => !$('.pa-where', commands).hidden && $('.pa-where', commands), 'the address under its title');
+    const box = $('.pa-box', commands);
+    expect(where.textContent.includes('sams-mac.example.ts.net') && !where.textContent.includes('this computer') && box.hidden, `the address, and no field in the way, got ${where.textContent}`);
+    click(byText('.pa-change', 'Change', where));
+    expect(!box.hidden && $('input', box).value === 'https://sams-mac.example.ts.net', 'Change opens the field with the address in it');
+    type($('input', box), 'https://sams-mini.example.ts.net');
+    await until(() => copied.length === 1 && b.publicUrl === 'https://sams-mini.example.ts.net', 'checked, saved and copied');
+    expect(copied[0].includes('https://sams-mini.example.ts.net/api/tools') && box.hidden && where.textContent.includes('sams-mini.example.ts.net'), 'the new address everywhere');
+    click(byText('.pa-change', 'Change', where));
+    type($('input', box), 'http://localhost:7788');
+    await until(() => b.publicUrl === 'http://localhost:7788' && where.textContent.includes('works only for an agent on this computer'), 'a local address says so');
+    click(byText('.pa-change', 'Change', where));
+    type($('input', box), 'https://sams-mac.example.ts.net');
+    await until(() => b.publicUrl === 'https://sams-mac.example.ts.net' && copied.length === 3, 'back to the first address');
+  }],
+
+  ['Settings > Agents: an unsaved draft of your day survives the bridge going and coming back', async () => {
+    const b = w.__ghBridge;
+    type(await until(() => $('.settings-body .wishes'), 'the wishes field'), 'My unsaved plan for the mornings', false);
+    b.setUp(false);
+    await until(() => byText('.settings-body .rt-empty', "Your bridge isn't connected"), 'the calm line');
+    b.setUp(true);
+    (await modules('bridge')).reconnect();   // look now rather than at the next quiet check
+    const input = await until(() => $('.settings-body .wishes'), 'back with the bridge', 20_000);
+    expect(input.value === 'My unsaved plan for the mornings' && !byText('.settings-body .day-foot .btn', 'Save').disabled, `the draft is still there, got "${input.value}"`);
+    type(input, b.state.wishes.text, false);   // nothing left unsaved for the next test
+  }],
+
   ['Settings > Agents: a pause the bridge could not take stays paused, and is sent again', async () => {
     const b = w.__ghBridge;
     const store = await modules('store');
