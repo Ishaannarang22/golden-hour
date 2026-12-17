@@ -1,10 +1,11 @@
-// Runs the UI tests in headless Chrome and prints the results. Exits 1 on any failure.
+// Runs the UI tests in headless Chrome (the page suite, then the extension suite in extension.mjs) and prints the results. Exits 1 on any failure.
 // Usage: node tests/ui/run.mjs   (set CHROME=/path/to/chrome if Chrome isn't in the default place)
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { serve } from './serve.mjs';
+import { runExtensionTests } from './extension.mjs';
 
 const CHROME = process.env.CHROME || [
   '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
@@ -29,7 +30,7 @@ fs.rmSync(profile, { recursive: true, force: true });
 
 const b64 = html.match(/data-b64="([^"]*)"/)?.[1];
 if (!b64) { console.error(`No results (chrome exited ${code}). Open ${url} in a browser to debug.`); process.exit(1); }
-const results = JSON.parse(Buffer.from(b64, 'base64').toString('utf8'));
+const results = [...JSON.parse(Buffer.from(b64, 'base64').toString('utf8')), ...await runExtensionTests(CHROME)];
 for (const r of results) console.log(`${r.ok ? '✓' : '✗'} ${r.name}${r.ok ? '' : `\n    ${r.error}`}`);
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);

@@ -1,294 +1,136 @@
-// Soundscapes synthesized with Web Audio (no audio files), plus a custom stream URL.
+// What the dashboard calls to play soundscapes. The sound itself lives in soundengine.js:
+// - In the extension it runs in an offscreen document (offscreen.js), so a reload of the tab never interrupts it.
+//   Every Golden Hour tab shows the same sound; it ends when the tab that last played it closes or leaves.
+// - On the bridge-served page it runs in the page, and a reload picks it straight back up from sessionStorage.
+// Either way sessionStorage (gh.nowPlaying) holds what this tab is playing, which a reload resumes.
 import { settings, saveSettings, emit } from './store.js';
+import * as engine from './soundengine.js';
 
-export const SCENES = [
-  { id: 'rain', label: 'Rainfall', color: '#2f5560' },
-  { id: 'thunder', label: 'Thunderstorm', color: '#3b4150' },
-  { id: 'ocean', label: 'Ocean', color: '#245a73' },
-  { id: 'creek', label: 'Creek', color: '#2e6a66' },
-  { id: 'forest', label: 'Forest', color: '#2f5a37' },
-  { id: 'wind', label: 'Wind', color: '#58646b' },
-  { id: 'fire', label: 'Campfire', color: '#7a3b22' },
-  { id: 'train', label: 'Train', color: '#5d5a55' },
-  { id: 'binaural', label: 'Binaural', color: '#4b3470' },
-  { id: 'white', label: 'White noise', color: '#6b6f72' },
-  { id: 'pink', label: 'Pink noise', color: '#7b5f68' },
-  { id: 'brown', label: 'Brown noise', color: '#5f4a3a' },
-];
+export { SCENES, sceneLabel } from './soundengine.js';
 
-let ctx;
-let master;
-let active = null;     // { id, stop }
-let paused = false;
-const buffers = {};
+const KEY = 'gh.nowPlaying';
+const offscreen = typeof chrome !== 'undefined' && !!chrome.offscreen?.createDocument;
+let now = { id: null, url: '', paused: false };
+let held = false;               // page only: the browser holds the audio back until the person clicks or types
 
-function audio() {
-  if (!ctx) {
-    ctx = new AudioContext();
-    master = ctx.createGain();
-    master.gain.value = 0;
-    master.connect(ctx.destination);
-  }
-  if (ctx.state === 'suspended') ctx.resume();
-  return ctx;
+function show(next) {
+  now = { ...now, ...next };
+  if (now.id) sessionStorage.setItem(KEY, JSON.stringify(now));
+  else sessionStorage.removeItem(KEY);
+  emit('sound', { playing: now.id });
 }
 
-function noiseBuffer(type) {
-  if (buffers[type]) return buffers[type];
-  const len = ctx.sampleRate * 8;
-  const buf = ctx.createBuffer(2, len, ctx.sampleRate);
-  for (let ch = 0; ch < 2; ch++) {
-    const d = buf.getChannelData(ch);
-    let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0, last = 0;
-    for (let i = 0; i < len; i++) {
-      const w = Math.random() * 2 - 1;
-      if (type === 'white') d[i] = w * 0.5;
-      else if (type === 'pink') {
-        b0 = 0.99886 * b0 + w * 0.0555179; b1 = 0.99332 * b1 + w * 0.0750759;
-        b2 = 0.969 * b2 + w * 0.153852; b3 = 0.8665 * b3 + w * 0.3104856;
-        b4 = 0.55 * b4 + w * 0.5329522; b5 = -0.7616 * b5 - w * 0.016898;
-        d[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + w * 0.5362) * 0.11;
-        b6 = w * 0.115926;
-      } else {
-        last = (last + 0.02 * w) / 1.02;
-        d[i] = last * 3.5;
+// ---------- extension: the offscreen document ----------
+let port = null;
+let linking = null;
+let sent = 0;
+
+const hasDoc = async () => (await chrome.runtime.getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT'] })).length > 0;
+
+// Connects to the offscreen document (making it first if asked) and resolves with its first word on what plays.
+function link(create) {
+  if (port) return Promise.resolve();
+  return (linking ||= (async () => {
+    if (!(await hasDoc())) {
+      if (!create) return;
+      try {
+        await chrome.offscreen.createDocument({ url: 'offscreen.html', reasons: ['AUDIO_PLAYBACK'], justification: 'Plays the soundscapes you start, so they keep going when the tab reloads' });
+      } catch (e) {
+        if (!(await hasDoc())) throw e;   // another tab made it first
       }
     }
-  }
-  return (buffers[type] = buf);
-}
-
-function noise(type, out, { gain = 1, filters = [] } = {}) {
-  const src = ctx.createBufferSource();
-  src.buffer = noiseBuffer(type);
-  src.loop = true;
-  src.loopStart = Math.random() * 4;
-  let node = src;
-  const made = filters.map(([kind, freq, q = 0.7]) => {
-    const f = ctx.createBiquadFilter();
-    f.type = kind; f.frequency.value = freq; f.Q.value = q;
-    node.connect(f); node = f;
-    return f;
-  });
-  const g = ctx.createGain();
-  g.gain.value = gain;
-  node.connect(g).connect(out);
-  src.start(0, Math.random() * 6);
-  return { src, gain: g, filters: made };
-}
-
-function lfo(param, rate, depth, base) {
-  const o = ctx.createOscillator();
-  const g = ctx.createGain();
-  o.frequency.value = rate;
-  g.gain.value = depth;
-  if (base != null) param.value = base;
-  o.connect(g).connect(param);
-  o.start();
-  return o;
-}
-
-// Repeats fn at a random interval; returns a stopper.
-function every(minMs, maxMs, fn) {
-  let t;
-  let alive = true;
-  const loop = () => {
-    if (!alive) return;
-    fn();
-    t = setTimeout(loop, minMs + Math.random() * (maxMs - minMs));
-  };
-  t = setTimeout(loop, Math.random() * maxMs);
-  return () => { alive = false; clearTimeout(t); };
-}
-
-function burst(out, { type = 'white', dur = 0.02, freq = 3000, q = 1, kind = 'bandpass', level = 0.3, attack = 0.002 }) {
-  const src = ctx.createBufferSource();
-  src.buffer = noiseBuffer(type);
-  const f = ctx.createBiquadFilter();
-  f.type = kind; f.frequency.value = freq; f.Q.value = q;
-  const g = ctx.createGain();
-  const now = ctx.currentTime;
-  g.gain.setValueAtTime(0, now);
-  g.gain.linearRampToValueAtTime(level, now + attack);
-  g.gain.exponentialRampToValueAtTime(0.0001, now + attack + dur);
-  src.connect(f).connect(g).connect(out);
-  src.start(now, Math.random() * 6, attack + dur + 0.05);
-}
-
-function chirp(out) {
-  const o = ctx.createOscillator();
-  const g = ctx.createGain();
-  const now = ctx.currentTime;
-  const base = 2600 + Math.random() * 1800;
-  o.type = 'sine';
-  const notes = 2 + Math.floor(Math.random() * 3);
-  g.gain.setValueAtTime(0, now);
-  for (let i = 0; i < notes; i++) {
-    const t = now + i * 0.13;
-    o.frequency.setValueAtTime(base, t);
-    o.frequency.exponentialRampToValueAtTime(base * (1.25 + Math.random() * 0.3), t + 0.08);
-    g.gain.linearRampToValueAtTime(0.035, t + 0.01);
-    g.gain.linearRampToValueAtTime(0, t + 0.09);
-  }
-  o.connect(g).connect(out);
-  o.start(now);
-  o.stop(now + notes * 0.13 + 0.1);
-}
-
-const BUILD = {
-  white: (out) => { noise('white', out, { gain: 0.35, filters: [['lowpass', 9000]] }); },
-  pink: (out) => { noise('pink', out, { gain: 0.7 }); },
-  brown: (out) => { noise('brown', out, { gain: 0.8 }); },
-  rain: (out) => {
-    noise('pink', out, { gain: 0.55, filters: [['highpass', 500], ['lowpass', 6500]] });
-    noise('brown', out, { gain: 0.25, filters: [['lowpass', 400]] });
-    return [every(15, 90, () => burst(out, { freq: 2500 + Math.random() * 4000, q: 2, level: 0.08 + Math.random() * 0.12, dur: 0.015 }))];
-  },
-  thunder: (out) => {
-    const stops = BUILD.rain(out);
-    stops.push(every(12000, 32000, () => {
-      const src = ctx.createBufferSource();
-      src.buffer = noiseBuffer('brown');
-      const f = ctx.createBiquadFilter();
-      f.type = 'lowpass'; f.frequency.value = 140;
-      const g = ctx.createGain();
-      const now = ctx.currentTime;
-      const len = 4 + Math.random() * 4;
-      g.gain.setValueAtTime(0, now);
-      g.gain.linearRampToValueAtTime(1.6, now + 0.6 + Math.random());
-      g.gain.exponentialRampToValueAtTime(0.001, now + len);
-      src.connect(f).connect(g).connect(out);
-      src.start(now, Math.random() * 4, len + 0.1);
-    }));
-    return stops;
-  },
-  ocean: (out) => {
-    const body = noise('brown', out, { gain: 0.5, filters: [['lowpass', 700]] });
-    const foam = noise('white', out, { gain: 0.04, filters: [['highpass', 2200], ['lowpass', 8000]] });
-    const a = lfo(body.gain.gain, 0.075, 0.45, 0.55);
-    const b = lfo(foam.gain.gain, 0.075, 0.035, 0.04);
-    const c = lfo(body.filters[0].frequency, 0.075, 350, 700);
-    return [() => [a, b, c].forEach((o) => o.stop())];
-  },
-  creek: (out) => {
-    const water = noise('white', out, { gain: 0.16, filters: [['bandpass', 1500, 0.5], ['lowpass', 5000]] });
-    noise('pink', out, { gain: 0.18, filters: [['highpass', 300]] });
-    const stop = every(60, 220, () => {
-      water.filters[0].frequency.setTargetAtTime(900 + Math.random() * 1800, ctx.currentTime, 0.05);
+    const p = chrome.runtime.connect({ name: 'sounds' });
+    await new Promise((resolve) => {
+      p.onMessage.addListener((m) => {
+        if (m?.type === 'error') emit('sound', { error: m.error });
+        // Skip word sent before the hub had our latest wish, so the pill never flickers back.
+        else if (m?.type === 'state' && m.seq >= sent && (m.id !== now.id || m.url !== now.url || m.paused !== now.paused)) {
+          show({ id: m.id, url: m.url, paused: m.paused });
+        }
+        resolve();
+      });
+      p.onDisconnect.addListener(() => { void chrome.runtime.lastError; port = null; resolve(); });
     });
-    return [stop, every(80, 300, () => burst(out, { freq: 1200 + Math.random() * 2500, q: 6, level: 0.05, dur: 0.04 }))];
-  },
-  wind: (out) => {
-    const w = noise('pink', out, { gain: 0.6, filters: [['bandpass', 450, 0.9]] });
-    const a = lfo(w.filters[0].frequency, 0.05, 260, 450);
-    const b = lfo(w.gain.gain, 0.09, 0.3, 0.55);
-    return [() => [a, b].forEach((o) => o.stop())];
-  },
-  forest: (out) => {
-    const stops = BUILD.wind(out);
-    stops.push(every(1800, 6000, () => chirp(out)));
-    return stops;
-  },
-  fire: (out) => {
-    noise('brown', out, { gain: 0.6, filters: [['lowpass', 450]] });
-    noise('pink', out, { gain: 0.05, filters: [['highpass', 1800]] });
-    return [
-      every(40, 260, () => burst(out, { freq: 2000 + Math.random() * 3000, q: 0.8, level: 0.15 + Math.random() * 0.3, dur: 0.006 })),
-      every(800, 3000, () => burst(out, { type: 'pink', freq: 600, q: 0.6, level: 0.35, dur: 0.12, attack: 0.01 })),
-    ];
-  },
-  train: (out) => {
-    const hum = noise('brown', out, { gain: 0.65, filters: [['lowpass', 260]] });
-    const sway = lfo(hum.gain.gain, 0.2, 0.08, 0.65);
-    noise('pink', out, { gain: 0.07, filters: [['bandpass', 1200, 0.5]] });
-    let beat = 0;
-    const id = setInterval(() => {
-      const accent = beat % 4 < 2;
-      burst(out, { type: 'brown', kind: 'lowpass', freq: 380, level: accent ? 0.9 : 0.5, dur: 0.09, attack: 0.004 });
-      beat++;
-    }, 210);
-    return [() => { clearInterval(id); sway.stop(); }];
-  },
-  binaural: (out) => {
-    const merger = ctx.createChannelMerger(2);
-    const l = ctx.createOscillator();
-    const r = ctx.createOscillator();
-    l.frequency.value = 200; r.frequency.value = 210;   // 10 Hz alpha beat
-    const g = ctx.createGain();
-    g.gain.value = 0.12;
-    l.connect(merger, 0, 0); r.connect(merger, 0, 1);
-    merger.connect(g).connect(out);
-    l.start(); r.start();
-    noise('pink', out, { gain: 0.12, filters: [['lowpass', 1200]] });
-    return [() => { l.stop(); r.stop(); }];
-  },
-};
-
-function fadeTo(v, secs = 1.2) {
-  const now = ctx.currentTime;
-  master.gain.cancelScheduledValues(now);
-  master.gain.setValueAtTime(master.gain.value, now);
-  master.gain.linearRampToValueAtTime(v, now + secs);
+    port = p;
+  })().finally(() => { linking = null; }));
 }
 
-export async function play(id, url) {
-  audio();
-  await stop(0.6);
-  const bus = ctx.createGain();
-  bus.connect(master);
-  let stops = [];
-  let el;
-  if (id === 'custom') {
-    el = new Audio(url || settings.sound.customUrl);
-    el.crossOrigin = 'anonymous';
-    el.loop = true;
-    try {
-      ctx.createMediaElementSource(el).connect(bus);
-    } catch {
-      el.volume = settings.sound.volume;
-    }
-    el.play().catch(() => emit('sound', { error: 'That URL could not be played.' }));
-  } else {
-    stops = BUILD[id]?.(bus) || [];
+// Sends what this tab wants playing. If the document went away (Chrome closes it after 30 s of silence), it is made again.
+async function want(next, fade) {
+  if (next) show(next);
+  const seq = ++sent;
+  await link(!!now.id);
+  port?.postMessage({ type: 'set', seq, ...now, volume: settings.sound.volume, fade });
+}
+
+// ---------- bridge page: the page itself ----------
+engine.onError((e) => emit('sound', e));
+
+async function startHere(id, url, fade) {
+  held = false;
+  await engine.start(id, url, { vol: settings.sound.volume, fade });
+  if (await engine.held()) {
+    held = true;
+    emit('sound', { playing: id });
   }
-  active = { id, bus, stops, el };
-  paused = false;
+}
+async function unhold() {
+  held = false;
+  held = await engine.held();
+  emit('sound', { playing: now.id });
+}
+// After a reload the browser may hold audio back until the first click or key; any one brings it back.
+function wake(e) {
+  if (held && !e.target.closest?.('.sp-toggle')) unhold();   // the pill's own button resumes it itself
+}
+if (!offscreen) ['pointerdown', 'keydown'].forEach((t) => addEventListener(t, wake, true));
+
+// ---------- the dashboard's calls ----------
+export async function play(id, url, { fade = 1.6 } = {}) {
+  url = id === 'custom' ? url || settings.sound.customUrl : '';
   settings.sound.last = id;
   saveSettings();
-  fadeTo(settings.sound.volume, 1.6);
-  emit('sound', { playing: id });
+  if (offscreen) return want({ id, url, paused: false }, fade);
+  show({ id, url, paused: false });
+  return startHere(id, url, fade);
 }
 
 export function stop(secs = 1.2) {
-  if (!active) return Promise.resolve();
-  const was = active;
-  paused = false;
-  if (ctx?.state === 'suspended') ctx.resume();
-  active = null;
-  fadeTo(0, secs);
-  emit('sound', { playing: null });
-  return new Promise((resolve) => setTimeout(() => {
-    was.stops.forEach((s) => s());
-    was.el?.pause();
-    was.bus.disconnect();
-    resolve();
-  }, secs * 1000 + 30));
+  if (!now.id) return Promise.resolve();
+  held = false;
+  if (offscreen) return want({ id: null, url: '', paused: false }, secs);
+  show({ id: null, url: '', paused: false });
+  return engine.stop(secs);
 }
 
 export function setVolume(v) {
   settings.sound.volume = v;
   saveSettings();
-  if (active && ctx) fadeTo(v, 0.15);
-  if (active?.el && !active.el.srcObject) active.el.volume = v;
+  if (offscreen) { if (now.id) want(); } else engine.setVolume(v);
 }
 
-export const playing = () => active?.id || null;
-export const isPaused = () => paused;
+export const playing = () => now.id;
+export const isPaused = () => now.paused || held;
+
 // Pause keeps the soundscape loaded (and the pill in place); stop() ends it.
 export function togglePause() {
-  if (!ctx || !active) return;
-  paused = !paused;
-  if (paused) { ctx.suspend(); active.el?.pause(); } else { ctx.resume(); active.el?.play().catch(() => {}); }
-  emit('sound', { playing: active.id });
+  if (!now.id) return;
+  if (offscreen) { want({ paused: !now.paused }); return; }
+  if (held) { unhold(); return; }
+  const paused = !now.paused;
+  show({ paused });
+  if (paused) engine.pause();
+  else if (engine.state().id === now.id) engine.resume();
+  else startHere(now.id, now.url, 0.6);   // restored paused after a reload: nothing was loaded yet
 }
-export const sceneLabel = (id) => (id === 'custom' ? 'Custom' : SCENES.find((s) => s.id === id)?.label || id);
+
+// On load: show what is already playing (extension), or pick up what this tab played before it reloaded.
+export async function restoreSounds() {
+  const saved = JSON.parse(sessionStorage.getItem(KEY) || 'null');
+  const reload = performance.getEntriesByType('navigation')[0]?.type === 'reload';
+  if (offscreen) await link(false);
+  if (now.id) return;
+  if (!saved?.id || !reload) { sessionStorage.removeItem(KEY); return; }
+  if (saved.paused) show({ ...saved });
+  else await play(saved.id, saved.url, { fade: 0.4 });
+}
