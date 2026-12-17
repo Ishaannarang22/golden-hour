@@ -541,6 +541,37 @@ export const TESTS = [
     await until(() => $('.agenda').classList.contains('off'), 'hidden when switched off');
   }],
 
+  ['Table and board cards: agent text stays text, a board click tells the agent', async () => {
+    const store = await modules('store');
+    const now = new Date().toISOString();
+    const evil = '<img src=x onerror="window.__pwned=1">';
+    const ops = [];
+    const off = store.on('op', (op) => ops.push(op));
+    store.replaceData({ ...store.data, cards: [
+      { id: 't', agent: 'QA', title: 'Deadlines', kind: 'table', place: 'stack', columns: ['Task', 'Due', 'Hours'], rows: [['Ship', 'Fri', '2'], [evil, 'Mon', '1.5']], createdAt: now, updatedAt: now },
+      { id: 'w', agent: 'QA', title: 'Work', kind: 'board', place: 'stack', createdAt: now, updatedAt: now,
+        columns: [{ id: 'todo', title: 'Not started', items: [{ id: 'x', text: evil, sub: 'Due Fri' }] }, { id: 'done', title: 'Done', items: [] }] },
+    ] });
+    const table = await until(() => $('.acard[data-id="t"] .ac-table'), 'table card');
+    expect($$('th', table).map((th) => th.textContent).join() === 'Task,Due,Hours', 'header row');
+    expect($$('tbody td', table)[3].textContent === evil, 'a cell shows markup as text');
+    expect($$('.num', table).length === 3, 'a column of numbers lines up right');
+    const item = $('.acard[data-id="w"] .ac-item');
+    expect(item.textContent.includes(evil) && item.textContent.includes('Due Fri'), 'a board item shows markup as text');
+    expect(!$('.acard img') && !w.__pwned, 'no image element is created');
+    expect($$('.acard[data-id="w"] .ac-count').map((c) => c.textContent).join() === '1,0', 'each column counts its items');
+    click(item);
+    const op = await until(() => ops.find((o) => o.eventType === 'click'), 'click sent');
+    expect(op.type === 'card.event' && op.cardId === 'w' && op.columnId === 'todo' && op.itemId === 'x', `click op, got ${JSON.stringify(op)}`);
+    off();
+    // A card that changes in place keeps its element and crossfades its content.
+    const el = $('.acard[data-id="t"]');
+    store.replaceData({ ...store.data, cards: store.data.cards.map((c) => (c.id === 't' ? { ...c, rows: [...c.rows, ['Plan', 'Tue', '3']] } : c)) });
+    await until(() => $$('.acard[data-id="t"] > .ac-table-wrap tbody tr').length === 3, 'updated table');
+    expect($('.acard[data-id="t"]') === el && el.classList.contains('swap'), 'same card, content swapped in place');
+    store.replaceData({ ...store.data, cards: [] });
+  }],
+
   ['No uncaught errors during the whole run', async () => {
     const errors = (w.__ghErrors || []).filter((e) => !/AudioContext|play\(\) failed|NotAllowedError/i.test(e));
     expect(!errors.length, `Errors: ${errors.join(' | ')}`);

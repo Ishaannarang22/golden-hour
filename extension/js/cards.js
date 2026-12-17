@@ -106,8 +106,40 @@ function htmlFrame(card) {
   return iframe;
 }
 
+// Agent text in tables and boards is only ever set as text (h() makes text nodes), never as HTML.
+const NUM = /^[-+\u2212]?[$\u20ac\u00a3\u00a5]?\d[\d,.]*\s?(%|[kKmMbB])?$/;
+function tableEl(card) {
+  const cols = card.columns || [];
+  const rows = card.rows || [];
+  const num = cols.map((_, j) => rows.some((r) => r[j] != null && r[j] !== '') && rows.every((r) => r[j] == null || r[j] === '' || NUM.test(String(r[j]).trim())));
+  const cell = (tag, j, text) => h(tag, { class: num[j] ? 'num' : '' }, text ?? '');
+  return h('div', { class: 'ac-table-wrap' }, h('table', { class: 'ac-table' },
+    h('thead', {}, h('tr', {}, ...cols.map((c, j) => cell('th', j, c)))),
+    h('tbody', {}, ...rows.map((r, i) => h('tr', { style: { '--i': i } }, ...cols.map((_, j) => cell('td', j, r[j])))))));
+}
+
+function boardEl(card) {
+  const cols = card.columns || [];
+  const pick = (col, ci, it, ii, btn) => {
+    btn.classList.remove('sent');
+    void btn.offsetWidth;
+    btn.classList.add('sent');
+    send(card, { eventType: 'click', columnId: String(col.id ?? ci), itemId: String(it.id ?? ii) });
+  };
+  return h('div', { class: 'ac-board' }, h('div', { class: 'ac-cols', style: { '--cols': cols.length } }, ...cols.map((col, ci) => {
+    const items = col.items || [];
+    return h('section', { class: 'ac-col' },
+      h('header', {}, h('span', { class: 'ac-col-title' }, col.title ?? ''), h('span', { class: 'ac-count' }, items.length)),
+      h('ul', {}, ...items.map((it, ii) => h('li', {}, h('button', { class: 'ac-item', style: { '--i': ci + ii }, onclick: (e) => pick(col, ci, it, ii, e.currentTarget) },
+        h('span', {}, it.text ?? ''), it.sub ? h('span', { class: 'ac-sub' }, it.sub) : ''))),
+      items.length ? '' : h('li', { class: 'ac-empty' })));
+  })));
+}
+
 function content(card) {
   switch (card.kind) {
+    case 'table': return tableEl(card);
+    case 'board': return boardEl(card);
     case 'list': return h('ul', { class: 'ac-list' }, ...(card.items || []).map((it) => {
       const hasCheck = it.done != null;
       const check = hasCheck ? h('button', { class: `check ${it.done ? 'on' : ''}`, onclick: () => send(card, { eventType: 'check', itemId: it.id, value: !it.done }) }, iconEl('check')) : '';
@@ -127,7 +159,7 @@ function content(card) {
   }
 }
 
-function cardEl(card, { compact = false } = {}) {
+export function cardEl(card, { compact = false } = {}) {
   const accent = PALETTE[card.accent] || 'transparent';
   const reply = card.reply ? (() => {
     const input = h('input', { class: 'field', placeholder: card.reply.placeholder || 'Reply' });
@@ -159,12 +191,30 @@ function tileEl(card) {
     h('span', { class: 'big' }, `${card.value ?? card.text ?? ''}${card.unit || ''}`), card.label || card.title || '');
 }
 
-// Reuse an element when its card hasn't changed, so HTML frames keep their state.
+// Reduce motion and low performance turn card (and view) motion into plain fades.
+const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+const calm = () => document.body.classList.contains('fades');
+function motion() { document.body.classList.toggle('fades', settings.appearance.lowPerformance || reduced.matches); }
+
+// A card that changes while on screen keeps its place: the old content fades out over the new one
+// and the card eases to its new height, instead of jumping.
+function morph(el, next) {
+  const from = el.offsetHeight;
+  const ghost = !el.querySelector('iframe') && h('div', { class: 'ac-ghost', 'aria-hidden': 'true' }, ...el.childNodes);
+  el.className = `${next.className} swap`;
+  el.setAttribute('style', next.getAttribute('style') || '');
+  el.replaceChildren(...next.childNodes, ghost || '');
+  if (ghost) setTimeout(() => ghost.remove(), 450);
+  if (!calm() && el.offsetHeight !== from) el.animate([{ height: `${from}px`, overflow: 'hidden' }, { height: `${el.offsetHeight}px`, overflow: 'hidden' }], { duration: 380, easing: 'cubic-bezier(0.22, 0.7, 0.18, 1)' });
+}
+
+// Reuse an element when its card hasn't changed, so HTML frames keep their state; morph it when it has.
 function keyed(card, make) {
   const sig = JSON.stringify(card) + (card.kind === 'html' && !inExtension ? String(!!frameDoc) : '');
   const prev = rendered.get(card.id);
   if (prev && prev.sig === sig) return prev.el;
   const el = make(card);
+  if (prev?.el.isConnected && prev.el.tagName === el.tagName) { morph(prev.el, el); rendered.set(card.id, { el: prev.el, sig }); return prev.el; }
   rendered.set(card.id, { el, sig });
   return el;
 }
@@ -231,8 +281,10 @@ export function initCards() {
     if (msg.type === 'gh-action') { send(f.card, { eventType: 'action', action: msg.action, value: msg.value }); toast(`Sent to ${f.card.agent}`); }
   });
 
+  motion();
+  reduced.addEventListener('change', motion);
   render();
   on('data', render);
-  on('settings', render);
+  on('settings', () => { motion(); render(); });
   setInterval(render, 30_000);   // showAt / expiresAt
 }
