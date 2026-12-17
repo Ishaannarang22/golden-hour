@@ -46,6 +46,7 @@ export function tintFromImage(url) {
 }
 
 function systemDark() { return matchMedia('(prefers-color-scheme: dark)').matches; }
+const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 
 export function apply() {
   const a = settings.appearance;
@@ -60,6 +61,8 @@ export function apply() {
   root.setProperty('--display', FONTS[a.font]?.display || FONTS.classic.display);
   body.toggle('labels-hover', a.labels === 'hover');
   body.toggle('low-perf', a.lowPerformance);
+  // Reduce motion and low performance turn motion into plain fades, everywhere on the page, from the start.
+  body.toggle('fades', a.lowPerformance || reduced.matches);
   body.remove('contrast-low', 'contrast-high');
   if (a.contrast !== 'off') body.add(`contrast-${a.contrast}`);
 }
@@ -69,4 +72,5 @@ export function initAppearance() {
   on('settings', apply);
   on('photo', (p) => { if (settings.appearance.theme === 'photo') tintFromImage(p.preview); });
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', apply);
+  reduced.addEventListener('change', apply);
 }

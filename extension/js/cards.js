@@ -2,12 +2,11 @@
 // HTML cards run in a sandboxed frame (card.html) with the design kit loaded.
 import { settings, data, mutate, on } from './store.js';
 import { h, iconEl, escapeHtml, toast, setOpen } from './ui.js';
-import { inView } from './views.js';
 
 const PALETTE = { sage: '#8fb39a', sun: '#f3c58f', sky: '#a9cbe0', rose: '#f3a5a5', sand: '#d9c7a7' };
 const SERIES = ['#cde4d2', '#f3c58f', '#a9cbe0'];
 const rendered = new Map();   // id -> { el, sig }
-const frames = new Map();     // contentWindow -> { card, iframe }
+let away = new Set();         // ids of the cards a view is showing (views.js)
 let stackEl;
 let tilesEl;
 let centerEl;
@@ -103,7 +102,6 @@ function htmlFrame(card) {
   else if (frameDoc) iframe.srcdoc = frameDoc;
   else return h('div', { class: 'ac-sub' }, 'Loading\u2026');
   if (card.height) iframe.style.height = `${card.height}px`;
-  iframe.addEventListener('load', () => frames.set(iframe.contentWindow, { card, iframe }));
   return iframe;
 }
 
@@ -192,18 +190,20 @@ function tileEl(card) {
     h('span', { class: 'big' }, `${card.value ?? card.text ?? ''}${card.unit || ''}`), card.label || card.title || '');
 }
 
-// Reduce motion and low performance turn card (and view) motion into plain fades.
-const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+// Reduce motion and low performance turn card (and view) motion into plain fades (body.fades, set in appearance.js).
 const calm = () => document.body.classList.contains('fades');
-function motion() { document.body.classList.toggle('fades', settings.appearance.lowPerformance || reduced.matches); }
 
 // A card that changes while on screen keeps its place: the old content fades out over the new one
-// and the card eases to its new height, instead of jumping.
+// and the card eases to its new height, instead of jumping. It takes all of the new card's attributes
+// (a tile's tooltip, say) but keeps the classes of a fade it is in the middle of.
+const MOTION = ['view-piece', 'view-hide', 'leaving'];
 function morph(el, next) {
   const from = el.offsetHeight;
   const ghost = !el.querySelector('iframe') && h('div', { class: 'ac-ghost', 'aria-hidden': 'true' }, ...el.childNodes);
-  el.className = `${next.className} swap`;
-  el.setAttribute('style', next.getAttribute('style') || '');
+  const held = MOTION.filter((c) => el.classList.contains(c));
+  for (const { name } of [...el.attributes]) if (!next.hasAttribute(name)) el.removeAttribute(name);
+  for (const { name, value } of next.attributes) el.setAttribute(name, value);
+  el.classList.add('swap', ...held);
   el.replaceChildren(...next.childNodes, ghost || '');
   if (ghost) setTimeout(() => ghost.remove(), 450);
   if (!calm() && el.offsetHeight !== from) el.animate([{ height: `${from}px`, overflow: 'hidden' }, { height: `${el.offsetHeight}px`, overflow: 'hidden' }], { duration: 380, easing: 'cubic-bezier(0.22, 0.7, 0.18, 1)' });
@@ -222,8 +222,13 @@ export function keyed(card, make, cache = rendered) {
 
 // ---------- regions ----------
 // Cards shown in a view leave their usual place while it lasts.
+export function setAway(ids) {
+  away = ids;
+  render();
+}
+
 export function render() {
-  const cards = (data.cards || []).filter((c) => visible(c) && !inView(c.id));
+  const cards = (data.cards || []).filter((c) => visible(c) && !away.has(c.id));
   const by = (p) => cards.filter((c) => (c.place || 'stack') === p);
   const rank = { high: 0, normal: 1, low: 2 };
   const stack = by('stack').sort((a, b) => rank[a.priority || 'normal'] - rank[b.priority || 'normal'] || new Date(b.updatedAt) - new Date(a.updatedAt));
@@ -270,23 +275,20 @@ export function initCards() {
   sheetEl.addEventListener('click', (e) => { if (e.target === sheetEl) setOpen(sheetEl, false); });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !sheetEl.hidden) setOpen(sheetEl, false); });
 
-  // Messages from sandboxed HTML cards.
+  // Messages from sandboxed HTML cards, wherever the card is (stack, center, sheet or a view). The frame is found
+  // on the page, not on load: in the extension its first message can come before its load event.
   addEventListener('message', (e) => {
-    const f = frames.get(e.source) || [...rendered.values()].map((r) => r.el.querySelector?.('iframe')).filter(Boolean)
-      .map((iframe) => ({ iframe, card: (data.cards || []).find((c) => c.id === iframe.closest('.acard')?.dataset.id) }))
-      .find((x) => x.iframe.contentWindow === e.source);
-    if (!f?.card) return;
-    frames.set(e.source, f);
+    const iframe = [...document.querySelectorAll('iframe.ac-frame')].find((x) => x.contentWindow === e.source);
+    const card = iframe && (data.cards || []).find((c) => c.id === iframe.closest('.acard')?.dataset.id);
+    if (!card) return;
     const msg = e.data || {};
-    if (msg.type === 'gh-ready') e.source.postMessage({ type: 'gh-render', cardId: f.card.id, html: f.card.html, css: kitCss }, '*');
-    if (msg.type === 'gh-size' && !f.card.height) f.iframe.style.height = `${Math.min(msg.height + 2, f.card.place === 'overlay' ? 2000 : 420)}px`;
-    if (msg.type === 'gh-action') { send(f.card, { eventType: 'action', action: msg.action, value: msg.value }); toast(`Sent to ${f.card.agent}`); }
+    if (msg.type === 'gh-ready') e.source.postMessage({ type: 'gh-render', cardId: card.id, html: card.html, css: kitCss }, '*');
+    if (msg.type === 'gh-size' && !card.height) iframe.style.height = `${Math.min(msg.height + 2, card.place === 'overlay' ? 2000 : 420)}px`;
+    if (msg.type === 'gh-action') { send(card, { eventType: 'action', action: msg.action, value: msg.value }); toast(`Sent to ${card.agent}`); }
   });
 
-  motion();
-  reduced.addEventListener('change', motion);
   render();
   on('data', render);
-  on('settings', () => { motion(); render(); });
+  on('settings', render);
   setInterval(render, 30_000);   // showAt / expiresAt
 }
