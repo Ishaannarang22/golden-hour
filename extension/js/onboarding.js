@@ -551,7 +551,8 @@ const SCENES = {
         list = routineList(r.items, { manage: false });
         for (const el of [live, prompt, steps]) el.classList.add('arrived');
         live.replaceChildren(h('span', { class: 'ob-beacon' }), h('div', { class: 'ob-live-body' }, h('b', { class: 'ob-live-title' }), list));
-        setTimeout(() => done.scrollIntoView({ block: 'nearest', behavior: calm() ? 'auto' : 'smooth' }), 700);   // once the prompt has made room
+        // The scene now fits (see .ob-s-hand in app.css); on a very small window, show Done with room below it.
+        setTimeout(() => stage.scrollTo({ top: stage.scrollHeight, behavior: calm() ? 'auto' : 'smooth' }), 700);
       }
       const n = r.items.length;
       live.querySelector('.ob-live-title').textContent = `${r.owner || 'Your agent'} set up a routine of ${n} ${n === 1 ? 'item' : 'items'}`;

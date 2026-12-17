@@ -1461,6 +1461,69 @@ export const TESTS = [
     expect(!w.localStorage.getItem('gh.opQueue') && data, 'nothing left waiting');
   }],
 
+  ['Onboarding at 1280x720: no scene scrolls; the address box comes at once, and a local address says it only works here', async () => {
+    const store = await modules('store');
+    store.saveSettings({ appearance: { ...store.settings.appearance, lowPerformance: false }, show: { ...store.settings.show, transit: false }, onboarding: { done: false, started: true, step: 1, agent: 'tools', publicUrl: '' } });
+    await load();
+    frame.style.width = '1280px'; frame.style.height = '720px';
+    const fits = async (what) => {
+      await sleep(1100);
+      d.getAnimations().filter((a) => a.timeline === d.timeline && a.effect?.getTiming().iterations !== Infinity).forEach((a) => a.finish());
+      const s = $('.ob-stage');
+      expect(s.scrollHeight <= s.clientHeight + 1, `${what} fits without scrolling, ${s.scrollHeight - s.clientHeight}px over`);
+    };
+    try {
+      await until(() => $('.ob-s-screen') && !$('.ob-scene.leaving'), 'your screen');
+      await fits('Your screen');
+      click('.ob-cta');
+      await until(() => $('.ob-s-look') && !$('.ob-scene.leaving'), 'make it yours');
+      click('.ob-cta');
+      await until(() => $('.ob-panel.is-ok') && !$('.ob-scene.leaving'), 'bring your agent, with the bridge', 8000);
+      await sleep(1100);
+      click(byText('.ob-form', 'Commands'));
+      const pub = $('.ob-pub');
+      const t = pub.getAnimations()[0]?.effect.getComputedTiming();
+      expect(!pub.hidden && t && t.delay === 0 && t.duration <= 600, `the address box comes in at once, delay ${t?.delay} for ${t?.duration}`);
+      await fits('Commands');
+      type($('input', pub), 'not an address');
+      await until(() => $('.ob-msg', pub).textContent.startsWith('Use the https address'), 'a bad address');
+      await fits('Commands with a message');
+      type($('input', pub), 'http://localhost:7788');
+      await until(() => $('.ob-msg.ok', pub)?.textContent === 'Saved. This address works only for an agent on this computer.', 'a local address says it works only here');
+      type($('input', pub), 'https://sams-mac.example.ts.net');
+      await until(() => $('.ob-msg.ok', pub)?.textContent === 'Saved. Your agent reaches this bridge there.', 'a public one reaches the agent');
+    } finally { frame.style.width = '1440px'; frame.style.height = '900px'; }
+  }],
+
+  ['Onboarding: when the routine arrives the headline stays whole, a long routine scrolls in its panel, and Done sits clear of the edge', async () => {
+    const items = (n) => Array.from({ length: n }, (_, i) => routineItem(`i${i}`, `${(i * 7) % 60} ${7 + (i % 12)} * * 1-5`, `Item ${i + 1}: meetings, the top three and anything urgent`));
+    const box = (el) => el.getBoundingClientRect();
+    try {
+      for (const [width, height, n] of [[1280, 720, 5], [1440, 900, 8], [1440, 900, 20]]) {
+        const store = await modules('store');
+        store.saveSettings({ appearance: { ...store.settings.appearance, lowPerformance: true }, onboarding: { done: false, started: true, step: 5, agent: 'tools', publicUrl: '' } });
+        w.__ghBridge.start();
+        await load();
+        frame.style.width = `${width}px`; frame.style.height = `${height}px`;
+        const text = await until(() => $('.ob-s-hand .ob-prompt-text')?.textContent.includes('check_in') && !$('.ob-scene.leaving') && $('.ob-prompt-text'), 'hand it to your agent', 8000);
+        text.textContent = 'The real prompt runs to about a hundred lines. '.repeat(120);
+        w.__ghBridge.setRoutine(items(n), 'ChatGPT');
+        await until(() => $$('.ob-live .rt-item').length === n, `${n} items arrive`);
+        await sleep(1600);
+        d.getAnimations().filter((a) => a.timeline === d.timeline && a.effect?.getTiming().iterations !== Infinity).forEach((a) => a.finish());
+        await sleep(800);
+        const stage = $('.ob-stage');
+        const h1 = $('.ob-s-hand h1');
+        const done = byText('.ob-cta', 'Done');
+        const list = $('.ob-live .rt-list');
+        const at = `${width}x${height}, ${n} items`;
+        expect(box(h1).top >= box(stage).top - 0.5, `${at}: the headline is whole, its top at ${Math.round(box(h1).top)} under ${Math.round(box(stage).top)}`);
+        expect(box(done).top >= 0 && w.innerHeight - box(done).bottom >= 24, `${at}: Done sits clear of the edge, ${Math.round(w.innerHeight - box(done).bottom)}px above it`);
+        if (n >= 8) expect(list.scrollHeight > list.clientHeight + 20 && getComputedStyle(list).overflowY === 'auto', `${at}: the routine scrolls in its own panel`);
+      }
+    } finally { frame.style.width = '1440px'; frame.style.height = '900px'; }
+  }],
+
   ['Onboarding: Run setup again from Settings; people with a name from before never see it', async () => {
     w.__ghBridge.stop();
     localStorage.clear();
