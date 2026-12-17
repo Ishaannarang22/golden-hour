@@ -52,7 +52,7 @@ body.focus-mode #scrim { background: rgba(0, 0, 0, 0.26); }
 /* ---------- Layout ---------- */
 #app {
   position: fixed; inset: 0; z-index: 2;
-  display: grid; grid-template-rows: auto 1fr auto;
+  display: grid; grid-template-rows: auto 1fr auto; grid-template-columns: minmax(0, 1fr);   /* a wide table scrolls in its card, never widens the page */
   padding: 22px 26px 20px;
   text-shadow: var(--shadow-text);
   transition: opacity var(--slow) var(--ease);
@@ -752,6 +752,7 @@ body.focus-mode .card-stack, body.focus-mode .ac-pills { opacity: 0; pointer-eve
 /* Tables and boards: hairlines and washes follow the card's text color, so they read on dark and light panels */
 .acard { --hair: color-mix(in srgb, currentColor 13%, transparent); --wash: color-mix(in srgb, currentColor 7%, transparent); }
 .ac-table-wrap, .ac-board { max-height: 320px; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--hair) transparent; }
+.ac-table-wrap.more { mask-image: linear-gradient(to left, transparent, #000 56px); }
 .sheet-inner :is(.ac-table-wrap, .ac-board) { max-height: 62vh; }
 .ac-table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
 /* Headers stay in place; rows and items fade out as they slide under one, so the header is the card's own glass in every theme */

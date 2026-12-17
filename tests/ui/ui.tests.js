@@ -908,6 +908,35 @@ export const TESTS = [
     }
   }],
 
+  ['A wide table stays inside the screen: it scrolls in its card and the clock stays centered', async () => {
+    const store = await modules('store');
+    const wide = (id, n) => card(id, { kind: 'table', columns: ['Task', 'Owner', 'Due date', 'Status', 'Estimate', 'Reviewer', 'Priority', 'Area'].slice(0, n),
+      rows: [['Ship the second version', 'Sam Rivera', 'Friday at 5 PM', 'In progress', '12 hours', 'Ana Lopez', 'High', 'Product'].slice(0, n),
+        ['Press note for the launch', 'Ana Lopez', 'Monday morning', 'Not started', '3.5 hours', 'Sam Rivera', 'Medium', 'Marketing'].slice(0, n)] });
+    const box = (el) => el.getBoundingClientRect();
+    const check = async (layout, cards) => {
+      store.replaceData({ ...store.data, cards: [wide('w8', 8), wide('w6', 6)], view: view({ id: layout, layout, cards, keep: ['clock', 'greeting'] }) });
+      await until(() => d.body.classList.contains(`view-${layout}`) && $$('.view .acard').length === cards.length, `the ${layout} view`);
+      await sleep(1000);
+      d.getAnimations().filter((a) => a.effect?.getTiming().iterations !== Infinity).forEach((a) => a.finish());
+      const vw = w.innerWidth;
+      for (const el of [$('.region.center'), $('.view'), ...$$('.view .acard'), $('.top-right')]) {
+        expect(box(el).left >= -0.5 && box(el).right <= vw + 0.5, `${layout}: ${el.className.split(' ')[0]} stays in the window, got ${Math.round(box(el).left)} to ${Math.round(box(el).right)} of ${vw}`);
+      }
+      const clock = box($('#clock-wrap'));
+      expect(Math.abs(clock.left + clock.width / 2 - vw / 2) < 2, `${layout}: the clock stays centered, ${Math.round(clock.left + clock.width / 2)} of ${vw}`);
+      const wrap = $('.view .acard[data-id="w8"] .ac-table-wrap');
+      expect(wrap.scrollWidth > wrap.clientWidth, `${layout}: the table scrolls inside its card`);
+    };
+    try {
+      await check('normal', ['w8']);
+      await check('columns', ['w8', 'w6']);
+    } finally {
+      store.replaceData({ ...store.data, cards: [], view: null });
+      await until(() => !d.body.classList.contains('viewing'), 'view over').catch(() => {});
+    }
+  }],
+
   ['Low performance turns a view into plain fades', async () => {
     const store = await modules('store');
     const { settings, saveSettings } = store;
