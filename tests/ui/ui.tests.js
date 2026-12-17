@@ -45,6 +45,25 @@ const card = (id, extra) => {
 const view = (extra, ms = 3_600_000) => ({ id: 'v', title: '', layout: 'single', cards: [], keep: ['clock'], agent: 'QA',
   startedAt: new Date().toISOString(), until: new Date(Date.now() + ms).toISOString(), ...extra });
 function closeAll() { key('Escape'); d.body.dispatchEvent(new w.PointerEvent('pointerdown', { bubbles: true })); }
+// The pretend bridge in stubs.js: switched on, then the page reloads and finds it the way it finds a real one.
+async function withBridge(opts) {
+  w.__ghBridge.start(opts);
+  await load();
+  await until(() => w.__ghBridge.connected, 'connected to the pretend bridge');
+  return w.__ghBridge;
+}
+async function agentsSection() {
+  if (!$('#settings.open')) click('.settings-btn');
+  await until(() => $('#settings.open'), 'settings open');
+  click('#settings nav [data-s="agents"]');
+  await until(() => $('.settings-body h2')?.textContent === 'Agents', 'the Agents section');
+}
+const routineItem = (id, when, what, enabled = true) => ({ id, when, what, enabled, createdAt: Date.now(), handedAt: 0 });
+const ROUTINE = [
+  routineItem('morning', '30 7 * * 1-5', 'Morning update: meetings and the top three'),
+  routineItem('board', '*/30 9-17 * * 1-5', 'Work board next to the top three'),
+  routineItem('week', '0 18 * * 0', 'Week ahead <img src=x onerror="window.__pwned=1">', false),
+];
 function expect(cond, msg) { if (!cond) throw new Error(msg); }
 
 async function load() {
@@ -671,6 +690,147 @@ export const TESTS = [
     await until(() => !d.body.classList.contains('viewing'), 'back to the dashboard');
     const s = await modules('store');
     s.replaceData({ ...s.data, cards: [] });
+  }],
+
+  ['Settings > Agents: without a bridge, a calm line leads to Connections', async () => {
+    await agentsSection();
+    const off = await until(() => byText('.settings-body .rt-empty', "Your bridge isn't connected"), 'the calm line');
+    expect(!$('.settings-body .wishes') && !$('.settings-body .pr') && !$('.settings-body .rt-list'), 'no dead form');
+    click(byText('.btn', 'Open Connections', off));
+    await until(() => $('#settings nav [data-s="connections"]').classList.contains('on') && $('.settings-body h2').textContent === 'Connections', 'Connections');
+    key('Escape');
+    await until(() => $('#settings').hidden, 'settings closed', 2000);
+  }],
+
+  ['Settings > Agents: the routine reads in plain words; pause and delete reach the bridge', async () => {
+    const b = await withBridge({ state: { routine: { owner: 'ChatGPT', items: ROUTINE, lastCheckIn: Date.now() - 600_000, staleSince: 0 } } });
+    await agentsSection();
+    const row = (id) => $(`.settings-body .rt-item[data-id="${id}"]`);
+    await until(() => $$('.settings-body .rt-item').length === 3, 'three rows');
+    expect($('.rt-head').textContent.includes('ChatGPT keeps your routine') && $('.rt-head').textContent.includes('Last check-in'), `owner and check-in, got ${$('.rt-head').textContent}`);
+    expect($('.rt-when', row('morning')).textContent.startsWith('Weekdays at 7:30 AM') && $('.rt-what', row('morning')).textContent === 'Morning update: meetings and the top three', 'the morning row');
+    expect($('.rt-when', row('board')).textContent.startsWith('Weekdays, every 30 minutes from 9:00 AM to 5:30 PM'), `the board row, got ${$('.rt-when', row('board')).textContent}`);
+    expect(row('week').classList.contains('paused') && !$('.switch', row('week')).checked, 'a paused item reads paused');
+    expect($('.rt-what', row('week')).textContent.includes('<img') && !$('.settings-body img') && !w.__pwned, 'agent text stays text');
+    expect($('.rt-late').hidden && $('.rt-empty').hidden, 'nothing overdue, not empty');
+    expect(!byText('.toast', 'keeps your routine'), 'no owner toast on page load');
+    const morning = row('morning');
+    click($('.switch', morning));
+    await until(() => b.ops.some((o) => o.type === 'routine.pause' && o.id === 'morning' && o.enabled === false), 'pause op');
+    await until(() => b.state.routine.items.find((x) => x.id === 'morning').enabled === false, 'paused on the bridge');
+    expect(row('morning') === morning && morning.classList.contains('paused'), 'the same row quiets down');
+    click($('.switch', morning));
+    await until(() => b.ops.some((o) => o.type === 'routine.pause' && o.id === 'morning' && o.enabled === true) && !morning.classList.contains('paused'), 'resumed');
+    const board = row('board');
+    click($('.icon-btn', board));
+    await until(() => b.ops.some((o) => o.type === 'routine.delete' && o.id === 'board'), 'delete op');
+    expect(board.classList.contains('leaving'), 'the row leaves gracefully');
+    await until(() => !board.isConnected && !b.state.routine.items.some((x) => x.id === 'board'), 'gone here and on the bridge');
+    expect(byText('.toast', 'Deleted'), 'a note on delete');
+    const { settings, saveSettings } = await modules('store');
+    saveSettings({ clock24: true });
+    click('#settings nav [data-s="agents"]');
+    await until(() => $('.rt-when', row('morning'))?.textContent.startsWith('Weekdays at 07:30'), '24-hour times');
+    saveSettings({ clock24: false });
+    click('#settings nav [data-s="agents"]');
+    expect(!settings.clock24, '12-hour clock again');
+  }],
+
+  ['Settings > Agents: wishes save, and a quiet line shows when the agent is overdue', async () => {
+    const b = w.__ghBridge;
+    const input = await until(() => $('.settings-body .wishes'), 'the wishes field');
+    const save = byText('.settings-body .day-foot .btn', 'Save');
+    expect(save.disabled, 'nothing to save yet');
+    const text = 'A morning update at 7:30, my work board during the day and a wrap-up at 6.';
+    type(input, text, false);
+    expect(!save.disabled, 'save is ready after typing');
+    click(save);
+    await until(() => b.state.wishes.text === text && b.ops.some((o) => o.type === 'wishes.set' && o.text === text), 'wishes on the bridge');
+    await until(() => save.disabled && $('.day-note').textContent.startsWith('Saved'), 'saved');
+    type(input, 'x'.repeat(1900), false);
+    expect($('.day-note').textContent === '100 characters left' && input.maxLength === 2000, 'a counter near the limit');
+    type(input, text, false);
+    b.push({ wishes: { text: 'Set during onboarding', updatedAt: Date.now() } });
+    await until(() => input.value === 'Set during onboarding', 'a change from elsewhere fills the field');
+    type(input, 'My own draft', false);
+    b.push({ wishes: { text: 'Another change', updatedAt: Date.now() } });
+    await sleep(150);
+    expect(input.value === 'My own draft', 'never over a draft');
+    const late = $('.settings-body .rt-late');
+    b.push({ routine: { ...b.state.routine, lastCheckIn: new Date().setHours(0, 5, 0, 0), staleSince: Date.now() - 3 * 3_600_000 } });
+    await until(() => !late.hidden && late.textContent.startsWith("ChatGPT hasn't checked in since 12:05 AM."), `the overdue line, got ${late.textContent}`);
+    expect(![...d.querySelectorAll('body *')].some((el) => !el.closest('#settings') && !el.children.length && el.textContent.includes('checked in')), 'never on the main screen');
+    b.checkIn();
+    await until(() => late.hidden, 'gone after a check-in');
+    b.push({ routine: { ...b.state.routine, lastCheckIn: 0, staleSince: new Date().setHours(0, 30, 0, 0) } });
+    await until(() => !late.hidden && late.textContent === "ChatGPT hasn't checked in yet, and something has been due since 12:30 AM.", `never checked in, got ${late.textContent}`);
+    b.checkIn();
+  }],
+
+  ['Settings > Agents: an empty routine points at the prompt; a new keeper gets a quiet toast, the first does not', async () => {
+    const b = w.__ghBridge;
+    b.push({ routine: { owner: '', items: [], lastCheckIn: 0, staleSince: 0 } });
+    const empty = $('.settings-body .rt-empty');
+    await until(() => !empty.hidden && $('.rt-head').hidden && !$$('.settings-body .rt-item').length, 'the empty state');
+    expect(empty.textContent.includes('No routine yet') && empty.textContent.includes('prompt below'), 'it points at the prompt');
+    const { settings, saveSettings } = await modules('store');
+    saveSettings({ appearance: { ...settings.appearance, lowPerformance: true } });
+    b.setRoutine(ROUTINE.filter((x) => x.id !== 'board'), 'ChatGPT');
+    await until(() => $$('.settings-body .rt-item.arrive').length === 2 && empty.hidden, 'rows arrive');
+    expect(getComputedStyle($('.settings-body .rt-item')).animationName === 'gh-fade', 'low performance: they only fade in');
+    saveSettings({ appearance: { ...settings.appearance, lowPerformance: false } });
+    await sleep(150);
+    expect(!byText('.toast', 'keeps your routine'), 'no toast for the first routine');
+    b.setRoutine(ROUTINE.filter((x) => x.id !== 'board'), 'Claude');
+    const t = await until(() => byText('.toast', 'Claude now keeps your routine'), 'the owner toast');
+    expect(t.classList.contains('ai'), 'a quiet agent toast');
+    await until(() => $('.rt-head').textContent.includes('Claude keeps your routine'), 'the new keeper');
+    const { routineList } = await modules('settings');
+    const readOnly = routineList(undefined, { manage: false });
+    expect($$('.rt-item', readOnly).length === 2 && !$('.switch, .icon-btn', readOnly) && readOnly.textContent.includes('Sundays at 6:00 PM'), 'a read-only list for onboarding');
+  }],
+
+  ['Settings > Agents: the prompt copies for both forms, asking once for the public address', async () => {
+    const b = w.__ghBridge;
+    const copied = [];
+    Object.defineProperty(w.navigator, 'clipboard', { configurable: true, value: { writeText: async (text) => { copied.push(text); } } });
+    const [tools, commands] = $$('.settings-body .pr');
+    click($('.btn', tools));
+    await until(() => copied.length === 1 && byText('.btn', 'Copied', tools) && byText('.toast', 'Paste it into a new chat'), 'tools prompt copied');
+    expect(copied[0].includes('check_in') && !copied[0].includes('Bearer'), 'the tools form');
+    b.set({ refuse: "That address doesn't reach this bridge" });
+    click($('.btn', commands));
+    const box = await until(() => !$('.pa-box', commands).hidden && $('.pa-box', commands), 'asks for the public address');
+    expect(copied.length === 1, 'nothing copied without the address');
+    type($('input', box), 'not an address');
+    await until(() => $('.pa-error', box).textContent.startsWith('Use the https address'), 'a bad address');
+    type($('input', box), 'https://sams-mac.example.ts.net');
+    await until(() => $('.pa-error', box).textContent === "That address doesn't reach this bridge", "the bridge's own words");
+    expect(!b.publicUrl, 'not saved');
+    b.set({ refuse: '' });
+    click(byText('.btn', 'Save and copy', box));
+    await until(() => copied.length === 2, 'commands prompt copied');
+    expect(b.publicUrl === 'https://sams-mac.example.ts.net' && copied[1].includes(`${b.publicUrl}/api/tools`) && copied[1].includes('Bearer test-agent-key'), 'saved, and the commands form copied');
+    expect(box.hidden && byText('.toast', 'agent key') && !d.body.textContent.includes('test-agent-key'), 'confirmed, and the key never shows');
+    await sleep(100);
+    click($('.btn', commands));
+    await until(() => copied.length === 3, 'copies straight away now');
+    expect(b.requests.filter((r) => r.path === '/api/agent-prompt?form=commands').length === 3, 'every copy asks the bridge');
+  }],
+
+  ['Settings > Agents: when the bridge quits the calm line shows, and it comes back by itself', async () => {
+    const b = w.__ghBridge;
+    b.setUp(false);
+    await until(() => byText('.settings-body .rt-empty', "Your bridge isn't connected"), 'the calm line');
+    b.setUp(true);
+    await until(() => $('.settings-body .wishes') && $('.settings-body .rt-list'), 'back with the bridge', 20_000);
+    key('Escape');
+    await until(() => $('#settings').hidden, 'settings closed', 2000);
+    const errors = (w.__ghErrors || []).filter((e) => !/AudioContext|play\(\) failed|NotAllowedError/i.test(e));
+    expect(!errors.length, `Errors: ${errors.join(' | ')}`);
+    b.stop();
+    await load();
+    expect(!w.__ghBridge.on, 'the pretend bridge is off again');
   }],
 
   ['No uncaught errors during the whole run', async () => {

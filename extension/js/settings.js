@@ -1,5 +1,5 @@
 // Settings panel: left navigation, cards of toggles and fields. Everything is customizable here.
-import { settings, saveSettings, data, replaceData, resetAll, emit, mutate, bridgeConfig } from './store.js';
+import { settings, saveSettings, data, replaceData, resetAll, emit, on, mutate, bridgeConfig } from './store.js';
 import { SCENES } from './sounds.js';
 import { h, iconEl, setOpen, toast, toggleOpen, ensurePermission } from './ui.js';
 import { allPhotos, inRegion, photoHistory, showPhoto } from './background.js';
@@ -12,6 +12,8 @@ import { enter as startFocus } from './focus.js';
 import { cataStops } from './transit.js';
 import { resetPlacement } from './panel.js';
 import { matchStops } from './cata.js';
+import { getAgentPrompt, setPublicUrl, isConnected } from './bridge.js';
+import { cronWords, sinceWords } from './routine.js';
 
 const CATEGORIES = [
   ['parks', 'Parks'], ['waterfalls', 'Waterfalls'], ['greenery', 'Forests & greenery'], ['lakes', 'Mountains & lakes'],
@@ -236,7 +238,10 @@ const SECTIONS = {
     const agents = [...new Set(cards.map((c) => c.agent).concat(settings.agents.hidden))];
     const when = (iso) => (iso ? new Date(iso).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' }) : '');
     return [
-      ...head('Agents', 'What your agents put on the dashboard, and what they have scheduled.'),
+      ...head('Agents', 'Your day, the routine your agent keeps, and what agents put on your dashboard.'),
+      ...(isConnected() ? [dayCard(), routineCard(), promptCard()] : [card('Your day and routine', h('div', { class: 'rt-empty' }, iconEl('plug'),
+        h('div', {}, h('div', { class: 'row-title' }, "Your bridge isn't connected"), h('div', { class: 'row-desc' }, "Your day, your agent's routine and its prompt live on your bridge.")),
+        h('button', { class: 'btn', onclick: () => { section = 'connections'; render(); } }, 'Open Connections')))]),
       card('Permissions',
         toggle('agents.allowHtml', 'Allow custom UI cards', 'Agents can show their own HTML, sandboxed from your data'),
         ...agents.map((a) => h('div', { class: 'row' }, h('span', { class: 'row-title' }, a),
@@ -303,6 +308,179 @@ let tipIndex = Math.floor(Math.random() * TIPS.length);
 function tipCard() {
   const text = h('span', {}, TIPS[tipIndex]);
   return card('Tip', h('div', { class: 'row' }, text, h('button', { class: 'btn', onclick: () => { tipIndex = (tipIndex + 1) % TIPS.length; text.textContent = TIPS[tipIndex]; } }, 'Next tip')));
+}
+
+// ---------- Agents: your day, the routine, the prompt ----------
+const MAX_WISHES = 2000;
+let live = {};   // the Agents cards on screen, updated in place as the bridge's state changes
+
+function dayCard() {
+  const saved = () => data.wishes?.text || '';
+  let known = saved();   // the text before any edit here, so an update from elsewhere never overwrites a draft
+  let justSaved = 0;
+  const input = h('textarea', { class: 'field wishes', rows: 4, maxlength: MAX_WISHES, 'aria-label': 'Your day', placeholder: 'A morning update when I start, my work board during the day, and a wrap-up at 6.' });
+  input.value = known;
+  const note = h('span', { class: 'day-note' });
+  const save = h('button', { class: 'btn primary' }, 'Save');
+  const refresh = () => {
+    const left = MAX_WISHES - input.value.length;
+    save.disabled = input.value.trim() === saved();
+    note.classList.toggle('warn', left <= 200);
+    note.textContent = left <= 200 ? `${left} characters left`
+      : Date.now() - justSaved < 5000 ? 'Saved. Your agent reads it at its next check-in.'
+        : !save.disabled ? 'Your agent turns this into its routine.'
+          : data.wishes?.updatedAt ? `Updated ${sinceWords(data.wishes.updatedAt, { clock24: settings.clock24 })}` : 'In your own words. Your agent turns this into its routine.';
+  };
+  const commit = () => {
+    if (save.disabled) return;
+    known = input.value.trim();
+    justSaved = Date.now();
+    mutate((d) => { d.wishes = { text: known, updatedAt: Date.now() }; }, { type: 'wishes.set', text: known });
+    setTimeout(refresh, 5100);
+  };
+  save.addEventListener('click', commit);
+  input.addEventListener('input', refresh);
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) commit(); });
+  const el = card('Your day', h('p', { class: 'muted' }, 'What should your screen do for you through the day?'), input, h('div', { class: 'day-foot' }, note, save));
+  el.sync = () => {
+    if (input.value.trim() === known && saved() !== known) input.value = known = saved();
+    refresh();
+  };
+  refresh();
+  return el;
+}
+
+function routineCard() {
+  const top = h('div', { class: 'rt-head' });
+  const late = h('div', { class: 'rt-late', role: 'status' });
+  const list = routineList();
+  const empty = h('div', { class: 'rt-empty' }, iconEl('calendar'), h('div', {},
+    h('div', { class: 'row-title' }, 'No routine yet'),
+    h('div', { class: 'row-desc' }, 'Copy the prompt below and give it to your agent. It writes a routine from your day, and it shows up here.')));
+  const el = card("Your agent's routine", top, late, list, empty);
+  el.update = () => {
+    const r = data.routine;
+    const since = (ms) => sinceWords(ms, { clock24: settings.clock24 });
+    const who = r.owner || 'Your agent';
+    top.hidden = !r.owner;
+    top.replaceChildren(h('span', { class: 'rt-owner' }, h('span', { class: 'rt-badge', 'aria-hidden': 'true' }, who[0].toUpperCase()), h('span', {}, h('b', {}, who), ' keeps your routine')),
+      r.staleSince ? '' : h('span', { class: 'rt-seen' }, r.lastCheckIn ? `Last check-in ${since(r.lastCheckIn)}` : 'No check-in yet'));
+    late.hidden = !r.staleSince;
+    late.textContent = r.lastCheckIn ? `${who} hasn't checked in since ${since(r.lastCheckIn)}. Make sure its recurring task is still on.`
+      : `${who} hasn't checked in yet, and something has been due since ${since(r.staleSince)}.`;
+    list.update(r.items);
+    empty.hidden = r.items.length > 0;
+  };
+  el.update();
+  return el;
+}
+
+// The routine's items in plain words, updated in place: a paused row quiets down, a deleted one slides away.
+// Without `manage` the rows only read (for onboarding).
+export function routineList(items = data.routine.items, { manage = true } = {}) {
+  const el = h('div', { class: 'rt-list' });
+  const rows = new Map();
+  const make = (id) => {
+    const when = h('span', {});
+    const what = h('div', { class: 'rt-what' });
+    const sw = manage ? h('input', { type: 'checkbox', class: 'switch' }) : null;
+    sw?.addEventListener('change', () => mutate((d) => {
+      const it = d.routine.items.find((x) => x.id === id);
+      if (it) it.enabled = sw.checked;
+    }, { type: 'routine.pause', id, enabled: sw.checked }));
+    const del = manage ? h('button', {
+      class: 'icon-btn', title: 'Delete',
+      onclick: () => {
+        mutate((d) => { d.routine.items = d.routine.items.filter((x) => x.id !== id); }, { type: 'routine.delete', id });
+        toast("Deleted. Your agent won't add it back unless your day changes.");
+      },
+    }, iconEl('trash')) : null;
+    const row = h('div', { class: 'rt-item', 'data-id': id }, h('div', { class: 'rt-text' }, h('div', { class: 'rt-when' }, when, h('span', { class: 'rt-tag' }, 'Paused')), what), manage ? h('div', { class: 'rt-acts' }, sw, del) : '');
+    row.fill = (it) => {
+      when.textContent = cronWords(it.when, { clock24: settings.clock24 });
+      what.textContent = it.what;   // agent text: always text
+      row.classList.toggle('paused', !it.enabled);
+      if (sw) { sw.checked = it.enabled; sw.setAttribute('aria-label', `${it.enabled ? 'On' : 'Paused'}: ${it.what}`); }
+      del?.setAttribute('aria-label', `Delete: ${it.what}`);
+    };
+    return row;
+  };
+  const leave = (row) => {
+    row.style.height = `${row.offsetHeight}px`;
+    void row.offsetHeight;
+    row.classList.add('leaving');
+    setTimeout(() => row.remove(), 480);
+  };
+  el.update = (next = []) => {
+    for (const [id, row] of rows) if (!next.some((it) => it.id === id)) { rows.delete(id); leave(row); }
+    let prev = null;
+    for (const it of next) {
+      let row = rows.get(it.id);
+      if (!row) { row = make(it.id); rows.set(it.id, row); if (el.isConnected) row.classList.add('arrive'); }
+      row.fill(it);
+      let at = prev ? prev.nextSibling : el.firstChild;
+      while (at?.classList.contains('leaving')) at = at.nextSibling;   // a row on its way out keeps its place
+      if (row !== at) el.insertBefore(row, at);
+      prev = row;
+    }
+  };
+  el.update(items);
+  return el;
+}
+
+// Copy the prompt that hands the screen to an agent. The commands form holds the agent key, so it is never shown.
+const FORMS = [
+  ['tools', 'ChatGPT, Claude or a connector', 'An app on this computer with the Golden Hour tools. Paste it into a new chat.'],
+  ['commands', 'A Dot or another cloud agent', 'An agent on a computer of its own, using ready-made commands. Send it as a message.'],
+];
+function promptCard() {
+  return card('Hand your screen to your agent',
+    h('p', { class: 'muted' }, 'One prompt sets everything up: your agent reads your day, writes its routine and checks in every 15 minutes.'),
+    ...FORMS.map(promptRow));
+}
+function promptRow([form, title, desc]) {
+  const btn = h('button', { class: 'btn', onclick: () => copy() });
+  const show = (icon, text, busy = false) => { btn.replaceChildren(iconEl(icon), text); btn.disabled = busy; btn.classList.toggle('done', icon === 'check'); };
+  show('copy', 'Copy prompt');
+  const url = h('input', { class: 'field', type: 'url', placeholder: 'https://your-mac.your-tailnet.ts.net', 'aria-label': 'Public address' });
+  const error = h('div', { class: 'pa-error', role: 'alert' });
+  const save = h('button', { class: 'btn primary', onclick: () => saveAddress() }, 'Save and copy');
+  const box = h('div', { class: 'pa-box', hidden: true },
+    h('div', { class: 'row-desc' }, 'A cloud agent reaches this bridge through its public address, like a Tailscale Funnel or a Cloudflare Tunnel. Golden Hour checks it before saving.'),
+    h('div', { class: 'pa-line' }, url, save), error);
+  url.addEventListener('keydown', (e) => { if (e.key === 'Enter') saveAddress(); });
+  url.addEventListener('input', () => { error.textContent = ''; });
+  async function copy() {
+    show('copy', 'Copying…', true);
+    try {
+      await navigator.clipboard.writeText(await getAgentPrompt(form));
+    } catch (e) {
+      show('copy', 'Copy prompt');
+      if (form === 'commands' && /public address/i.test(e.message)) { box.hidden = false; url.focus(); }   // the bridge needs it first
+      else toast(e.name === 'NotAllowedError' ? "Couldn't copy. Try once more." : e.message);
+      return;
+    }
+    box.hidden = true;
+    show('check', 'Copied');
+    toast(form === 'tools' ? 'Prompt copied. Paste it into a new chat with your agent.' : 'Prompt copied. It holds your agent key, so give it only to your agent.');
+    setTimeout(() => show('copy', 'Copy prompt'), 2400);
+  }
+  async function saveAddress() {
+    if (!url.value.trim() || save.disabled) return;
+    save.disabled = true;
+    save.textContent = 'Checking…';
+    try {
+      await setPublicUrl(url.value.trim());
+      await copy();
+    } catch (e) {
+      error.textContent = e.message;   // the bridge's own words, e.g. that the address doesn't reach it
+    }
+    save.disabled = false;
+    save.textContent = 'Save and copy';
+  }
+  return h('div', { class: 'pr' },
+    h('div', { class: 'row' }, h('div', {}, h('div', { class: 'row-title' }, title), h('div', { class: 'row-desc' }, desc)), btn),
+    form === 'commands' ? box : '');
 }
 
 // Pick any CATA stop by name. The panel offers the stop across the street as the other direction.
@@ -476,9 +654,11 @@ function addCalendar() {
 let bridgeStatus = 'Not checked';
 function statusText() { return bridgeStatus; }
 export function setBridgeStatus(s) {
+  const was = bridgeStatus;
   bridgeStatus = s;
   const el = document.getElementById('bridge-status');
   if (el) el.textContent = s;
+  if (section === 'agents' && !panel.hidden && (was === 'Connected') !== (s === 'Connected')) render();   // the bridge came or went
 }
 
 function exportAll() {
@@ -502,7 +682,9 @@ async function importAll(e) {
 function render() {
   nav.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.s === section));
   const scroll = body.scrollTop;
-  body.replaceChildren(...SECTIONS[section]());
+  const els = SECTIONS[section]();
+  live = { day: els.find((el) => el.sync), routine: els.find((el) => el.update) };
+  body.replaceChildren(...els);
   body.scrollTop = scroll;
 }
 
@@ -519,6 +701,7 @@ export function initSettings() {
   panel.append(nav, body, h('button', { class: 'icon-btn settings-close', title: 'Close', onclick: () => setOpen(panel, false) }, iconEl('close')));
   panel.classList.add('pop');
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !panel.hidden) setOpen(panel, false); });
+  on('data', () => { if (live.routine?.isConnected) { live.routine.update(); live.day?.sync(); } });
   document.addEventListener('pointerdown', (e) => {
     if (!panel.hidden && !panel.contains(e.target) && !e.target.closest('.settings-btn')) setOpen(panel, false);
   });
