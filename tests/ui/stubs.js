@@ -63,7 +63,7 @@
   // ---------- Pretend bridge ----------
   // Off by default: the page then probes <origin>/api/health, gets a 404 and stays unconnected, as always.
   // A test switches it on and reloads; it lives in sessionStorage, so it survives reloads until stop().
-  // It answers what the dashboard calls (health, stream, ops, presence, state, calendar sources,
+  // It answers what the dashboard calls (health, status, stream, ops, presence, state, calendar sources,
   // agent-prompt, public-url), applies ops the way bridge/server.mjs does and sends `state` back.
   //
   // Control surface, window.__ghBridge in the dashboard's window:
@@ -73,7 +73,8 @@
   //   stop()                        switch off and forget everything (then reload)
   //   setUp(bool)                   start or stop answering, as if the bridge started or quit. The dashboard
   //                                 finds a bridge that appears on its next quiet probe (15 s).
-  //   set({ refuse, publicUrl })    change options: `refuse` is the error PUT /api/public-url answers with
+  //   set({ refuse, publicUrl, failOps })  change options: `refuse` is the error PUT /api/public-url answers with;
+  //                                 `failOps` makes POST /api/ops fail (503) while the stream stays open
   //   on, up, connected, publicUrl  whether it's on, answering, and has a dashboard stream open; the saved address
   //   state                         its state (the same shape as GET /api/state)
   //   ops, requests, events         every op received, every request as { method, path, body }, and the events
@@ -83,7 +84,7 @@
   //   checkIn(agent, at = now)      as if the routine's keeper called check_in
   window.__ghBridge = (() => {
     const KEY = 'gh-test-bridge';
-    const fresh = () => ({ on: false, up: true, publicUrl: '', refuse: '', token: '', paused: [], deleted: [], ops: [], requests: [], events: [], state: null });
+    const fresh = () => ({ on: false, up: true, publicUrl: '', refuse: '', failOps: false, token: '', paused: [], deleted: [], ops: [], requests: [], events: [], state: null });
     let b = { ...fresh(), ...JSON.parse(sessionStorage.getItem(KEY) || '{}') };
     const streams = new Set();
     const save = () => (b.on ? sessionStorage.setItem(KEY, JSON.stringify(b)) : sessionStorage.removeItem(KEY));
@@ -153,6 +154,8 @@
         if ((body.updatedAt || 0) > b.state.updatedAt) { for (const k of ['tasks', 'goal', 'focusLog', 'focusSessions', 'widgets', 'notes']) if (body[k]) b.state[k] = body[k]; commit(); }
         return json(200, b.state);
       }
+      if (key === 'GET /api/status') return json(200, { publicUrl: b.publicUrl, dashboards: streams.size, routine: { owner: routine().owner, lastCheckIn: routine().lastCheckIn, staleSince: routine().staleSince } });
+      if (key === 'POST /api/ops' && b.failOps) return json(503, { error: 'Busy' });
       if (key === 'POST /api/ops') {
         for (const op of [].concat(body.ops || body.op || [])) { b.ops.push(op); applyOp(op); }
         commit();

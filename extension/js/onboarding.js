@@ -511,13 +511,17 @@ const SCENES = {
     let text = '';   // the real prompt; the commands form holds the agent key, so it is copied but never shown or kept
     const box = h('div', { class: 'ob-prompt-text', tabindex: '0', 'aria-label': 'The prompt for your agent' }, 'Getting your prompt…');
     const copy = h('button', { class: 'ob-btn', disabled: true }, iconEl('copy'), 'Copy');
+    let failed = false;
     const fetchPrompt = () => getAgentPrompt(form).then((t) => {
+      failed = false;
       text = t;
       box.textContent = t.replace(/(Bearer\s+)[^\s'"]+/g, '$1••••••••••••');
       copy.disabled = false;
     }, (e) => {
+      failed = true;
       box.replaceChildren(h('span', { class: 'ob-msg' }, e.message), ' ', h('button', { class: 'ob-link', onclick: fetchPrompt }, 'Try again'));
     });
+    const retry = on('bridge', (ok) => { if (ok && failed) fetchPrompt(); });   // the bridge is back: try again by itself
     copy.addEventListener('click', async () => {
       try { await navigator.clipboard.writeText(text); } catch { toast("Couldn't copy. Try once more."); return; }
       copy.replaceChildren(iconEl('check'), 'Copied');
@@ -559,7 +563,7 @@ const SCENES = {
       ? 'One prompt sets everything up. Paste it into a new chat with your agent.'
       : 'One prompt sets everything up. It holds your agent key, so give it only to your agent.'),
     prompt, steps, live, actions(done));
-    return { el, photo: pickFor(PICKS.hand), focus: copy.disabled ? box : copy, next: () => finale(), cleanup: off };
+    return { el, photo: pickFor(PICKS.hand), focus: copy.disabled ? box : copy, next: () => finale(), cleanup: () => { off(); retry(); } };
   },
 };
 

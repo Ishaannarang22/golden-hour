@@ -1,6 +1,6 @@
 // Sync with the local bridge (bridge/server.mjs): tasks and goal stay in step with what
 // ChatGPT, Claude or Friday change, and the bridge can send commands and layout changes to this dashboard.
-import { settings, saveSettings, data, replaceData, on, bridgeConfig } from './store.js';
+import { settings, saveSettings, data, replaceData, on, emit, bridgeConfig, uid } from './store.js';
 import { checkChanges, applyChanges, currentLayout } from './layout.js';
 import { toast } from './ui.js';
 import { setBridgeStatus } from './settings.js';
@@ -16,15 +16,42 @@ let connected = false;
 let dirty = false;
 let sentZone = '';   // the time zone this page last told the bridge
 
-// "Back to my dashboard" pressed while the bridge was away. Kept across tabs and sent once when the stream opens,
-// so the view doesn't come back; until then the bridge's copy of that view is not shown.
-const END_KEY = 'gh.viewEnd';
-const pendingEnd = () => { try { return JSON.parse(localStorage.getItem(END_KEY)); } catch { return null; } };
-const ended = (view, op = pendingEnd()) => !!(op && view && (!op.viewId || op.viewId === view.id) && (!op.startedAt || op.startedAt === view.startedAt));
-function sendPendingEnd() {
-  const op = pendingEnd();
-  if (!op) return;
-  api('POST', '/api/ops', { op }).catch(() => {}).finally(() => localStorage.removeItem(END_KEY));
+// Changes the wholesale push (PUT /api/state) doesn't carry: ending a view, the wishes, pausing or deleting a routine item.
+// They wait in order in one queue, kept across reloads and tabs, go out when the stream opens, and leave it only once
+// the bridge has taken them. Until then they are laid over whatever the bridge sends, so nothing flashes back.
+const QUEUE_KEY = 'gh.opQueue';
+const QUEUED = ['view.end', 'wishes.set', 'routine.pause', 'routine.delete'];
+const queued = () => { try { return JSON.parse(localStorage.getItem(QUEUE_KEY)) || []; } catch { return []; } };
+const keepQueue = (list) => (list.length ? localStorage.setItem(QUEUE_KEY, JSON.stringify(list)) : localStorage.removeItem(QUEUE_KEY));
+let sending = false;
+let retryTimer;
+function sendQueued() {
+  const batch = queued();
+  if (!batch.length || sending || !connected) return;
+  sending = true;
+  clearTimeout(retryTimer);
+  api('POST', '/api/ops', { ops: batch.map((q) => q.op) }).then(() => {
+    const sent = new Set(batch.map((q) => q.id));
+    keepQueue(queued().filter((q) => !sent.has(q.id)));
+    sending = false;
+    sendQueued();   // anything added meanwhile
+  }, () => {
+    sending = false;
+    retryTimer = setTimeout(sendQueued, 5000);   // still kept; again soon, or when the stream next opens
+  });
+}
+// The bridge's state with what is still waiting laid over it.
+function withQueued(server) {
+  const out = { ...server };
+  for (const { op } of queued()) {
+    if (op.type === 'view.end' && out.view && (!op.viewId || op.viewId === out.view.id) && (!op.startedAt || op.startedAt === out.view.startedAt)) out.view = null;
+    if (op.type === 'wishes.set') out.wishes = { text: op.text, updatedAt: op.at };
+    if (op.type === 'routine.pause' || op.type === 'routine.delete') {
+      const r = out.routine || { items: [] };
+      out.routine = { ...r, items: op.type === 'routine.delete' ? r.items.filter((x) => x.id !== op.id) : r.items.map((x) => (x.id === op.id ? { ...x, enabled: !!op.enabled } : x)) };
+    }
+  }
+  return out;
 }
 
 const base = () => bridgeConfig().url;
@@ -42,13 +69,16 @@ async function api(method, path, body) {
 // and the public address a cloud agent uses, which the bridge checks before saving.
 export const getAgentPrompt = async (form) => (await api('GET', `/api/agent-prompt?form=${encodeURIComponent(form)}`)).prompt;
 export const setPublicUrl = async (url) => { await api('PUT', '/api/public-url', { url }); };
+export const getPublicUrl = async () => (await api('GET', '/api/status')).publicUrl || '';
 export const isConnected = () => connected;
 // Look again right away (onboarding, when the person has just started their bridge).
 export const reconnect = () => { if (!connected && !es) probe(); };
 
 function setStatus(ok) {
+  const was = connected;
   connected = ok;
   setBridgeStatus(ok ? 'Connected' : bridgeConfig().enabled ? 'Not running. Start it with node bridge/server.mjs' : 'Off');
+  if (ok !== was) emit('bridge', ok);   // the connection came or went
 }
 
 // A quiet note when another agent takes over the routine while this page is open.
@@ -61,15 +91,14 @@ function noteKeeper(owner = '') {
 
 async function onServerState(server) {
   noteKeeper(server.routine?.owner);
-  if (ended(server.view)) server = { ...server, view: null };
   if (dirty || data.updatedAt > server.updatedAt) {
     // Changed here while the bridge was away (or raced it): push our copy; the server keeps the newest.
     dirty = false;
     const merged = await api('PUT', '/api/state', data).catch(() => null);
-    if (merged) replaceData(ended(merged.view) ? { ...merged, view: null } : merged);
+    if (merged) replaceData(withQueued(merged));
     return;
   }
-  replaceData(server);
+  replaceData(withQueued(server));
 }
 
 function runCommand(cmd) {
@@ -126,7 +155,7 @@ function open() {
   es = new EventSource(`${base()}/api/stream${q}`);
   es.addEventListener('open', () => {
     setStatus(true);
-    sendPendingEnd();
+    sendQueued();
     pushCalendars();
     sentZone = '';   // the most recently opened dashboard sets the zone
     presence();
@@ -152,13 +181,13 @@ function probe() {
 }
 
 export function initBridge() {
-  const unsent = (op) => {
-    dirty = true;
-    if (op.type === 'view.end') localStorage.setItem(END_KEY, JSON.stringify(op));
-  };
   on('op', (op) => {
-    if (!connected) return unsent(op);
-    api('POST', '/api/ops', { op }).catch(() => unsent(op));
+    if (QUEUED.includes(op.type)) {
+      keepQueue([...queued(), { id: uid(), op: op.type === 'wishes.set' ? { ...op, at: Date.now() } : op }]);
+      return sendQueued();
+    }
+    if (!connected) { dirty = true; return; }
+    api('POST', '/api/ops', { op }).catch(() => { dirty = true; });
   });
   on('calendar-sources', pushCalendars);
   // An imported backup should win on the bridge too.

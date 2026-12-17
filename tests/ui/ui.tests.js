@@ -1158,6 +1158,26 @@ export const TESTS = [
     expect(b.requests.filter((r) => r.path === '/api/agent-prompt?form=commands').length === 3, 'every copy asks the bridge');
   }],
 
+  ['Settings > Agents: a pause the bridge could not take stays paused, and is sent again', async () => {
+    const b = w.__ghBridge;
+    const store = await modules('store');
+    const row = await until(() => $('.settings-body .rt-item[data-id="morning"]'), 'the morning row');
+    expect(!row.classList.contains('paused'), 'on to start');
+    b.set({ failOps: true });
+    const asked = b.requests.length;
+    click($('.switch', row));
+    await until(() => b.requests.slice(asked).some((r) => r.path === '/api/ops'), 'the bridge was asked');
+    await sleep(100);
+    b.push({ routine: { ...b.state.routine } });   // any state it sends still has the item on
+    await sleep(300);
+    expect(row.classList.contains('paused') && !$('.switch', row).checked && !store.data.routine.items.find((x) => x.id === 'morning').enabled, 'it never flips back');
+    expect(w.localStorage.getItem('gh.opQueue')?.includes('routine.pause'), 'kept to send again');
+    b.set({ failOps: false });
+    await until(() => !b.state.routine.items.find((x) => x.id === 'morning').enabled && !w.localStorage.getItem('gh.opQueue'), 'sent again and taken', 10_000);
+    click($('.switch', row));
+    await until(() => b.state.routine.items.find((x) => x.id === 'morning').enabled && !row.classList.contains('paused'), 'on again');
+  }],
+
   ['Settings > Agents: when the bridge quits the calm line shows, and it comes back by itself', async () => {
     const b = w.__ghBridge;
     b.setUp(false);
@@ -1376,6 +1396,35 @@ export const TESTS = [
       await until(seen, 'Done scrolls into view', 3000).catch(() => {});
       expect(seen(), `Done is on screen, at ${Math.round(box(done).top)} to ${Math.round(box(done).bottom)} of ${w.innerHeight}, scrolled ${$('.ob-stage')?.scrollTop}`);
     } finally { frame.style.width = '1440px'; frame.style.height = '900px'; }
+  }],
+
+  ['Onboarding: words typed while the bridge is away reach it when it is back, never flashing back; the prompt comes by itself', async () => {
+    const store = await modules('store');
+    const NEW = 'New wishes, written while the bridge was away';
+    store.saveSettings({ onboarding: { done: false, started: true, step: 4, agent: 'tools', publicUrl: '' } });
+    w.__ghBridge.start({ state: { wishes: { text: 'Old wishes', updatedAt: Date.now() - 60_000 } } });
+    await load();
+    await until(() => w.__ghBridge.connected, 'connected');
+    await load();   // so the scene starts from the words on the bridge
+    const b = w.__ghBridge;
+    const wish = await until(() => b.connected && $('.ob-s-day .ob-wish')?.value === 'Old wishes' && $('.ob-s-day .ob-wish'), 'your day, as the bridge has it');
+    const { data, on } = await modules('store');
+    const seen = [];
+    const off = on('data', (x) => seen.push(x.wishes.text));
+    b.setUp(false);
+    await until(() => !b.connected, 'the bridge gone');
+    type(wish, NEW, false);
+    click('.ob-cta');
+    const box = await until(() => byText('.ob-s-hand .ob-prompt-text', "isn't answering"), 'no prompt while it is away', 6000);
+    expect((await modules('store')).data.wishes.text === NEW && b.state.wishes.text === 'Old wishes', 'kept here; the bridge has not heard yet');
+    b.setUp(true);
+    (await modules('bridge')).reconnect();
+    await until(() => b.connected && b.state.wishes.text === NEW, 'the bridge hears once it is back', 20_000);
+    await until(() => box.textContent.includes('check_in') && !byText('.ob-prompt .ob-btn', 'Copy').disabled, 'the prompt comes by itself');
+    await sleep(200);
+    off();
+    expect((await modules('store')).data.wishes.text === NEW && !seen.includes('Old wishes'), `never back to the old words, saw ${JSON.stringify(seen)}`);
+    expect(!w.localStorage.getItem('gh.opQueue') && data, 'nothing left waiting');
   }],
 
   ['Onboarding: Run setup again from Settings; people with a name from before never see it', async () => {
