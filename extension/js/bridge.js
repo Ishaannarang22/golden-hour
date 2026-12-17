@@ -70,6 +70,18 @@ async function api(method, path, body) {
 export const getAgentPrompt = async (form) => (await api('GET', `/api/agent-prompt?form=${encodeURIComponent(form)}`)).prompt;
 export const setPublicUrl = async (url) => { await api('PUT', '/api/public-url', { url }); };
 export const getPublicUrl = async () => (await api('GET', '/api/status')).publicUrl || '';
+// Tailscale on this computer: { public, publicUrl, port, tailscale: { found, running, address, funnel } }.
+export const getPublicSetup = () => api('GET', '/api/public-setup');
+// Turns on Funnel and the token, then checks and saves the address. The bridge answers with its token, which this
+// dashboard keeps so it stays connected once local requests need it. Throws with { step, url } when a step is left.
+export async function runPublicSetup() {
+  const r = await fetch(`${base()}/api/public-setup`, { method: 'POST', headers: headers(), signal: AbortSignal.timeout(45_000) })
+    .catch(() => { throw new Error("The bridge isn't answering"); });
+  const body = await r.json().catch(() => ({}));
+  if (body.token && body.token !== settings.bridge.token) saveSettings({ bridge: { ...settings.bridge, token: body.token } });
+  if (!r.ok) throw Object.assign(new Error(body.error || `${r.status}`), { step: body.step || '', url: body.url || '' });
+  return body.url;
+}
 export const isConnected = () => connected;
 // Look again right away (onboarding, when the person has just started their bridge).
 export const reconnect = () => { if (!connected && !es) probe(); };

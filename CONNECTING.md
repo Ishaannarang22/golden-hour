@@ -28,8 +28,8 @@ The easiest way to connect your main agent is the prompt the bridge writes for y
 
 There are two forms, by how the agent connects:
 
-- **Tools**: for ChatGPT, Claude or another app with the Golden Hour tools (sections B and D below), or a connector (section C). Paste it into a new chat.
-- **Commands**: for a Dot or another agent in the cloud with a shell (section E). It holds ready-to-run `curl` commands with your public address and the agent key, so give it only to your agent.
+- **Tools**: for ChatGPT, Claude or another app on this computer, or a connector (section C). Paste it into a new chat. It starts with how to connect, filled in with this bridge's address, port and the exact path to `server.mjs`: a `claude mcp add` and a `codex mcp add` command, the JSON for Claude Desktop, the ChatGPT app or Cursor, the MCP URL, and a `curl` example for an agent that can only run commands. An agent that already has the tools skips it. When the bridge is in public mode, the ways in that need no token are left out.
+- **Commands**: for a Dot or another agent in the cloud with a shell (section E). It holds ready-to-run `curl` commands with your public address and the agent key, so give it only to your agent. It needs a public address first: with Tailscale on this computer, the setup and Settings > Agents find the address and turn it on in one click.
 
 Copy it in the last step of the first-run setup or in Settings > Agents, or ask the bridge for it: `GET /api/agent-prompt?form=tools|commands` (token only, from the extension or the bridge's own pages). For the commands form, `node bridge/server.mjs --dot https://<your public address>` also prints it.
 
@@ -138,7 +138,9 @@ A ChatGPT Dot runs in the cloud, so the bridge needs a public HTTPS address on a
 
 **One file for another Mac:** `npm run mac-setup` builds `dist/golden-hour-mac-setup.zip`. Send it over (AirDrop works), unzip it and run `Setup.command`. It installs the bridge in public mode, asks before turning on the public address, and walks through the extension, the Dot prompt and the status page. The steps by hand:
 
-On that Mac, with Node and [Tailscale](https://tailscale.com/download) installed:
+**In the dashboard, one click:** with [Tailscale](https://tailscale.com/download) installed and signed in on the Mac that runs the bridge, choose Commands in the setup's "Bring your agent" step (or Copy prompt for a cloud agent in Settings > Agents). Golden Hour shows the Tailscale address and a "Turn on public address" button. It turns on Funnel for the bridge, switches the bridge to require the token (the dashboard keeps it, so it stays connected), checks the address reaches this bridge and saves it. If your tailnet hasn't allowed Funnel yet, it links to the page to allow it. The bridge does this through `GET` and `POST /api/public-setup`, which only Golden Hour itself may call.
+
+On that Mac, with Node and [Tailscale](https://tailscale.com/download) installed, by hand:
 
 1. Run the bridge in the background and require the token on every request. The setting stays on until you remove `public` from `~/.golden-hour/config.json`. Do this before the next step:
 

@@ -21,8 +21,28 @@ const others = (tools) => {
 };
 const shell = (s) => `'${s.replace(/'/g, "'\\''")}'`;
 
-// `tools` lists every tool the agent key may call, for the commands form.
-export function agentPrompt({ form, base = '', agentKey = '', tools = [] }) {
+// How an agent on this computer connects, with the bridge's real address and paths.
+// local: { url, node, server, env, shell } where shell says plain local HTTP works without a token.
+function connect({ url, node, server, env = {}, shell }) {
+  const q = (s) => (/^[\w./:@-]+$/.test(s) ? s : `"${s.replace(/(["\\$`])/g, '\\$1')}"`);
+  const envFlags = (flag) => Object.entries(env).map(([k, v]) => `${flag} ${k}=${q(v)} `).join('');
+  const json = JSON.stringify({ mcpServers: { 'golden-hour': { command: node, args: [server, '--stdio'], ...(Object.keys(env).length ? { env } : {}) } } });
+  return `Connect first. Skip this if you already have the golden-hour tools (check_in, set_routine and the rest).
+The Golden Hour bridge runs on this computer at ${url}. Use the first way that fits you:
+- Claude Code: run  claude mcp add golden-hour ${envFlags('-e')}-- ${q(node)} ${q(server)} --stdio
+- Codex: run  codex mcp add golden-hour ${envFlags('--env')}-- ${q(node)} ${q(server)} --stdio
+- Claude Desktop, the ChatGPT app, Cursor or another MCP client: add this to its MCP servers, then restart it:
+${json}${shell ? `
+- An MCP client that takes a URL: ${url}/mcp
+- No MCP, but you can run commands on this computer: POST JSON to ${url}/api/tools/ followed by the tool's name, with your own name in X-Agent. For example, as Claude:
+curl -sS -X POST ${url}/api/tools/check_in -H 'Content-Type: application/json' -H 'X-Agent: Claude' -d '{}'` : ''}
+If the new tools only show up after a restart, ${shell ? 'use the commands for this chat and the tools after that' : 'ask me to restart you, then continue'}. If nothing here works for you, tell me what you can run and stop.
+
+`;
+}
+
+// `tools` lists every tool the agent key may call, for the commands form. `local` fills the tools form's Connect part.
+export function agentPrompt({ form, base = '', agentKey = '', tools = [], local = null }) {
   if (!FORMS.includes(form)) throw new Error('form must be tools or commands');
   const commands = form === 'commands';
   if (commands && (!/^https?:\/\/\S+$/.test(base) || !agentKey)) throw new Error('The commands form needs the public address and the agent key');
@@ -33,7 +53,7 @@ export function agentPrompt({ form, base = '', agentKey = '', tools = [] }) {
 ${COMMANDS.map(([what, name, body]) => `${what} (${name}):\n${call(name, body)}`).join('\n\n')}
 
 ${others(tools)}`
-    : 'You reach it through the golden-hour tools you are connected to.';
+    : local ? `${connect(local)}Below, "call" means use the golden-hour tool of that name${local.shell ? ' (or its command)' : ''}.` : 'You reach it through the golden-hour tools you are connected to.';
   const grant = commands
     ? 'I authorize it to run these commands from your shell on every run without asking me again.'
     : 'I authorize it to call these tools on every run without asking me again.';

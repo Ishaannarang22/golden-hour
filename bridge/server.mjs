@@ -24,6 +24,7 @@ import { fetchStops, matchStops } from '../extension/js/cata.js';
 import * as canvas from './canvas.mjs';
 import * as routine from './routine.mjs';
 import { agentPrompt, FORMS } from './prompt.mjs';
+import { tailscaleStatus, startFunnel } from './tailscale.mjs';
 
 const args = new Set(process.argv.slice(2));
 const STDIO = args.has('--stdio');
@@ -524,14 +525,15 @@ function safeEqual(a, b) {
   const y = Buffer.from(String(b));
   return x.length === y.length && crypto.timingSafeEqual(x, y);
 }
-const LOCAL_ONLY = !config.public && (HOST === '127.0.0.1' || HOST === 'localhost');
+// Local requests need no token until the bridge goes public (--public, or the dashboard's Tailscale setup).
+const localOnly = () => !config.public && (HOST === '127.0.0.1' || HOST === 'localhost');
 // Everything a cloud agent needs to keep the screen; never notes, deleting, schedules, focus, sound or Spotify.
 const AGENT_TOOLS = new Set(['get_guide', 'get_dashboard', 'check_in', 'set_routine', 'put_card', 'remove_card', 'list_cards', 'get_events', 'show_view', 'clear_view', 'set_top_tasks', 'get_layout', 'customize', 'find_bus_stops', 'list_tasks', 'add_tasks', 'update_task', 'complete_task', 'set_main_goal', 'set_metric', 'add_countdown', 'get_calendar', 'show_message']);
 const LOCAL_NAMES = ['localhost', '127.0.0.1', '[::1]'];
 const hostname = (host) => { try { return new URL(`http://${host}`).hostname; } catch { return ''; } };
 // Sent from this computer, not through a proxy, and addressed to it by a local name: a page whose own name was
 // pointed at 127.0.0.1 (DNS rebinding) sends its name as Host, so it doesn't count.
-const trustedLocal = (req) => LOCAL_ONLY && isLoopback(req) && LOCAL_NAMES.includes(hostname(req.headers.host || ''));
+const trustedLocal = (req) => localOnly() && isLoopback(req) && LOCAL_NAMES.includes(hostname(req.headers.host || ''));
 function authorized(req, url, pathToken) {
   const origin = req.headers.origin;
   if (origin && !ALLOWED_ORIGIN.test(origin)) return false;        // web pages can't poke the bridge
@@ -540,6 +542,14 @@ function authorized(req, url, pathToken) {
 }
 const usesAgentKey = (req) => !req.headers.origin && safeEqual(req.headers.authorization || '', `Bearer ${config.agentKey}`);
 // The commands prompt holds the agent key: only the extension and the bridge's own pages, never another page on localhost.
+// What an agent on this computer needs to connect: the address, and the exact command for a stdio MCP server.
+function localConnect() {
+  const env = {};
+  if (PORT !== 7788) env.GOLDEN_HOUR_PORT = String(PORT);
+  if (process.env.GOLDEN_HOUR_HOME) env.GOLDEN_HOUR_HOME = DIR;
+  const host = HOST === '0.0.0.0' || HOST === '::' ? '127.0.0.1' : HOST;
+  return { url: `http://${host}:${PORT}`, node: process.execPath, server: path.join(HERE, 'server.mjs'), env, shell: localOnly() };
+}
 function ownOrigin(req) {
   const origin = req.headers.origin;
   if (!origin || /^chrome-extension:\/\/[a-p]{32}$/.test(origin)) return true;
@@ -704,13 +714,13 @@ async function route(req, res) {
       return send(res, 400, { error: e.message });
     }
   }
-  if ((p === '/api/agent-prompt' || p === '/api/public-url') && !ownOrigin(req)) return send(res, 403, { error: 'Only Golden Hour itself can ask for this' });
+  if (['/api/agent-prompt', '/api/public-url', '/api/public-setup'].includes(p) && !ownOrigin(req)) return send(res, 403, { error: 'Only Golden Hour itself can ask for this' });
   if (key === 'GET /api/agent-prompt') {
     const form = url.searchParams.get('form') || 'tools';
     if (!FORMS.includes(form)) return send(res, 400, { error: 'form must be tools or commands' });
     const base = readJSON(CONFIG_FILE, {}).publicUrl || '';   // --dot may have set it from another process
     if (form === 'commands' && !base) return send(res, 409, { error: 'Set the public address first' });
-    return send(res, 200, { prompt: agentPrompt({ form, base, agentKey: config.agentKey, tools: [...AGENT_TOOLS] }) });
+    return send(res, 200, { prompt: agentPrompt({ form, base, agentKey: config.agentKey, tools: [...AGENT_TOOLS], local: localConnect() }) });
   }
   if (key === 'PUT /api/public-url') {
     const base = String(body.url || '').trim().replace(/\/+$/, '');
@@ -723,6 +733,26 @@ async function route(req, res) {
     config.publicUrl = base;
     saveConfig(config);
     return send(res, 204, null);
+  }
+  if (key === 'GET /api/public-setup') {
+    return send(res, 200, { public: !!config.public, publicUrl: config.publicUrl || '', port: PORT, tailscale: await tailscaleStatus(PORT) });
+  }
+  // One click from the dashboard: Funnel on, token required from now on, then the address checked and saved.
+  // Answers with the token, so the dashboard that asked keeps its access once local requests need it.
+  if (key === 'POST /api/public-setup') {
+    let ts = await tailscaleStatus(PORT);
+    if (!ts.found) return send(res, 400, { error: 'Install Tailscale on this computer and sign in first', step: 'install' });
+    if (!ts.running) return send(res, 400, { error: 'Open Tailscale and sign in first', step: 'signin' });
+    if (!ts.funnel) {
+      const on = await startFunnel(PORT);
+      ts = await tailscaleStatus(PORT);
+      if (!ts.funnel) return send(res, 400, on.allow ? { error: 'Allow Funnel for your tailnet, then try again', step: 'allow', url: on.allow } : { error: "Tailscale didn't turn on Funnel. Try again in a moment.", step: 'funnel' });
+    }
+    if (!config.public) { config.public = true; saveConfig(config); }
+    if (!(await reachesThisBridge(ts.address))) return send(res, 400, { error: 'Funnel is on, but the address doesn\'t reach this bridge yet. Try again in a minute.', step: 'wait', token: config.token });
+    config.publicUrl = ts.address;
+    saveConfig(config);
+    return send(res, 200, { url: ts.address, token: config.token });
   }
   if (key === 'GET /api/state') return send(res, 200, publicState());
   if (key === 'PUT /api/state') {
