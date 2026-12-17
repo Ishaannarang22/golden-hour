@@ -388,6 +388,41 @@ test('agent key: calls the display tools; no prompt, notes, deleting, schedules,
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const op = (o) => fetch(`${BASE}/api/ops`, { method: 'POST', headers: json, body: JSON.stringify({ op: o }) });
 
+test('offline edits survive check-ins, delivered events and a saved time zone', async () => {
+  await tool('put_card', { card: { id: 'keep-q', title: 'Ok?', actions: [{ id: 'yes', label: 'Yes' }] } }, 'Keeper');
+  await op({ type: 'card.event', cardId: 'keep-q', eventType: 'action', action: 'yes' });
+  // A laptop goes offline with this state and, a moment later, adds a task.
+  const offline = await (await fetch(`${BASE}/api/state`)).json();
+  await sleep(10);
+  offline.tasks = [...offline.tasks, { id: 'offline-1', title: 'Written offline', done: false, list: 'today', createdAt: Date.now(), doneAt: null, source: 'user' }];
+  offline.updatedAt = Date.now();
+  await sleep(10);
+  // Meanwhile the agent checks in (handing out events) and another dashboard reports a new zone.
+  assert.equal(JSON.parse((await tool('check_in', {}, 'Keeper')).body.result).events[0].action, 'yes');
+  const zone = offline.timeZone === 'Europe/Paris' ? 'Europe/Lisbon' : 'Europe/Paris';
+  await fetch(`${BASE}/api/presence`, { method: 'POST', headers: json, body: JSON.stringify({ timeZone: zone }) });
+  const now = await (await fetch(`${BASE}/api/state`)).json();
+  assert.equal(now.timeZone, zone);
+  assert.ok(now.updatedAt < offline.updatedAt, 'bookkeeping leaves updatedAt alone');
+  // The laptop comes back: its edit wins.
+  const merged = await (await fetch(`${BASE}/api/state`, { method: 'PUT', headers: json, body: JSON.stringify(offline) })).json();
+  assert.ok(merged.tasks.some((t) => t.id === 'offline-1'), 'the offline task is kept');
+  await fetch(`${BASE}/api/tasks/offline-1`, { method: 'DELETE' });
+  await tool('remove_card', { id: 'keep-q' }, 'Keeper');
+});
+
+test('check-in settles first: a view past its time is gone and its end is in the same reply', async () => {
+  await tool('put_card', { card: { id: 'settle', title: 'Brief' } }, 'Settler');
+  await tool('put_card', { card: { id: 'settle-gone', title: 'Soon gone', expiresAt: new Date(Date.now() + 800).toISOString() } }, 'Settler');
+  assert.equal((await tool('show_view', { id: 'short', layout: 'single', cards: ['settle'], until: new Date(Date.now() + 1000).toISOString() }, 'Settler')).status, 200);
+  await sleep(1200);
+  const r = JSON.parse((await tool('check_in', {}, 'Settler')).body.result);
+  assert.equal(r.view, null);
+  assert.deepEqual(r.events.map(({ type, viewId, by }) => ({ type, viewId, by })), [{ type: 'view-ended', viewId: 'short', by: 'time' }]);
+  assert.ok(!r.dashboard.cards.some((c) => c.id === 'settle-gone'), 'expired cards are left out');
+  await tool('remove_card', { id: 'settle' }, 'Settler');
+});
+
 test('MCP: a session the bridge does not know gets 404, so the client initializes again', async () => {
   const post = (method, sid, params = {}) => fetch(`${BASE}/mcp`, { method: 'POST', headers: { ...json, ...(sid ? { 'Mcp-Session-Id': sid } : {}) }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) });
   const lost = await post('tools/list', 'from-before-a-restart');

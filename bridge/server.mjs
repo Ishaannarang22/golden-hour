@@ -81,12 +81,16 @@ let busStops = { at: 0, list: [] }; // CATA stops, fetched for find_bus_stops
 const today = () => canvas.localDate(Date.now(), state.timeZone);   // in the person's zone once a dashboard reports it
 const uid = () => crypto.randomBytes(6).toString('base64url');
 
-function commit() {
+// Saves and sends the state. updatedAt marks a change, and a dashboard that was offline only pushes its own
+// copy (tasks, goal, notes, widgets) if it is newer, so bookkeeping that isn't the person's data uses save().
+function commit({ bump = true } = {}) {
   canvas.settleView(state);   // a view whose cards just went away ends now
-  state.updatedAt = Date.now();
+  if (bump) state.updatedAt = Date.now();
   writeJSON(STATE_FILE, state);
   broadcast('state', publicState());
 }
+// Check-ins, delivered events, the time zone, card expiry and the overdue flag.
+const save = () => commit({ bump: false });
 const publicState = () => ({ tasks: state.tasks, goal: state.goal, top: { items: state.top.items, at: state.top.at, source: state.top.source }, focusLog: state.focusLog, focusSessions: state.focusSessions, widgets: state.widgets, notes: state.notes, cards: state.cards, schedules: state.schedules, timeZone: state.timeZone, view: state.view, wishes: state.wishes, routine: routine.publicRoutine(state), updatedAt: state.updatedAt });
 
 // ---------------------------------------------------------------- operations (shared by REST, extension sync and MCP)
@@ -340,9 +344,12 @@ async function callTool(name, a = {}, source = 'ai', client = '') {
     case 'get_dashboard': return text(await summary());
     case 'get_guide': return GUIDE;
     case 'check_in': {
+      // Settle first, so a view past its time is gone and its view-ended event is in this reply.
+      canvas.pruneExpired(state);
+      canvas.settleView(state);
       const dashboard = await summary();
       const out = { ...routine.checkIn(state, agent), dashboard, view: state.view, events: canvas.takeEvents(state, { agent }) };
-      commit();
+      save();
       return text(out);
     }
     case 'set_routine': {
@@ -366,7 +373,7 @@ async function callTool(name, a = {}, source = 'ai', client = '') {
     }
     case 'clear_view': { const ok = canvas.endView(state); if (ok) commit(); return ok ? 'The view ended. The usual dashboard is back.' : 'No view is showing.'; }
     case 'list_cards': return text(state.cards.filter((c) => !a.mine || c.agent === agent));
-    case 'get_events': { const ev = canvas.takeEvents(state, { agent: a.all ? undefined : agent, peek: !!a.peek }); if (!a.peek && ev.length) commit(); return ev.length ? text(ev) : 'No new events.'; }
+    case 'get_events': { const ev = canvas.takeEvents(state, { agent: a.all ? undefined : agent, peek: !!a.peek }); if (!a.peek && ev.length) save(); return ev.length ? text(ev) : 'No new events.'; }
     case 'schedule': { const s = canvas.addSchedule(state, { at: a.at, cron: a.cron, do: a.do, name: a.name }, agent); commit(); return `Scheduled ${s.name || s.do.type} (id ${s.id}). Next run ${new Date(s.nextRun).toLocaleString('en-US', { timeZone: state.timeZone || undefined })}.`; }
     case 'list_schedules': return text(state.schedules);
     case 'cancel_schedule': { const ok = canvas.cancelSchedule(state, a.id); if (ok) commit(); return ok ? 'Cancelled.' : `No schedule with id ${a.id}.`; }
@@ -735,7 +742,7 @@ async function route(req, res) {
   if (key === 'POST /api/presence') {
     presence = { ...body, at: Date.now() };
     if (body.layout && typeof body.layout === 'object') seenLayout = { values: body.layout, at: presence.at };
-    if (canvas.setTimeZone(state, body.timeZone)) commit();
+    if (canvas.setTimeZone(state, body.timeZone)) save();
     return send(res, 204, null);
   }
   if (key === 'GET /api/summary') return send(res, 200, await summary());
@@ -857,7 +864,8 @@ setInterval(() => {
       else canvas.putCard(state, { id: `msg-${s.id}`, title: s.name || 'Reminder', kind: 'text', text: String(d.text), ttlMinutes: 720 }, s.agent);
     }
   });
-  if (expired || ended || stale || ran) commit();
+  if (ran) commit();   // a schedule may add a task
+  else if (expired || ended || stale) save();
 }, 20_000);
 
 // Keep the bridge running at login (macOS launchd).
