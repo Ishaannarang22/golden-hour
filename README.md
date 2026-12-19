@@ -263,3 +263,5 @@ node bridge/server.mjs
 ```
 
 3. Optional: with the bridge running, open http://127.0.0.1:7788 in any browser for a full-screen dashboard, for example on a second monitor.
+
+Made by [Ishaan Narang](https://ishaannarang.xyz).

@@ -165,6 +165,8 @@ function renderInfo() {
   const pinned = settings.photos.pinned === current.id;
   const title = h('div', { class: 'photo-title', title: 'Hover to see just the photo' }, current.title);
   infoEl.replaceChildren(
+    // Signed like a print: it rises in above the location only while you peek at the photo.
+    h('a', { class: 'signature', href: 'https://ishaannarang.xyz', target: '_blank', rel: 'noopener', tabindex: '-1' }, h('i', {}, 'Golden Hour'), ' made by Ishaan Narang'),
     title,
     h('div', { class: 'peek-ring' }),
     h('div', { class: 'photo-meta' },

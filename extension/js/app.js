@@ -25,6 +25,7 @@ import { initViews } from './views.js';
 import { initTransit } from './transit.js';
 import { initAgenda } from './agenda.js';
 import { needsOnboarding, runOnboarding } from './onboarding.js';
+import { initFooterTip } from './footertip.js';
 import { toast } from './ui.js';
 
 function applyVisibility() {
@@ -85,6 +86,7 @@ async function start() {
   on('settings', applyVisibility);
   shortcuts();
   if (needsOnboarding(settings)) await runOnboarding({ from: 'start' });
+  initFooterTip();
 }
 
 start();

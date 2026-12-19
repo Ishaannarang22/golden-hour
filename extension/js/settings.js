@@ -237,6 +237,7 @@ const SECTIONS = {
     card('Guides',
       h('a', { class: 'row link', href: 'https://github.com/Ishaannarang22/golden-hour#readme', target: '_blank', rel: 'noopener' }, h('span', {}, 'README and setup guides'), iconEl('external')),
       h('a', { class: 'row link', href: 'https://github.com/Ishaannarang22/golden-hour/issues/new', target: '_blank', rel: 'noopener' }, h('span', {}, 'Report a problem or idea'), iconEl('external'))),
+    h('a', { class: 'made-by', href: 'https://ishaannarang.xyz', target: '_blank', rel: 'noopener' }, 'Made by ', h('b', {}, 'Ishaan Narang')),
   ],
   agents: () => {
     const cards = data.cards || [];
@@ -308,6 +309,7 @@ const TIPS = [
   'Click Focused today to see your week of focus.',
   'Hover the clock for clock styles: classic, percent of the day or analog.',
   'Press T for a full-screen view of today.',
+  'Chrome adds a bar under this page. Right-click it and choose to hide the footer for the whole screen.',
 ];
 let tipIndex = Math.floor(Math.random() * TIPS.length);
 function tipCard() {

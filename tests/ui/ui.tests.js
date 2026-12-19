@@ -409,6 +409,9 @@ export const TESTS = [
   ['Holding on the photo location fades everything else (peek)', async () => {
     $('.photo-title').dispatchEvent(new w.MouseEvent('mouseenter'));
     await until(() => d.body.classList.contains('peek'), 'peek mode', 3000);
+    const sig = $('.photo-info .signature');
+    await until(() => (sig.getAnimations().forEach((a) => a.finish()), w.getComputedStyle(sig).opacity === '1'), 'the signature rises in while peeking', 3000);
+    expect(sig.textContent === 'Golden Hour made by Ishaan Narang' && sig.href === 'https://ishaannarang.xyz/' && w.getComputedStyle(sig).pointerEvents === 'auto', 'signed, with a link that can be clicked');
     $('.photo-info').dispatchEvent(new w.MouseEvent('mouseleave'));
     await until(() => !d.body.classList.contains('peek'), 'peek ends');
   }],
@@ -1622,6 +1625,37 @@ export const TESTS = [
     expect($('input', pub).value === 'https://sams-mac.tail1.ts.net' && b.publicUrl === 'https://sams-mac.tail1.ts.net', 'the address is the one saved');
     expect(settings.bridge.token === 'token-from-the-bridge', 'the dashboard keeps the token it needs from now on');
     expect(settings.onboarding.publicUrl === 'https://sams-mac.tail1.ts.net', 'kept for the scene');
+  }],
+
+  ['Chrome footer tip: shows once in the extension, Got it ends it for good, and it stops by itself after three showings', async () => {
+    const { settings, saveSettings } = await modules('store');
+    const { initFooterTip } = await modules('footertip');
+    expect(!$('.footer-tip'), 'not on a normal web page');
+    saveSettings({ tips: { footer: { done: false, shown: 0 } } });
+    initFooterTip({ delay: 0, inExtension: true });
+    const tip = await until(() => $('.footer-tip'), 'the tip');
+    expect(tip.textContent.includes('Right-click it and choose to hide the footer'), 'says how');
+    expect(settings.tips.footer.shown === 1 && !settings.tips.footer.done, 'counted once');
+    click(byText('.ft-ok', 'Got it'));
+    await until(() => !$('.footer-tip'), 'gone');
+    expect(settings.tips.footer.done, 'done for good');
+    initFooterTip({ delay: 0, inExtension: true });
+    await sleep(50);
+    expect(!$('.footer-tip'), 'never again');
+    saveSettings({ tips: { footer: { done: false, shown: 2 } } });
+    initFooterTip({ delay: 0, inExtension: true });
+    await until(() => $('.footer-tip'), 'a third showing');
+    expect(settings.tips.footer.done, 'the third showing is the last');
+    $('.footer-tip').remove();
+  }],
+
+  ['Settings > Help says who made it, with a link to the website', async () => {
+    if (!$('#settings.open')) click('.settings-btn');
+    await until(() => $('#settings.open'), 'settings open');
+    click('#settings nav [data-s="help"]');
+    const made = await until(() => $('.made-by'), 'the credit');
+    expect(made.textContent === 'Made by Ishaan Narang' && made.href === 'https://ishaannarang.xyz/' && made.target === '_blank', 'name and link');
+    closeAll();
   }],
 
   ['Onboarding: when the routine arrives the headline stays whole, a long routine scrolls in its panel, and Done sits clear of the edge', async () => {
