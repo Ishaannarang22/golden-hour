@@ -343,10 +343,14 @@ const SCENES = {
       });
       return t;
     });
+    const next = () => {
+      if (settings.show.weather) saveSettings({ weather: { ...settings.weather, auto: true } });   // the tile says what that sends
+      go(2);
+    };
     const el = h('section', {}, ...intro('Your screen', 'What do you want to see?', 'Pick what sits under the greeting, then everything else. You can change any of it later in Settings.'),
       label('Under the greeting'), slot, label('On your screen'), h('div', { class: 'ob-tiles' }, ...tiles), bus,
-      actions(cta('Continue', () => go(2))));
-    return { el, photo: pickFor('screen'), focus: slot.querySelector('.on'), next: () => go(2) };
+      actions(cta('Continue', next)));
+    return { el, photo: pickFor('screen'), focus: slot.querySelector('.on'), next };
   },
 
   look() {

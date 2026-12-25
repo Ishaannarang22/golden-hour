@@ -1,10 +1,20 @@
 # Golden Hour code map
 
-An internal map of where everything lives and how it connects. It describes the code as it is in this branch. File references are relative to the repo root. Function names are given so you can jump straight to them.
+A map of where everything lives and how it connects, for whoever works on the code. File references are relative to the repo root, and function names are given so you can jump straight to them.
 
 ## 1. Overview
 
-Golden Hour is a Chrome new-tab page (`extension/index.html`) built from plain ES modules with no build step. `extension/js/app.js` boots every module in order. Modules share state through `extension/js/store.js`: `settings` (local only) and `data` (synced), both saved in `localStorage` under the `gh.` prefix (mirrored to `chrome.storage.local` as a backup in the extension), plus a tiny event bus (`on` / `emit`). When someone signs in, `extension/js/cloud.js` keeps the synced `data` the same as their account's on the hosted server (`server/`), which is where agents and other browsers reach it. The older way still works for people who use it: a zero-dependency Node bridge (`bridge/server.mjs`) keeps the synced `data` in `~/.golden-hour/state.json`, pushes changes to every open dashboard over Server-Sent Events, and exposes the same operations to AI agents over MCP (stdio or HTTP) and plain REST. The logic itself is in `core/` (see "Core" in section 9), which knows nothing about HTTP, files or accounts, so another server can run it for many people. The bridge keeps only HTTP, storage, live updates, stdio, tokens, calendar fetching and Tailscale: `bridge/tailscale.mjs` finds the Tailscale address and turns on Funnel for the dashboard's one-click public address. The bridge also serves the `extension/` folder at `http://localhost:7788`, so the same dashboard runs in a normal browser tab. New people get a scenic first-run setup (`extension/js/onboarding.js`) that ends by handing the screen to their agent; an agent can then take the whole screen for a while with a view (`extension/js/views.js`). The maker's credit is a signature that rises in above the photo location while you peek (`.signature` in `renderInfo`, background.js), plus a line at the bottom of Settings > Help. Chrome puts its own footer under a new tab page from an extension, and no API hides or detects it, so `extension/js/footertip.js` shows a one-time note in the extension on how to hide it (`settings.tips.footer`: Got it, or three showings, ends it). The extension's service worker (`extension/sw.js`) runs the focus site blocker and tells the offscreen sound player when a tab closes. Soundscapes play in an offscreen document (`extension/offscreen.html`) in the extension, so they carry on through a reload of the new tab (see "Sounds across a reload" in section 11). Agent HTML cards run in a sandboxed frame (`extension/card.html`).
+Golden Hour is a beautiful screen that a person's own agent fills. It has three parts:
+
+| Part | What it is |
+| --- | --- |
+| `extension/` | The new tab: plain ES modules, no build step. Works without an account; signing in adds agents and sync |
+| `core/` | The dashboard's logic: tasks, cards, designs, views, the routine and the tools agents call. No storage or network of its own |
+| `server/` | The hosted server on Vercel with Neon Postgres: sync, agent tools, MCP, sign-in, the website and emails. See `server/README.md` |
+
+`extension/js/app.js` boots every module in order. Modules share state through `extension/js/store.js`: `settings` (local only) and `data` (synced), both saved in `localStorage` under the `gh.` prefix and mirrored to `chrome.storage.local` as a backup, plus a tiny event bus (`on` / `emit`). When someone signs in, `extension/js/cloud.js` keeps `data` the same as their account's, which is where agents and other browsers reach it.
+
+New people get a scenic first-run setup (`onboarding.js`) that ends by handing the screen to their agent. An agent can then take the whole screen for a while with a view (`views.js`). What an agent designs runs in a sandboxed frame (`card.html`). Soundscapes play in an offscreen document (`offscreen.html`), so they carry on through a reload. The service worker (`sw.js`) runs the focus site blocker and tells the sound player when a tab closes. The maker's credit is a signature that rises in above the photo location while you peek (`.signature` in `renderInfo`, `background.js`), plus a line at the bottom of Settings > Help. Chrome puts its own footer under a new tab page from an extension, and no API hides or detects it, so `footertip.js` shows a one-time note on how to hide it (`settings.tips.footer`: Got it, or three showings, ends it).
 
 ```mermaid
 flowchart LR
@@ -18,8 +28,7 @@ flowchart LR
     MODS --> IDB[("IndexedDB golden-hour/photos")]
     STORE -- "op events" --> SYNC["sync.js"]
     SYNC -- "replaceData" --> STORE
-    SYNC --> CL["cloud.js<br/>signed in"]
-    SYNC --> BR["bridge.js<br/>older way"]
+    SYNC <--> CL["cloud.js<br/>signed in"]
     CL <-- "session" --> CSL
     MODS --> FRAME["card.html sandboxed iframe<br/>(interfaces agents wrote)"]
     FRAME -- "postMessage" --> MODS
@@ -30,30 +39,26 @@ flowchart LR
   MODS -- "'sounds' port: what to play" --> OFF
   SW -- "sounds.tab-closed" --> OFF
   CL -- "GET /v1/sync, POST /v1/ops,<br/>/v1/import, /v1/account, /v1/agents" --> HOSTED["server/<br/>core/ + Postgres, one row a person"]
-  HAGENTS["Agents: ChatGPT, Claude, a Dot, scripts"] -- "/mcp, POST /v1/tools/name" --> HOSTED
-  BR -- "POST /api/ops, PUT /api/state,<br/>POST /api/presence (time zone), PUT /api/calendar/sources,<br/>GET /api/agent-prompt, PUT /api/public-url,<br/>GET+POST /api/public-setup" --> BRIDGE
-  BRIDGE -- "SSE /api/stream: state, command, layout" --> BR
-  subgraph Node["bridge/server.mjs"]
-    CORE["core/<br/>state, ops, tools, MCP,<br/>views, routine, schedules"] <-- "state, ctx" --> BRIDGE
-    BRIDGE["HTTP router, SSE, stdio,<br/>tokens, housekeeping timer"] <--> FILES[("~/.golden-hour/state.json, config.json")]
-  end
-  AGENTS["Agents: Claude, ChatGPT, others, scripts"] -- "MCP stdio / POST /mcp / REST /api/tools" --> BRIDGE
-  CLOUD["Cloud agents (a Dot)"] -- "agent key, POST /api/tools/name<br/>check_in every 15 min" --> BRIDGE
+  AGENTS["Agents: ChatGPT, Claude, a Dot, scripts"] -- "/mcp, POST /v1/tools/name" --> HOSTED
   MODS --> WIKI["Wikimedia Commons photos"]
   MODS --> OM["Open-Meteo forecast + geocoding"]
   MODS --> SPOT["Spotify accounts + Web API + embed"]
-  MODS --> ICS["Calendar ICS links (direct fetch)"]
-  BRIDGE --> ICS
-  MODS --> GOOG["Google favicons + Google Fonts"]
+  MODS --> ICS["Calendar ICS links"]
+  MODS --> BUS["The chosen transit agency"]
+  MODS --> GOOG["Google Fonts, icons for saved links"]
 ```
 
-### What it is, and what it isn't
+### What we hold on to
 
 - The dashboard never thinks for itself. It calls no AI model, holds no model's API key and has no chat box; people talk to their agent where it lives.
-- Everything works without an account, and setup needs nothing but a name.
-- Agents never reach tokens, connections, calendar links or Spotify, and every view of theirs ends by itself with a way back.
+- The canvas belongs to the agent. Cards, tables, boards and charts are a starting point, not the list of what is possible: an agent can design its own interface, put it anywhere at any size, fill it with new data and see how it came out. The designs that ship are made the same way, so they teach.
+- The person has the last word. What they move, resize, pause, delete or hide stays that way, they choose how much each agent may do, and every view ends by itself with a way back.
+- Everything works without an account, setup needs nothing but a name, and nobody runs anything on their computer.
+- No city, agency, school or person is built in. Defaults are neutral, and everything personal is a setting.
+- Agents never reach tokens, connections, calendar links or Spotify's sign-in.
 - Movement follows reduced motion and low performance.
-- The extension has no build step and no dependencies.
+- The extension has no build step and no dependencies, and asks Chrome for as little as it can.
+- Every change has tests, looks are checked in a real browser at several sizes, and the privacy policy changes with the code.
 
 Not yet: other languages, Edge and Firefox, photos that match the time of day, tasks kept in step with other task apps.
 
@@ -87,14 +92,14 @@ Visibility toggles: every element with `data-widget="<key>"` gets class `.off` (
 
 ### Onboarding (`extension/js/onboarding.js`)
 
-A full-screen overlay over slowly drifting photos (`.ob-photo`, two layers that crossfade; each scene has its own photos in `PICKS`, a few in order of preference, and drift in `DRIFT`; `pickFor` takes the first that fits the chosen places and kinds of scene, or else one of the photos that do). A thin progress line with a dot per scene (seven; the finale has none), Back top left, Skip setup top right (both hidden on the first scene). Scenes rise in from a soft blur, children staggered (`.ob-p` plain pieces, `.ob-g` glass that frosts in); leaving drifts them up (`leave`, 620 ms), Back reverses the direction (`--dir`). Every choice saves the moment it is made, and the scene index is saved in `settings.onboarding.step`, so a reload resumes the scene (`runOnboarding({ from: 'start' })`). `skips(key)` says which scenes don't apply and `near` steps over them: your account where nobody can sign in (the bridge's page), your agent and your day without an account, and the message without an agent of the kind that needs one, so "Not now" on the account goes straight to the finale. Focus rings show only for someone moving with the keyboard: Tab adds `.keys` to `.ob`, a pointer press takes it off, so a choice the page focuses by itself shows none.
+A full-screen overlay over slowly drifting photos (`.ob-photo`, two layers that crossfade; each scene has its own photos in `PICKS`, a few in order of preference, and drift in `DRIFT`; `pickFor` takes the first that fits the chosen places and kinds of scene, or else one of the photos that do). A thin progress line with a dot per scene (seven; the finale has none), Back top left, Skip setup top right (both hidden on the first scene). Scenes rise in from a soft blur, children staggered (`.ob-p` plain pieces, `.ob-g` glass that frosts in); leaving drifts them up (`leave`, 620 ms), Back reverses the direction (`--dir`). Every choice saves the moment it is made, and the scene index is saved in `settings.onboarding.step`, so a reload resumes the scene (`runOnboarding({ from: 'start' })`). `skips(key)` says which scenes don't apply and `near` steps over them: your agent and your day without an account, and the message without an agent of the kind that needs one, so "Not now" on the account goes straight to the finale. Focus rings show only for someone moving with the keyboard: Tab adds `.keys` to `.ob`, a pointer press takes it off, so a choice the page focuses by itself shows none.
 
 | Scene | What it does | Saves |
 | --- | --- | --- |
 | 1. Welcome (`welcome`) | "Good evening. What's your name?" word by word; Enter continues. The only required step | `settings.name`, `onboarding.started` |
 | 2. Your screen (`screen`) | One choice for under the greeting (`SLOT`: Main goal, Top three, Search and links, Next events), then glass tiles (`TILES`) for each piece. Bus times opens the agency and stop picker (`busPicker`, see `transit/picker.js`) | `below.mode`, `show.*`, `transit.agency`, `transit.stop` |
 | 3. Make it yours (`look`) | Theme (Dark, Light, Photo match), where photos are from (Whole world or any parts of it, with a thumbnail from `THUMBS`) and what they show (Everything or any kinds of scene); the background crossfades to the one just picked, font (each option shows the whole greeting in that face, wrapping for a long name; `loadFonts` loads every font at once) | `appearance.theme`, `appearance.font`, `photos.where`, `photos.what` |
-| 4. Your account (`account`) | Why sign in (`REASONS`), Sign in (`signInButton`), "Not now". Signed in, it says who, and offers "Bring them over" when an older bridge still answers (`bringOver` in `bridge.js`). The fine print about usage counts (`FINE_PRINT`) stands here, before any count is sent | the session, in `chrome.storage.local` |
+| 4. Your account (`account`) | Why sign in (`REASONS`), Sign in (`signInButton`), "Not now". Signed in, it says who. The fine print (`FINE_PRINT`: what is kept online, and the usage counts) stands here, before anything is sent | the session, in `chrome.storage.local` |
 | 5. Your agent (`agent`) | `connectAgent` from `connect.js`: ChatGPT, Claude, another app, or one that runs commands. The steps with the address to copy, or a key made on the spot; it turns into "ChatGPT is connected" with the level to choose when the agent arrives. Continue waits for one; "Later" goes to the finale | `onboarding.agent` (`'app'` or `'key'`) |
 | 6. Your day (`day`) | Suggestion chips (`CHIPS`) that add or remove a line, and a text box (2,000 characters). Saved on each tap and 700 ms after typing stops | `data.wishes` (op `wishes.set`) |
 | 7. Hand it to your agent (`hand`) | The starting message (`startingMessage`), with a key masked on screen and the real text copied; where to paste it; a live line: "Waiting for your agent's first check-in" turns into "<owner> set up a routine of N items" with the list (`routineList` from `settings.js`, read-only) when `data.routine` gets items. Then the message box shrinks and the lines fold away (`.arrived`), so a five-item routine fits at 1280x720. Done goes to the finale | none |
@@ -104,7 +109,7 @@ A full-screen overlay over slowly drifting photos (`.ob-photo`, two layers that 
 
 ### Views (`extension/js/views.js`)
 
-`state.view` from the bridge (see section 9) is mirrored in `data.view`. `activeView()` returns it unless `until` has passed. `sync` (on `data`, `settings`, every 30 s, and at the view's `until`) moves between four cases: `enter` (pieces drift out, then the cards rise in, staggered), `update` (the same view sent again: cards that leave fade and give their room back, new ones rise in, changed ones crossfade in place through `keyed` and `morph` in `cards.js`), `replace` (another view: old cards leave, new ones rise in, no dashboard in between) and `leave` (the reverse of enter). Kept pieces in the middle glide to their new place (`glide`). The view's cards leave their usual place while it lasts (`setAway` in `cards.js`). Missing and hidden cards are skipped; a `single` or `columns` view with none left shows the dashboard, and a view from an agent the person hid is ignored. A page opened during a view shows it at once (`view-instant`). Layouts: `single` one large card (wider for a board, table or chart), `columns` 2 to 4 side by side (a board gets twice the room, a table 1.5 times), `normal` the usual dashboard plus up to 4 cards. Rows share the height left and a long card scrolls inside itself. The person's own pieces in the middle keep their size and the view gives way on a short screen (in `normal`, the clock and greeting also get smaller below 760 px high). In `replace`, pieces the next view keeps wait until the old cards have left (`mark(want, true)` only hides), so nothing squeezes the leaving cards. Reduce motion and low performance give plain fades.
+`state.view` from the account (see section 9) is mirrored in `data.view`. `activeView()` returns it unless `until` has passed. `sync` (on `data`, `settings`, every 30 s, and at the view's `until`) moves between four cases: `enter` (pieces drift out, then the cards rise in, staggered), `update` (the same view sent again: cards that leave fade and give their room back, new ones rise in, changed ones crossfade in place through `keyed` and `morph` in `cards.js`), `replace` (another view: old cards leave, new ones rise in, no dashboard in between) and `leave` (the reverse of enter). Kept pieces in the middle glide to their new place (`glide`). The view's cards leave their usual place while it lasts (`setAway` in `cards.js`). Missing and hidden cards are skipped; a `single` or `columns` view with none left shows the dashboard, and a view from an agent the person hid is ignored. A page opened during a view shows it at once (`view-instant`). Layouts: `single` one large card (wider for a board, table or chart), `columns` 2 to 4 side by side (a board gets twice the room, a table 1.5 times), `normal` the usual dashboard plus up to 4 cards. Rows share the height left and a long card scrolls inside itself. The person's own pieces in the middle keep their size and the view gives way on a short screen (in `normal`, the clock and greeting also get smaller below 760 px high). In `replace`, pieces the next view keeps wait until the old cards have left (`mark(want, true)` only hides), so nothing squeezes the leaving cards. Reduce motion and low performance give plain fades.
 
 The pill (`.view-bar`, top center, always visible during a view) shows the view's title and agent and "Back to my dashboard", which calls `end`: it clears `data.view` and sends op `view.end` with `viewId` and `startedAt`, so an end that races a newer view leaves the newer one. Pressed while the server is away, the end waits with the other changes and is sent later (see section 8).
 
@@ -243,14 +248,13 @@ Built by `mountPhotoInfo` and `renderInfo` in `extension/js/background.js`.
 | Mantras | enabled, frequency (rarely 12%, often 40%, always); feeds (built-in, mine); My / Favorites / History (`mantrasCard`) | |
 | Photos | Rotation frequency, favorites only, slow drift; Your photos (`choiceCard`): chips for Where (Whole world, the parts of the world, and California or Pennsylvania for someone who had picked one) and What (Everything, the kinds of scene, `mine`), each with how many photos it adds, and a line when nothing matches both; Gallery tabs All / History / Favorites / My photos, Add photo upload (`gallery`) | A choice re-renders the section and moves the background to a photo that fits, unless it is pinned; uploading adds `mine` to a chosen What |
 | Quotes | My quotes (add/remove), Favorites, History (`quotesCard`, `customQuotes`) | |
-| Links & Bookmarks | newTab, stayOpen; bookmarks bar, icons only, top sites folder, manager shortcut; list of links with remove | Bookmarks bar asks for `bookmarks`, top sites folder for `topSites` |
+| Links & Bookmarks | newTab, stayOpen; bookmarks bar, icons only, top sites folder, manager shortcut; list of links with remove | Bookmarks bar asks for `bookmarks`, top sites folder for `topSites`, both with `favicon` |
 | Balance | enabled; hours preset or custom (`hourInput`); days weekdays/every/custom chips | |
 | Weather | Units; location with "Use my location" reset | |
 | Bus | Your stop: the agency and stop picker (`stopPicker`); `show.transit` toggle; Size (`transit.scale`); Reset position and rows (`resetPlacement` in `panel.js`) | See "Bus times: agencies and providers" in section 5 |
-| Agents | Signed in: Your agents (`agentsCard` in `connect.js`: each with its level, when it was last used and Disconnect; the starting message; Connect an agent), first until a routine exists. Signed in or on a bridge: Your day (`dayCard`: wishes, Save or Cmd/Ctrl+Enter, op `wishes.set`; an update from elsewhere never overwrites a draft) and Your agent's routine (`routineCard`: who keeps it, last check-in, a quiet "hasn't checked in since" line when `routine.staleSince` is set, each item in plain words via `cronWords` with a pause switch (op `routine.pause`) and delete (op `routine.delete`)). Signed out: a calm line and Sign in. Then Permissions (allow HTML cards, per-agent Hide/Show cards), cards on the dashboard with remove (op `card.dismiss`), schedules with cancel (op `schedule.cancel`) | Reads `data.wishes`, `data.routine`, `data.cards`, `data.schedules`. The routine rows update in place as `data` changes (`live` cards, `routineList`) |
-| Account | `accountSection` in `account.js`. Signed out: why, and Sign in. Signed in: who, whether everything is saved, Sign out; "Bring them over" when an older bridge answers; emails (morning summary, weekly recap); browsers signed in, each with Sign out; usage counts on or off; Download my data; Delete my account | The server's list is read when it opens and kept in memory (`loadAccount`) |
-| Local bridge | `bridgeSection` in `bridge.js`: on or off, address, token, status, the prompt for each kind of agent. The nav shows it only to people who use a bridge (`inUse`) | |
-| Data | Export JSON (`exportAll`); import (`importAll`: saves settings, `replaceData` with a fresh `updatedAt`, emits `local-import`); "Reset this browser" (`resetAll`, which also clears the `chrome.storage.local` backup, plus `indexedDB.deleteDatabase('golden-hour')`, then reload) | Reset signs out first, so the account keeps its copy; so does a bridge |
+| Agents | Signed in: Your agents (`agentsCard` in `connect.js`: each with its level, when it was last used and Disconnect; the starting message; Connect an agent), first until a routine exists. Your day (`dayCard`: wishes, Save or Cmd/Ctrl+Enter, op `wishes.set`; an update from elsewhere never overwrites a draft) and Your agent's routine (`routineCard`: who keeps it, last check-in, a quiet "hasn't checked in since" line when `routine.staleSince` is set, each item in plain words via `cronWords` with a pause switch (op `routine.pause`) and delete (op `routine.delete`)). Signed out: a calm line and Sign in. Then Permissions (allow custom interfaces, per-agent Hide/Show cards), cards on the dashboard with remove (op `card.dismiss`), schedules with cancel (op `schedule.cancel`) | Reads `data.wishes`, `data.routine`, `data.cards`, `data.schedules`. The routine rows update in place as `data` changes (`live` cards, `routineList`) |
+| Account | `accountSection` in `account.js`. Signed out: why, and Sign in. Signed in: who, whether everything is saved, Sign out; emails (morning summary, weekly recap); browsers signed in, each with Sign out; usage counts on or off; Download my data; Delete my account | The server's list is read when it opens and kept in memory (`loadAccount`) |
+| Data | Export JSON (`exportAll`); import (`importAll`: saves settings, `replaceData` with a fresh `updatedAt`, emits `local-import`); "Reset this browser" (`resetAll`, which also clears the `chrome.storage.local` backup, plus `indexedDB.deleteDatabase('golden-hour')`, then reload) | Reset signs out first, so the account keeps its copy |
 | Help | Rotating tip (`TIPS`), keyboard shortcuts (`HOTKEYS`), links to README and issues | |
 
 ## 3. Popovers and panels
@@ -259,7 +263,7 @@ All popovers are `.pop` elements from `extension/js/ui.js` helpers. Buttons call
 
 | Popover | Module / function | Contents and actions |
 | --- | --- | --- |
-| Links | `extension/js/links.js` `initLinks` | Rows from `settings.links` with Google favicon and remove x; add form (name, URL, adds `https://` if missing). Opens in a new tab if `linksOpts.newTab`. Stays open if `linksOpts.stayOpen` |
+| Links | `extension/js/links.js` `initLinks` | Rows from `settings.links` with an icon (from Google's icon service) and remove x; add form (name, URL, adds `https://` if missing). Opens in a new tab if `linksOpts.newTab`. Stays open if `linksOpts.stayOpen` |
 | Sounds: Soundscapes tab | `extension/js/soundsui.js` `initSoundsUI`, `renderGrid` | 12 scene buttons from `SCENES` (`extension/js/soundengine.js`), click plays or stops; custom stream URL form plays `custom`. Tab remembered in `gh.soundTab` |
 | Sounds: Spotify tab | `extension/js/soundsui.js` `spotifyView`, `setupView`, `tile` | No Client ID: setup steps with Redirect URI and Copy. Not logged in: "Log in with Spotify", "Change Client ID". Logged in: profile and Premium/Free badge, Log out, search box (Enter), Jump back in (recent), Your playlists (Liked Songs first). Each tile: play (`playSpotifyItem`), focus-target button (sets `timer.focusSpotify`, `timer.focusSound = 'spotify'`). Embedded player iframe shows when not using remote playback |
 | Notes | `extension/js/notes.js` `renderList` | New note, list sorted by updated, delete, textarea editor with 400 ms autosave (`updateNote`) |
@@ -303,7 +307,7 @@ Bus events: "listens" means `on(...)`, "emits" means `emit(...)`. `mutate` in `s
 | File | Responsibility | Exports | Imports | Listens | Emits |
 | --- | --- | --- | --- | --- | --- |
 | `app.js` | Entry point; boot order, `applyVisibility`, global shortcuts | none | almost every module | `settings` | none |
-| `store.js` | Settings, data, persistence (localStorage plus `chrome.storage.local` backup), bus, helpers. `bridgeConfig` gives the bridge address (on the bridge page, its own origin) and whether sync is on | `DEFAULT_SETTINGS`, `settings`, `data`, `on`, `emit`, `restoreFromBackup`, `saveSettings`, `replaceData`, `mutate`, `bridgeConfig`, `today`, `uid`, `resetAll` | none | none | `settings`, `data`, `op` |
+| `store.js` | Settings, data, persistence (localStorage plus `chrome.storage.local` backup), bus, helpers. | `DEFAULT_SETTINGS`, `settings`, `data`, `on`, `emit`, `restoreFromBackup`, `saveSettings`, `replaceData`, `mutate`, `today`, `uid`, `resetAll` | none | none | `settings`, `data`, `op` |
 | `ui.js` | DOM helper `h`, SVG icons, toasts, popover helpers, optional permissions | `h`, `icon`, `iconEl`, `toast`, `dismissible`, `setOpen`, `isPanelOpen`, `toggleOpen`, `ensurePermission`, `escapeHtml` | none | none | none |
 | `background.js` | Photo pool (`photosFor`), rotation (`photoFor`), crossfade, credits, favorites, pin, peek. `sized` swaps 3840 px URLs for 1920 px unless the screen needs more than 2200 px; `show` stops after 3 failed retries (`failures`) and shows one offline toast; `initBackground` waits at most 400 ms for IndexedDB photos | `allPhotos`, `photoHistory`, `next`, `prev`, `mountPhotoInfo`, `showPhoto`, `initBackground`, `currentPhoto` | `photos.js`, `photochoice.js`, `userphotos.js`, `store.js`, `ui.js` | `settings` | `photo` |
 | `photos.js` | Generated list of 248 Wikimedia photos (26 from Africa, 31 from Asia, 28 from Europe, 115 from North America, 23 from Oceania, 25 from South America), in an order that keeps changing region. Each has a `region`, a `category` (kind of scene), a place, the photographer and the license; the ones from California and Pennsylvania also have an `area` (do not edit; `tools/build_photos.py`) | `PHOTOS` | none | none | none |
@@ -314,21 +318,21 @@ Bus events: "listens" means `on(...)`, "emits" means `emit(...)`. `mutate` in `s
 | `quote.js` | Quote of the day, focus mantra mode | `quoteHistory`, `setQuoteMode`, `initQuote` | `quotes.js`, `store.js`, `ui.js`, `mantras.js` | `settings` | none |
 | `quotes.js` | Built-in quotes | `QUOTES` | none | none | none |
 | `mantras.js` | Mantra pool, greeting mantra (once per load, none until a name is set), focus mantra (daily) | `BUILTIN`, `pool`, `history`, `greetingMantra`, `focusMantra`, `toggleFavorite` | `store.js` | none | none |
-| `links.js` | Links popover, search box | `initLinks`, `initSearch` | `store.js`, `ui.js` | none | none |
+| `links.js` | Links popover, search box. `searchWeb` uses the engine Chrome does (`chrome.search`) unless another is picked | `searchWeb`, `favicon`, `initLinks`, `initSearch` | `store.js`, `ui.js` | none | none |
 | `focus.js` | Focus mode, timer state machine (`tick` every 250 ms via `setTimeout`, so it keeps running in background tabs), focus log, site blocker messages, tab stash, focus tools | `focusedToday`, `start`, `pause`, `reset`, `setPhase`, `enter`, `exit`, `isActive`, `initFocus`, `timerState` | `store.js`, `ui.js`, `quote.js`, `goal.js`, `stats.js`, `sounds.js`, `soundsui.js` | `settings`, `data`; window `storage` for `gh.timer` | `timer`, `data`, `op` |
 | `stats.js` | Focus Stats popover | `initStats` | `store.js`, `ui.js` | `data` | `settings` (goal select) |
-| `sounds.js` | What the dashboard calls for soundscapes. In the extension it sends what this tab wants playing to the offscreen document over a `sounds` port (making the document when needed) and mirrors what it hears back; on the bridge page it runs `soundengine.js` in the page. Keeps `gh.nowPlaying` in sessionStorage; `restoreSounds` (from `initSoundsUI`) shows what already plays or picks this tab's sound back up after a reload. On the bridge page a sound the browser holds back after a reload shows paused and starts on the first click or key | `SCENES`, `play`, `stop`, `setVolume`, `playing`, `isPaused`, `togglePause`, `sceneLabel`, `restoreSounds` | `store.js`, `soundengine.js` | none | `sound` |
-| `soundengine.js` | The Web Audio synthesizer: scenes and the custom stream, one at a time; asking for the one already playing keeps it going; pause suspends the AudioContext. Runs in the offscreen document or the bridge page | `SCENES`, `sceneLabel`, `start`, `stop`, `setVolume`, `pause`, `resume`, `held`, `state`, `onError` | none | none | none |
+| `sounds.js` | What the dashboard calls for soundscapes. Sends what this tab wants playing to the offscreen document over a `sounds` port (making the document when needed) and mirrors what it hears back. Keeps `gh.nowPlaying` in sessionStorage; `restoreSounds` (from `initSoundsUI`) shows what already plays or picks this tab's sound back up after a reload | `SCENES`, `play`, `stop`, `setVolume`, `playing`, `isPaused`, `togglePause`, `sceneLabel`, `restoreSounds` | `store.js`, `soundengine.js` | none | `sound` |
+| `soundengine.js` | The Web Audio synthesizer: scenes and the custom stream, one at a time; asking for the one already playing keeps it going; pause suspends the AudioContext. Runs in the offscreen document | `SCENES`, `sceneLabel`, `start`, `stop`, `setVolume`, `pause`, `resume`, `state`, `onError` | none | none | none |
 | `soundhub.js` | The offscreen document's rules, free of `chrome.*`: one sound for every tab, owned by the tab that last asked; ends at once when that tab closes, or after `GRACE` (1.5 s) once it leaves Golden Hour (a reload beats the grace); closes the document after `IDLE` (5 s) with nothing playing | `createHub`, `GRACE`, `IDLE` | none | none | none |
 | `offscreen.js` | Entry of `offscreen.html`: wires `soundhub.js` to `sounds` ports and the service worker's `sounds.tab-closed` | `hub` | `soundengine.js`, `soundhub.js` | none | none |
 | `soundsui.js` | Sounds panel, now-playing pill, Spotify tab and playback (`spotify-now` only emitted when the now-playing value changes) | `playSpotifyItem`, `stopSpotify`, `playSpotifyQuery`, `initSoundsUI`, `spotifyPlaying` | `store.js`, `ui.js`, `sounds.js`, `spotify.js` | `sound`, `spotify` | `spotify-now` |
-| `spotify.js` | PKCE sign-in, token refresh, Web API calls | `redirectUri`, `isLoggedIn`, `me`, `login`, `completeRedirect`, `logout`, `api`, `loadProfile`, `isPremium`, `playlists`, `recent`, `search`, `state`, `devices`, `playContext`, `pause`, `resume`, `nextTrack`, `prevTrack`, `volume`, `likedUri`, `embedUrl` | `store.js` | none | `spotify` |
-| `weather.js` | Open-Meteo weather tile and popover, geolocation | `initWeather` | `store.js`, `ui.js` | none | `settings` (units, place) |
+| `spotify.js` | PKCE sign-in, token refresh, Web API calls | `redirectUri`, `isLoggedIn`, `me`, `login`, `logout`, `api`, `loadProfile`, `isPremium`, `playlists`, `recent`, `search`, `state`, `devices`, `playContext`, `pause`, `resume`, `nextTrack`, `prevTrack`, `volume`, `likedUri`, `embedUrl` | `store.js` | none | `spotify` |
+| `weather.js` | Open-Meteo weather tile and popover. Uses the location, rounded to about a kilometer, only after the person said so in setup, its popover or Settings (`weather.auto`) | `initWeather` | `store.js`, `ui.js` | `settings` | `settings` (units, place) |
 | `calendar.js` | Next-event tile and its popover | `initCalendar` | `store.js`, `ui.js`, `events.js`, `dayplan.js`, `calview.js`, `settings.js` | `events`, `settings` | none |
-| `events.js` | The one source of calendar events: fetches each link (`fetchCalendar`, separate from parsing), falls back to the bridge, keeps the last good copy per calendar, loads more when a view looks further (`showRange`), gives calendars their names and colors | `events`, `calendarState`, `showRange`, `refreshEvents`, `colorOf`, `COLORS`, `initEvents` | `store.js`, `ics.js`, `dayplan.js` | `calendar-sources`, `bridge` | `events` |
+| `events.js` | The one source of calendar events: fetches each link (`fetchCalendar`, separate from parsing), through the account's server when the browser may not read it, keeps the last good copy per calendar, loads more when a view looks further (`showRange`), gives calendars their names and colors | `events`, `calendarState`, `showRange`, `refreshEvents`, `colorOf`, `COLORS`, `initEvents` | `store.js`, `ics.js`, `cloud.js` | `calendar-sources`, `sync` | `events` |
 | `dayplan.js` | Pure calendar arithmetic: a day's events, now/next/later, free gaps, overlap lanes, month and week days | `onDay`, `plan`, `freeGaps`, `headline`, `lanes`, `bars`, `monthDays` and more | none | none | none |
 | `calview.js` | The pieces every calendar view is made of: rows, the next event, timeline, month, details, connect form. One clock (`live`, `onMinute`) for all moving parts: once a minute, once a second only during a countdown, never while the tab is hidden. `paint` redraws only what changed and keeps the focus | `dayList`, `nextUp`, `timeline`, `monthPicker`, `details`, `paint`, `live`, `onMinute` and more | `store.js`, `ui.js`, `ics.js`, `events.js`, `dayplan.js` | none | `calendar-sources` |
-| `ics.js` | iCal parser: time zones (known names, the file's own rules, or the `timeZone` asked for), RRULE, RDATE, EXDATE, changed and cancelled instances, meeting links. Work per file is bounded whatever its rules say. Shared with the bridge | `parseICS`, `meetingService`, `safeUrl`, `localDay` | none | none | none |
+| `ics.js` | iCal parser: time zones (known names, the file's own rules, or the `timeZone` asked for), RRULE, RDATE, EXDATE, changed and cancelled instances, meeting links. Work per file is bounded whatever its rules say | `parseICS`, `meetingService`, `safeUrl`, `localDay` | none | none | none |
 | `board.js` | Full-screen Today board | `toggleBoard`, `initBoard` | `store.js`, `ui.js`, `tasks.js`, `goal.js`, `dayplan.js`, `calview.js` | `data`, `events` | none |
 | `tasks.js` | Tasks popover, task CRUD, drag reorder | `addTask`, `updateTask`, `deleteTask`, `openTasks`, `initTasks` | `store.js`, `ui.js` | `data` | `data`, `op` |
 | `notes.js` | Notes popover and CRUD | `addNote`, `initNotes` | `store.js`, `ui.js` | `data` | `data`, `op` |
@@ -336,40 +340,39 @@ Bus events: "listens" means `on(...)`, "emits" means `emit(...)`. `mutate` in `s
 | `panel.js` | Glass panels: drag the header (`.gp-head`) to move, the corner grip (`.gp-resize`) to resize (CSS `zoom` on `.gp-card`, 0.75 to 1.6), double-click the header to reset. With the `size` option the grip sets a width and height instead (`w`, `h`). Re-applies the saved spot on settings changes and window resize, kept on screen | `glassPanel`, `resetPlacement` | `store.js`, `ui.js` | `settings` | `settings` |
 | `agenda.js` | Calendar panel. Redraws only when its content changes | `initAgenda`, `agendaView`, `AGENDA_SIZES` | `store.js`, `ui.js`, `panel.js`, `events.js`, `dayplan.js`, `calview.js`, `settings.js` | `events`, `settings` | none |
 | `transit.js` | Bus times panel. Asks the provider again every 15 to 60 s (`provider.every`) while the tab is visible (and at once on focus or back online); ticks every second from the last reply so a departed bus is replaced right away; keyed rows slide in and out. Never knows which provider it has | `initTransit` | `store.js`, `ui.js`, `panel.js`, `transit/` (`times`, `picker`, `access`) | `settings`, `data` | `settings` (direction switch) |
-| `transit/agencies.js` | The agency list as data (`PRESETS`), the person's own, checking a new one, the addresses Chrome must allow, the move from CATA-only settings. Pure, shared with the bridge and `layout.js` | `PRESETS`, `AGENT`, `agencyOf`, `matchAgencies`, `originsOf`, `cleanAgency`, `guessType`, `migrateTransit` | `transit/times.js` | none | none |
+| `transit/agencies.js` | The agency list as data (`PRESETS`), the person's own, checking a new one, the addresses Chrome must allow, the move from CATA-only settings. Pure, shared with `layout.js` and the server | `PRESETS`, `AGENT`, `agencyOf`, `matchAgencies`, `originsOf`, `cleanAgency`, `guessType`, `migrateTransit` | `transit/times.js` | none | none |
 | `transit/provider.js` | Turns an agency into its provider; the interface is described at the top | `providerFor` | the four providers | none | none |
 | `transit/times.js` | Shapes and pure helpers every provider shares: departures, countdowns, stop names and search, distance, errors in plain words (`TransitError`), one request (`get`) | `departure`, `nextUp`, `countdown`, `matchStops`, `nearest`, `oppositeStop`, `TransitError`, `get` | none | none | none |
 | `transit/infopoint.js`, `transit/onebusaway.js` | Availtec InfoPoint (stops and routes kept a week by `transit/cache.js`) and OneBusAway (with a key) | `infopoint`, `onebusaway` | `transit/times.js` | none | none |
 | `transit/gtfs.js` | Any GTFS timetable, with GTFS-Realtime trip updates when there are some. Hands the work to a module worker (`gtfsworker.js`, which runs `gtfsreader.js`); in Node it runs in place | `gtfs` | `transit/gtfsreader.js` | none | none |
 | `transit/feed.js`, `transit/protobuf.js` | Reads a zip in parts, its lists row by row, one stop's timetable, and lays live updates over it; a tiny protobuf reader | `openZip`, `buildTimetable`, `board`, `readTripUpdates` | `transit/times.js` | none | none |
 | `transit/agent.js` | `data.transit`: its shape, its check (`checkTransit`, pure, used by `core/` for `set_departures`), what dashboards get (`stillToCome`) and the provider that shows it | `checkTransit`, `agentProvider`, `NO_TRANSIT` | `transit/times.js` | none | none |
-| `transit/findstops.js` | Stop search for the bridge and the hosted server (`ctx.stops`), over `PRESETS` only, with limits on time and size and an optional cache. The page doesn't use it | `createStopSearch` | `transit/` (`agencies`, `feed`, `infopoint`, `times`) | none | none |
+| `transit/findstops.js` | Stop search for the server (`ctx.stops`), over `PRESETS` only, with limits on time and size and an optional cache. The page doesn't use it | `createStopSearch` | `transit/` (`agencies`, `feed`, `infopoint`, `times`) | none | none |
 | `transit/picker.js`, `transit/access.js` | Choosing an agency (list, your own, your agent) and a stop (by name or near you), used by the panel, Settings and onboarding; Chrome's permission for one agency's address | `stopPicker`, `allow`, `currentAgency`, `currentProvider`, `setTransit`; `canRead`, `askToRead`, `giveBack` | `store.js`, `ui.js`, `transit/` | `settings` | `settings` |
-| `layout.js` | What agents may change (`LAYOUT` allowlist) and pure helpers, shared with the bridge | `LAYOUT`, `checkChanges`, `describe`, `applyChanges`, `currentLayout` | none | none | none |
+| `layout.js` | What agents may change (`LAYOUT` allowlist) and pure helpers, shared with `core/` | `LAYOUT`, `checkChanges`, `describe`, `applyChanges`, `currentLayout` | none | none | none |
 | `top.js` | Top three tasks set by an agent | `buildTop` | `store.js`, `ui.js`, `settings.js` | `data` | `data`, `op` |
-| `below.js` | Below-greeting switcher, search mode, events mode, Launchpad | `initBelow` | `store.js`, `ui.js`, `events.js`, `calview.js`, `settings.js`, `top.js` | `settings`, `events` | `settings` |
+| `below.js` | Below-greeting switcher, search mode, events mode, Launchpad | `initBelow` | `store.js`, `ui.js`, `events.js`, `calview.js`, `settings.js`, `top.js`, `links.js`, `bookmarks.js` | `settings`, `events` | `settings` |
 | `appearance.js` | Theme, fonts, labels, low performance, contrast, photo tint | `FONTS`, `tintFromImage`, `apply`, `initAppearance` | `store.js`, `background.js` | `settings`, `photo` | none |
 | `balance.js` | Downtime detection | `HOURS`, `isDowntime`, `initBalance` | `store.js` | `settings` | none |
-| `bookmarks.js` | Chrome bookmarks bar (extension only) | `initBookmarks` | `store.js`, `ui.js` | `settings`; `chrome.bookmarks` change events | none |
+| `bookmarks.js` | Chrome bookmarks bar. Icons for bookmarks and top sites come from Chrome itself (`ownIcon`), so no other service learns which sites someone visits | `ownIcon`, `initBookmarks` | `store.js`, `ui.js` | `settings`; `chrome.bookmarks` change events | none |
 | `cards.js` | Agent cards by place: center, tile, overlay here, updates and panels in their own modules; tables and boards (agent text as text only); in-place crossfade of a changed card (`morph`); leaves out the cards a view is showing | `visible`, `cardEl`, `bodyOf`, `keyed`, `setChildren`, `setAway`, `openSheet`, `initCards` | `store.js`, `ui.js`, `patch.js`, `frames.js`, `updates.js`, `panels.js` | `data`, `settings` | `data`, `op` |
 | `frames.js` | The sandboxed frames for `html` and `design` cards: loading, limits, pausing, checked messages, reports, trying a saved design out of sight | `isLive`, `nameOf`, `designOf`, `liveEl`, `update`, `drop`, `noRoom`, `initFrames`, `tryDesign` | `store.js`, `ui.js`, `appearance.js` | `settings` | `op` (`card.report`) |
 | `updates.js` | The updates on the right, and looking back at them | `hasPast`, `lookBack`, `renderUpdates`, `initUpdates` | `store.js`, `ui.js`, `cards.js`, `frames.js` | none | `data`, `op` |
 | `panels.js` | Free panels, moved and sized with `drag` from `panel.js` | `renderPanels`, `initPanels` | `store.js`, `ui.js`, `panel.js`, `cards.js`, `frames.js`, `place.js` | `settings` | `op` (`card.place`) |
 | `place.js` | Where free panels go, pure: from fractions of the free room to pixels, clear of the clock, the corners, the updates and each other | `sizeOf`, `spotOf`, `boxOf`, `covers`, `arrange` | none | none | none |
 | `patch.js` | Small changes to a card's data by path, pure, shared with `core/` | `applyPatch`, `MAX_PATCH` | none | none | none |
-| `settings.js` | Settings panel and all sections; Agents: your day, the routine (`routineList`, also used read-only by onboarding); General: Run setup again | `routineList`, `openSettings`, `initSettings` | `store.js`, `sounds.js`, `ui.js`, `background.js`, `userphotos.js`, `quote.js`, `quotes.js`, `mantras.js`, `appearance.js`, `focus.js`, `transit/picker.js`, `transit/agencies.js`, `panel.js`, `cloud.js`, `sync.js`, `account.js`, `connect.js`, `bridge.js`, `usage.js`, `routine.js`, `onboarding.js` | `data` (updates the Agents cards in place), `sync`, `events` | `settings`, `calendar-sources`, `local-import`, `data`, `op` |
-| `sync.js` | Keeps the dashboard in step with a server: `cloud.js` when signed in, otherwise `bridge.js`. Runs commands, applies agents' layout changes, gathers what the tab is doing (presence, layout, calendar), and the toasts about it | `initSync`, `isConnected`, `applyLayout` | `store.js`, `layout.js`, `ui.js`, `events.js`, `dayplan.js`, `cloud.js`, `bridge.js`, `focus.js`, `sounds.js`, `background.js`, `board.js`, `soundsui.js` | `op`, `local-import`, `timer`, `sound`, `photo`, `spotify-now`, `settings`, `events` | `data` (via `replaceData`), `sync` |
+| `settings.js` | Settings panel and all sections; Agents: your day, the routine (`routineList`, also used read-only by onboarding); General: Run setup again | `routineList`, `openSettings`, `initSettings` | `store.js`, `sounds.js`, `ui.js`, `background.js`, `userphotos.js`, `quote.js`, `quotes.js`, `mantras.js`, `appearance.js`, `focus.js`, `transit/picker.js`, `transit/agencies.js`, `panel.js`, `cloud.js`, `sync.js`, `account.js`, `connect.js`, `usage.js`, `routine.js`, `onboarding.js` | `data` (updates the Agents cards in place), `sync`, `events` | `settings`, `calendar-sources`, `local-import`, `data`, `op` |
+| `sync.js` | Keeps the dashboard in step with the account through `cloud.js`. Runs commands, applies agents' layout changes, gathers what the tab is doing (presence, layout, calendar), and the toasts about it | `initSync`, `applyLayout` | `store.js`, `layout.js`, `ui.js`, `events.js`, `dayplan.js`, `cloud.js`, `frames.js`, `focus.js`, `sounds.js`, `background.js`, `board.js`, `soundsui.js` | `op`, `local-import`, `timer`, `sound`, `photo`, `spotify-now`, `settings`, `events` | `data` (via `replaceData`), `sync` |
 | `cloud.js` | Golden Hour's server: signing in, the session, the queue of changes, sync, one tab leading the others. `createCloud(env)` has no DOM or Chrome of its own, so Node can test it | `cloud`, `createCloud`, `backoff`, `SERVER`, `fetchCalendar` | `ops.js` | none | none (tells `sync.js`) |
 | `ops.js` | What each op does to `data`, the same as `applyClientOp` in core (a test compares them), pure | `applyOp`, `SHRINKS`, `REPORTS`, `about`, `replaces` | `patch.js` | none | none |
-| `account.js` | Signing in, and Settings > Account | `signIn`, `signInButton`, `loadAccount`, `knownAccount`, `accountSection`, `FINE_PRINT`, `REASONS` | `cloud.js`, `store.js`, `ui.js`, `bridge.js`, `routine.js`, `usage.js` | none | none |
+| `account.js` | Signing in, and Settings > Account | `signIn`, `signInButton`, `loadAccount`, `knownAccount`, `accountSection`, `FINE_PRINT`, `REASONS` | `cloud.js`, `store.js`, `ui.js`, `routine.js`, `usage.js` | none | none |
 | `connect.js` | Connecting an agent (setup and Settings), its level, the starting message | `LEVELS`, `AGENTS`, `connectAgent`, `agentsCard`, `startingMessage`, `copyButton` | `cloud.js`, `store.js`, `ui.js`, `account.js`, `routine.js`, `usage.js` | none | none |
 | `usage.js` | Counts which features get used: names on the server's list only, signed in only, off with the switch, Do Not Track or Global Privacy Control. Sent together, at most every 30 minutes | `count`, `initUsage` | `cloud.js`, `focus.js`, `store.js` | the bus, for what it counts | none |
-| `bridge.js` | The older local bridge: the same interface as `cloud.js` over SSE, its op queue (`gh.opQueue`), its Settings section with the prompts and public address, and `bringOver`, which adds its data to the account and turns it off | `bridge`, `bringOver`, `bridgeSection`, `inUse`, `getPublicSetup`, `runPublicSetup` | `store.js`, `ui.js`, `cloud.js`, `tailscale.js` | `calendar-sources`, `settings` | `bridge` (true or false when the connection comes or goes) |
 | `views.js` | Views: an agent takes the screen for a while (`single`, `columns`, `normal`, `full`, `grid`); pieces drift out, the view's cards rise in, the pill ends it | `activeView`, `initViews` | `store.js`, `ui.js`, `cards.js` | `data`, `settings` | `data`, `op` (`view.end`) |
 | `routine.js` | Routine times in plain words, pure (Node tests it): `cronWords('30 7 * * 1-5')` is "Weekdays at 7:30 AM"; `sinceWords` for "Last check-in" lines | `clockWords`, `cronWords`, `sinceWords` | none | none | none |
-| `onboarding.js` | First-run setup: seven scenes and a finale over drifting photos, saved as you go, resumed after a reload | `needsOnboarding`, `runOnboarding` | `store.js`, `ui.js`, `photos.js`, `photochoice.js`, `appearance.js`, `clock.js`, `transit/picker.js`, `cloud.js`, `account.js`, `connect.js`, `bridge.js`, `usage.js`, `settings.js` | `settings` (theme), `data` (the live routine line) | `settings`, `data`, `op` (`wishes.set`) |
+| `onboarding.js` | First-run setup: seven scenes and a finale over drifting photos, saved as you go, resumed after a reload | `needsOnboarding`, `runOnboarding` | `store.js`, `ui.js`, `photos.js`, `photochoice.js`, `appearance.js`, `clock.js`, `transit/picker.js`, `cloud.js`, `account.js`, `connect.js`, `usage.js`, `settings.js` | `settings` (theme), `data` (the live routine line) | `settings`, `data`, `op` (`wishes.set`) |
 
-Boot order in `start()` (`extension/js/app.js`): `restoreFromBackup` (reloads the page if it restored), `completeRedirect` (Spotify, bridge page), `initBackground` (awaited), `initAppearance`, `initBalance`, `initBookmarks`, `initSettings`, `mountPhotoInfo`, `initClock`, `initGoal`, `initQuote`, `initLinks`, `initFocus`, `initSoundsUI`, `initNotes`, `initSearch`, `initTasks`, `initWeather`, `initCalendar`, `initWidgets`, `initTransit`, `initAgenda`, `initBelow`, `initCards`, `initViews`, `initBoard`, `initUsage`, `initSync`, `applyVisibility`, `shortcuts`, then, once the saved session has been read, `runOnboarding({ from: 'start' })` (awaited) if `needsOnboarding(settings)`. `initCards` must run after `initBelow` because it inserts `.center-card` right after `.below-wrap`; `initViews` after `initCards` and `initBelow`, since it appends `.view` to `.region.center` and a view already on when the page opens (saved in `gh.data`) is drawn at once with `cardEl`. The dashboard is built in full under the onboarding, so the finale can assemble it piece by piece.
+Boot order in `start()` (`extension/js/app.js`): `restoreFromBackup` (reloads the page if it restored), `initBackground` (awaited), `initAppearance`, `initBalance`, `initBookmarks`, `initSettings`, `mountPhotoInfo`, `initClock`, `initGoal`, `initQuote`, `initLinks`, `initFocus`, `initNotes`, `initSoundsUI`, `initSearch`, `initTasks`, `initWeather`, `initCalendar`, `initWidgets`, `initTransit`, `initAgenda`, `initBelow`, `initCards`, `initViews`, `initBoard`, `initUsage`, `initSync`, `applyVisibility`, `shortcuts`, then, once the saved session has been read, `runOnboarding({ from: 'start' })` (awaited) if `needsOnboarding(settings)`. `initCards` must run after `initBelow` because it inserts `.center-card` right after `.below-wrap`; `initViews` after `initCards` and `initBelow`, since it appends `.view` to `.region.center` and a view already on when the page opens (saved in `gh.data`) is drawn at once with `cardEl`. The dashboard is built in full under the onboarding, so the finale can assemble it piece by piece.
 
 ### Bus times: agencies and providers
 
@@ -396,9 +399,8 @@ GTFS reading, step by step: `openZip` asks for the end of the zip (its table of 
 | `spotify` | `{ clientId: '' }` |
 | `sound` | `{ volume: 0.5, last: 'rain', customUrl: '' }` |
 | `focusMode` | `{ blockSites: false, blocked: [7 sites], blurBackground: false, mantras: true, stashes: [] }` |
-| `weather` | `{ units: 'f', place: null }` |
+| `weather` | `{ units: 'f', place: null, auto: false }`. `auto`: the person let it use where they are |
 | `calendar` | `{ sources: [{ name, url, color }] }` (names are made unique; color is given when missing) |
-| `bridge` | `{ url: 'http://localhost:7788', token: '', enabled: false }`, plus `optedOut` once the switch in Settings > Local bridge is used. For people who still use a bridge; nothing turns it on for anyone else. On a page the bridge serves, sync is on unless `optedOut`, and the default URL means the page's own origin (`bridgeConfig` in `store.js`) |
 | `agents` | `{ allowHtml: true, hidden: [agent names] }` |
 | `links` | 4 defaults (Gmail, Calendar, GitHub, ChatGPT) |
 | `quotes` | `{ favorites: [], custom: [{ text, author }] }` |
@@ -407,35 +409,35 @@ GTFS reading, step by step: `openZip` asks for the end of the zip (its table of 
 | `balance` | `{ enabled: false, hours: '9-5', customStart: 9, customEnd: 17, days: 'weekdays', customDays: [1..5] }` |
 | `linksOpts` | `{ newTab, stayOpen, bookmarksBar, iconsOnly: false, topSitesFolder: true, bookmarksManager: false }` |
 | `focusExtras` | `{ showTasks: true, topTaskInCenter: false, countUp: false, showLinks: true, showCalendar: true, showWidgets: false }` |
-| `search` | `{ engine: 'google' }` (also `duckduckgo`, `bing`, `chatgpt`) |
+| `search` | `{ engine: 'browser' }`: the one Chrome uses (also `google`, `duckduckgo`, `bing`, `chatgpt`) |
 | `agenda` | `{ x: null, y: null, scale: 1, w: null, h: null }`: spot of the calendar panel as for `transit`, text size, and width and height in px (null = its own size) |
 | `transit` | `{ agency: null, stop: null, own: [], x: null, y: null, scale: 1 }`. `agency`: an id from `PRESETS`, one of `own`, or `agent`; `null` until the person or their agent picks one. `stop`: that agency's stop id, as text. `own`: agencies the person added, `[{ id: 'my-...', name, place, type, url, realtime?, key?, keyName?, keyIn? }]`; agents never see or set these. Then the panel's top-left as a fraction of the window (null = default spot), size, and `rows` once changed. A number in `stop` from before other agencies existed becomes `agency: 'cata'` and the same stop (`migrateTransit`, on load, on import and for old layout entries). Written with `setTransit` or by assigning then `saveSettings()`, since a patch can't clear a value back to null |
 | `onboarding` | `{ done: false, step: 0, started: false, agent: '' }`: the scene you are on (`step`), whether setup started and finished, and how your agent connects (`'app'` or `'key'`). Written as you go by `ob()` in `onboarding.js` |
-| `layoutAt` | `0`: bridge time of the last agent layout change applied in this browser (`applyLayout`) |
+| `layoutAt` | `0`: the server's time of the last agent layout change applied in this browser (`applyLayout`) |
 
-### `data` (synced with the account, or a bridge)
+### `data` (synced with the account)
 
 `DEFAULT_DATA` in `extension/js/store.js`. Stored as `gh.data`.
 
 | Key | Shape | Written by |
 | --- | --- | --- |
-| `tasks` | `[{ id, title, done, list: 'today' or 'inbox', createdAt, doneAt, source }]` | `tasks.js`, bridge |
-| `goal` | `{ text, date: 'YYYY-MM-DD', done }` | `goal.js`, bridge |
-| `top` | `{ items: [{ id, title, why, done }], at, source }`. The bridge owns the list (and keeps the last 30 finished titles); dashboards only change `done` | `top.js`, bridge |
+| `tasks` | `[{ id, title, done, list: 'today' or 'inbox', createdAt, doneAt, source }]` | `tasks.js`, server |
+| `goal` | `{ text, date: 'YYYY-MM-DD', done }` | `goal.js`, server |
+| `top` | `{ items: [{ id, title, why, done }], at, source }`. The server owns the list (and keeps the last 30 finished titles); dashboards only change `done` | `top.js`, server |
 | `focusLog` | `{ 'YYYY-MM-DD': seconds }` | `focus.js` `logFocus` |
 | `focusSessions` | `{ 'YYYY-MM-DD': count }` | `focus.js` `complete` |
-| `widgets` | `{ clocks: [{ id, label, tz }], countdowns: [{ id, title, date }], metrics: [{ id, label, value, unit, updatedAt }] }` | `widgets.js`, bridge |
-| `notes` | `[{ id, text, updatedAt, source }]` | `notes.js`, bridge |
-| `cards` | agent cards (see section 10) | bridge; client removes on dismiss or `removeOnAction`, and changes a design's `data` |
-| `designs` | `[{ id, description, agent, ready?, version, updatedAt, html? }]`: `html` only for the ones a card uses | bridge; client deletes (op `design.delete`) |
+| `widgets` | `{ clocks: [{ id, label, tz }], countdowns: [{ id, title, date }], metrics: [{ id, label, value, unit, updatedAt }] }` | `widgets.js`, server |
+| `notes` | `[{ id, text, updatedAt, source }]` | `notes.js`, server |
+| `cards` | agent cards (see section 10) | server; client removes on dismiss or `removeOnAction`, and changes a design's `data` |
+| `designs` | `[{ id, description, agent, ready?, version, updatedAt, html? }]`: `html` only for the ones a card uses | server; client deletes (op `design.delete`) |
 | `spots` | `{ [cardId]: box }`: where the person put a panel; wins over the card's own `box` | client (op `card.place`) |
-| `schedules` | read-only mirror of bridge schedules | bridge; client removes on cancel |
-| `view` | `null` or `{ id, title, layout: 'single', 'columns', 'normal', 'full' or 'grid', cards: [ids], areas?, keep: [piece names], until, agent, startedAt }` | bridge; client clears it on "Back to my dashboard" (op `view.end`) |
-| `timeZone` | the person's IANA zone as the bridge knows it (`''` until a dashboard reports one) | bridge (from presence) |
-| `wishes` | `{ text, updatedAt }`: what the person wants from their screen, up to 2,000 characters | onboarding scene 6, Settings > Agents (op `wishes.set`), bridge |
-| `routine` | `{ owner, items: [{ id, when, what, enabled, createdAt, handedAt }], lastCheckIn, staleSince }`: the routine the agent keeps. The person's paused and deleted ids stay on the bridge | bridge (`set_routine`, `check_in`); client pauses (op `routine.pause`) and deletes (op `routine.delete`) |
+| `schedules` | read-only mirror of the account's schedules | server; client removes on cancel |
+| `view` | `null` or `{ id, title, layout: 'single', 'columns', 'normal', 'full' or 'grid', cards: [ids], areas?, keep: [piece names], until, agent, startedAt }` | server; client clears it on "Back to my dashboard" (op `view.end`) |
+| `timeZone` | the person's IANA zone as the server knows it (`''` until a dashboard reports one) | server (from the open tabs) |
+| `wishes` | `{ text, updatedAt }`: what the person wants from their screen, up to 2,000 characters | onboarding scene 6, Settings > Agents (op `wishes.set`), server |
+| `routine` | `{ owner, items: [{ id, when, what, enabled, createdAt, handedAt }], lastCheckIn, staleSince }`: the routine the agent keeps. The person's paused and deleted ids stay on the server | server (`set_routine`, `check_in`); client pauses (op `routine.pause`) and deletes (op `routine.delete`) |
 | `transit` | `{ title, stop, departures: [{ id, route, headsign, at, scheduled?, live?, color? }], updatedAt, source }`: departures the agent sends for the bus panel (`at` and `scheduled` ISO with a zone, `color` `#rrggbb`, `updatedAt` ms). Shape and check: `checkTransit` in `extension/js/transit/agent.js` | an agent (`set_departures`); departures that have left are not sent to dashboards |
-| `updatedAt` | ms timestamp, stamped by `mutate` | `store.js`, bridge `commit` |
+| `updatedAt` | ms timestamp, stamped by `mutate` | `store.js`, server `commit` |
 
 ### All `localStorage` keys
 
@@ -459,11 +461,10 @@ GTFS reading, step by step: `openZip` asks for the end of the zip (its table of 
 | `gh.cloud` | `cloud.js` | `{ user, seq, send, sent }`: the last account here, the last command seen, whether a whole copy waits (`merge` or `replace`), and digests of the layout and calendar last sent. Never the session |
 | `gh.q.<id>` | `cloud.js` | one waiting change each, `{ opId, at, user, op }`, until the server has taken it |
 | `gh.usage` | `usage.js` | `{ names, sentAt, openedOn }`: counts not sent yet |
-| `gh.opQueue` | `bridge.js` | the same for a bridge: `view.end`, `wishes.set`, `routine.pause`, `routine.delete` and design and panel ops (`CANVAS`) it has not taken yet |
 
-`sessionStorage` `gh.spotifyVerifier` holds the PKCE verifier and state during the bridge-page redirect sign-in, and `gh.nowPlaying` (`sounds.js`) holds this tab's soundscape `{ id, url, paused }`, which a reload of the tab picks back up and closing the tab forgets. `resetAll()` removes every `gh.*` key in localStorage and clears the `chrome.storage.local` backup; the Settings Reset button also deletes both IndexedDB databases.
+`sessionStorage` `gh.nowPlaying` (`sounds.js`) holds this tab's soundscape `{ id, url, paused }`, which a reload of the tab picks back up and closing the tab forgets. `resetAll()` removes every `gh.*` key in localStorage and clears the `chrome.storage.local` backup; the Settings Reset button also deletes both IndexedDB databases.
 
-### `chrome.storage.local` backup (extension only)
+### `chrome.storage.local` backup
 
 `write` in `extension/js/store.js` mirrors every store write (`gh.settings`, `gh.data`) to `chrome.storage.local` (needs the `storage` permission). `restoreFromBackup()` runs first in `start()`: if localStorage has no `gh.settings` but the backup does, it copies both keys back and the page reloads. Other `gh.*` keys (timer, caches, history, Spotify tokens) are not backed up.
 
@@ -479,14 +480,14 @@ Database `gh-transit`, store `timetable`, one record under the key `stop`: the c
 
 - Synced: everything in `data` (tasks, goal, focusLog, focusSessions, widgets, notes, cards, schedules, view, timeZone, wishes, routine, top, transit). Cards, schedules, the view and the routine are the server's; the dashboard changes them only through ops.
 - Sent but not part of `data`: presence (focus, timer, sound, photo), the layout (only what `layout.js` lists), the time zone, and upcoming events reduced to title, times, place, meeting link and calendar name.
-- Never sent: every other setting. That includes `transit.own` (agencies you added, with their keys) and `calendar.sources` (private links), except that one link at a time goes to `POST /v1/calendar` when the browser may not read it itself. A bridge on your own computer does get `calendar.sources`.
+- Never sent: every other setting. That includes `transit.own` (agencies you added, with their keys) and `calendar.sources` (private links), except that one link at a time goes to `POST /v1/calendar` when the browser may not read it itself.
 - Local only: timer state, photo state and history, quote and mantra history, caches, Spotify tokens, uploaded photos.
 
 ## 7. Event bus
 
 | Event | Payload | Emitters | Listeners |
 | --- | --- | --- | --- |
-| `settings` | `settings` | `store.js` `saveSettings` (called from many modules) | `app.js` (`applyVisibility`), `background.js`, `appearance.js`, `balance.js`, `bookmarks.js`, `clock.js`, `quote.js`, `focus.js`, `below.js`, `cards.js`, `views.js`, `panel.js`, `agenda.js`, `transit.js`, `onboarding.js` (theme), `sync.js` (the layout), `bridge.js` (reconnect when url/token/enabled change) |
+| `settings` | `settings` | `store.js` `saveSettings` (called from many modules) | `app.js` (`applyVisibility`), `background.js`, `appearance.js`, `balance.js`, `bookmarks.js`, `clock.js`, `quote.js`, `focus.js`, `below.js`, `cards.js`, `views.js`, `panel.js`, `agenda.js`, `transit.js`, `onboarding.js` (theme), `sync.js` (the layout) |
 | `data` | `data` | `store.js` `mutate`, `replaceData` (unless `silent`) | `goal.js`, `tasks.js`, `notes.js`, `widgets.js`, `stats.js`, `focus.js`, `board.js`, `top.js`, `cards.js`, `views.js`, `settings.js` (Agents cards), `onboarding.js` (the live routine line in the last scene) |
 | `op` | op object | `store.js` `mutate` when an op is given | `sync.js` |
 | `timer` | timer state | `focus.js` `save` | `sync.js` (presence) |
@@ -495,10 +496,9 @@ Database `gh-transit`, store `timetable`, one record under the key `stop`: the c
 | `spotify` | `{ loggedIn, profile? }` | `spotify.js` `logout`, `loadProfile` | `soundsui.js` |
 | `spotify-now` | `{ name, track, playing }` or null | `soundsui.js` `renderAll` | `sync.js` (presence) |
 | `events` | calendar events array | `events.js` `refreshEvents`, `settings.js` (a color changed) | `calendar.js`, `board.js`, `below.js`, `agenda.js`, `settings.js`, `sync.js` (what agents see) |
-| `calendar-sources` | sources (optional) | `calview.js` `addCalendar`, `settings.js` (remove) | `events.js` (`refreshEvents(true)`), `bridge.js` (`pushCalendars`) |
-| `local-import` | none | `settings.js` `importAll` | `sync.js` (the backup takes the place of the account's or the bridge's copy) |
+| `calendar-sources` | sources (optional) | `calview.js` `addCalendar`, `settings.js` (remove) | `events.js` (`refreshEvents(true)`) |
+| `local-import` | none | `settings.js` `importAll` | `sync.js` (the backup takes the place of the account's copy) |
 | `sync` | none | `sync.js` | `settings.js`, `events.js`, `usage.js`: the connection or the account changed |
-| `bridge` | true or false | `bridge.js` | `events.js` (try failed calendars again) |
 
 Client op types sent on `op` (all handled by `applyClientOp` in `core/dashboard.mjs`):
 
@@ -523,9 +523,7 @@ Client op types sent on `op` (all handled by `applyClientOp` in `core/dashboard.
 
 ## 8. Sync
 
-`extension/js/sync.js` is all the dashboard knows about sync. It gives `cloud.js` and `bridge.js` the same `host` (read and replace `data`, run a command, apply a layout, say what the tab is doing) and each has `start(host)`, `stop()`, `push(op)`, `pushAll()`, `nudge()` and `connected()`. Signed in, the bridge is stopped; signed out, a bridge someone still uses comes back.
-
-### With an account (`extension/js/cloud.js`)
+`extension/js/sync.js` is all the dashboard knows about sync. It gives `cloud.js` a `host` (read and replace `data`, run a command, apply a layout, say what the tab is doing), and `cloud.js` does the rest. Signed out, nothing is asked or sent, and open tabs still follow each other.
 
 1. **Signing in.** `signIn` makes a verifier and opens `/connect` in Chrome's own window (`chrome.identity.launchWebAuthFlow`) with its hash. The page returns a one-time code, traded at `POST /v1/auth/exchange` for a session, saved as `cloud` in `chrome.storage.local`. Every tab hears of it through `chrome.storage.onChanged`.
 2. **The first account here** gets everything in this browser (`POST /v1/import`, `merge`). Another account later gets only what was changed while signed out, since the rest is the first one's.
@@ -535,24 +533,9 @@ Client op types sent on `op` (all handled by `applyClientOp` in `core/dashboard.
 6. **Trouble.** After a failure the wait doubles, up to 5 minutes, with some chance in it, and never under the server's `Retry-After`. Coming back to the tab or to the network tries at once. A rejected change is dropped, everything is asked for again and a toast says why (not for `REPORTS`, which the dashboard sends by itself). After a 400 or 413 changes go one at a time. When the account is full, what makes room (`SHRINKS`) goes first and the rest waits. A 401 forgets the session and keeps everything here.
 7. **The calendar** for agents goes along only when it changed, `null` when no calendar is connected.
 
-### With the older bridge (`extension/js/bridge.js`)
-
-1. Connect. `start` calls `probe()`: GET `/api/health` (2 s timeout). Success opens `EventSource` on `/api/stream` (token as `?token=` if set). Failure sets status and retries every 15 s. Sync off (`bridgeConfig().enabled` false) stops it.
-2. On SSE `open`: status "Connected", `sendQueued()` (the ops waiting in `gh.opQueue`, one POST; on failure it tries again in 5 s), `pushCalendars()` (PUT `/api/calendar/sources`), `presence()` with the time zone.
-3. Local change. A module calls `mutate(fn, op)` in `store.js`: applies `fn`, stamps `data.updatedAt`, writes `gh.data`, emits `data` then `op`.
-4. `push(op)` in `bridge.js`: `view.end`, `wishes.set` (stamped with `at`), `routine.pause`, `routine.delete` and the design and panel ops (`CANVAS`, only for a bridge that knows designs) go to the op queue `gh.opQueue` and are sent from there, so they survive a reload and the bridge being away. Any other op: if connected, POST `/api/ops` with `{ op }`; if not connected, or the POST fails, set `dirty = true`.
-5. Server. `route` in `bridge/server.mjs` handles POST `/api/ops`: `applyClientOp(state, op)` for each op (accepts `op` or `ops`), then `commit(ctx)`, both from `core/dashboard.mjs`: ends a view whose cards just went away (`canvas.settleView`), stamps `state.updatedAt`, writes `state.json`, broadcasts SSE `state` with `publicState()`. Bookkeeping that is not the person's data (check-ins, delivered events, the time zone, card expiry, the overdue flag) uses `save(ctx)`, which does the same without stamping `updatedAt`, so it never makes an offline dashboard's newer copy look old.
-6. Client receives `state`: `onServerState(server)`. It applies the queued ops over it (`withQueued`: an ended view stays ended, new wishes and pauses and deletes stay). Then if `dirty` or `data.updatedAt > server.updatedAt`, it PUTs its whole `data` to `/api/state`; the server keeps the body only if `body.updatedAt > state.updatedAt` (and copies only tasks, goal, focusLog, focusSessions, widgets, notes), then returns its state, which the client shows with `setData` in `sync.js`. Otherwise the client shows the server's state. `setData` also notes the routine's keeper: a quiet toast "<agent> now keeps your routine" when it changes while the page is open, never for the first one or on load.
-7. SSE `error`: close, status off, back to `probe()`.
-8. Backup import. `importAll` in `settings.js` stamps the imported data with `updatedAt: Date.now()` and emits `local-import`; `bridge.js` PUTs it to `/api/state` (so it wins as newest) and applies the reply, or sets `dirty` if offline.
-
-In the extension the bridge is off by default (`settings.bridge.enabled: false`) and nothing is probed. On a page the bridge serves, sync is on unless the person turned it off (`optedOut`).
-
-`dirty` lives in memory only. After a reload, the `updatedAt` comparison is what pushes offline edits.
-
 ### Commands
 
-Agents trigger `sendCommand(ctx, cmd)` in `core/dashboard.mjs`; the bridge's `ctx.command` broadcasts it as SSE `command` to every open dashboard (the reply is a "no dashboard is open" message if none). The hosted server hands them out with the next sync. `command` in `extension/js/sync.js`:
+Agents trigger `sendCommand(ctx, cmd)` in `core/dashboard.mjs`. The server keeps the command for two minutes and hands it out with the next sync, once, to the tab that leads. With no tab open, the agent is told so. `command` in `extension/js/sync.js`:
 
 | `cmd.type` | Fields | Handler |
 | --- | --- | --- |
@@ -569,30 +552,19 @@ Agents trigger `sendCommand(ctx, cmd)` in `core/dashboard.mjs`; the bridge's `ct
 
 ### Layout changes
 
-`customize` checks `changes` with `checkChanges` from `extension/js/layout.js` (text values such as `name` need at least one visible character; the `LAYOUT` allowlist: `show.*`, `below.*`, clock, appearance, photos (`photos.where` and `photos.what` take a list of ids; the old `photos.region` is still accepted, through `OLD_KEYS`), panel spots and sizes, `transit.agency` and `transit.stop` (never an address or a key; a new agency without a stop clears the old stop), timer lengths, Balance), appends `{ at, changes, source }` to `state.layout` (last 50) and broadcasts SSE `layout` with that entry. A new stream gets all of `state.layout` right after `state`. The hosted server sends the list with the state. `applyLayout` in `sync.js` applies, oldest first, every entry newer than `settings.layoutAt`, checking it again with `checkChanges`, then saves `layoutAt` and shows a toast naming the agent. Each change applies once per browser, so the user can undo it in Settings and it stays undone.
+`customize` checks `changes` with `checkChanges` from `extension/js/layout.js` (text values such as `name` need at least one visible character; the `LAYOUT` allowlist: `show.*`, `below.*`, clock, appearance, photos (`photos.where` and `photos.what` take a list of ids; the old `photos.region` is still accepted, through `OLD_KEYS`), panel spots and sizes, `transit.agency` and `transit.stop` (never an address or a key; a new agency without a stop clears the old stop), timer lengths, Balance), and appends `{ at, changes, source }` to `state.layout` (last 50), which tabs get along with the state. `applyLayout` in `sync.js` applies, oldest first, every entry newer than `settings.layoutAt`, checking it again with `checkChanges`, then saves `layoutAt` and shows a toast naming the agent. Each change applies once per browser, so the user can undo it in Settings and it stays undone.
 
-### Presence with the bridge
+### What a tab says about itself
 
-`presence()` POSTs `/api/presence` with `{ focusMode, timer: { phase, running, minutesLeft }, sound, photo, layout, timeZone }` (`layout` is `currentLayout(settings)`, what `get_layout` returns as `now`; `timeZone` is `Intl.DateTimeFormat().resolvedOptions().timeZone`, sent only when the stream opens or the zone changes, so the most recently opened dashboard sets it and two dashboards in different zones don't take turns). Triggered on SSE open, on `timer`, `sound`, `photo`, `spotify-now` events, 1 s after a settings change, and every 30 s. The server keeps what `notePresence` makes of it in memory (`presence`, with the last `layout` any dashboard reported) and `summary(ctx)` uses it for `get_dashboard` if it is under 90 s old. A valid zone is saved as `state.timeZone` (`canvas.setTimeZone`, which also moves every cron schedule's next run to the new zone).
+`status()` in `sync.js` gathers `presence` (focus mode, timer, the sound or Spotify track, the photo's title), `layout` (`currentLayout(settings)`, what `get_layout` returns as `now`) and the calendar. `cloud.js` sends each only when it changed, along with the tab's id and time zone. `summary(ctx)` uses presence for `get_dashboard` while it is under 90 s old. The time zone counts when a tab is new or has moved, so the last one opened wins; it becomes `state.timeZone` (`canvas.setTimeZone`, which also moves every cron schedule's next run).
 
 ### Calendars
 
-`refreshEvents` in `extension/js/events.js` first fetches each ICS directly (`fetchCalendar`, then `parseICS`; the manifest allows Google, Outlook and iCloud hosts), then through the account when signed in (`POST /v1/calendar`, which returns the file's text), then for the ones that failed falls back to GET `/api/calendar/events?days=N` (`fromBridge`, only when the bridge is enabled). It loads this month and the next, and more when a view asks. The bridge fetches ICS with the same parser (`calendarEvents`, 5 min cache) so `get_calendar` works for agents.
+`refreshEvents` in `extension/js/events.js` fetches each ICS directly (`fetchCalendar`, then `parseICS`; the manifest allows Google, Outlook and iCloud), then through the account when the browser may not (`POST /v1/calendar`, which returns the file's text and keeps nothing). It loads this month and the next, and more when a view asks. Agents see the upcoming events the open tab sent, through `get_calendar`.
 
 An event is `{ id, title, start, end, allDay, location, link, calendar, notes, url, free }`: times in ms (end not included), `link` joins a meeting, `free` does not take up the time. All-day events also carry `day` and `endDay` (dates, `endDay` not included), so they stay on their day when a copy is read in another time zone.
 
-## 9. Bridge reference
-
-### Startup and flags
-
-`node bridge/server.mjs` starts HTTP on `HOST:PORT`. Flags:
-
-- `--tunnel` also spawns `cloudflared` and prints the public MCP and OpenAPI URLs (`startTunnel`).
-- `--stdio` runs MCP over stdin/stdout (`startStdio`). If another bridge already owns the port, stdio forwards each JSON-RPC line to `http://127.0.0.1:PORT/mcp` with the token, and after a 404 (that bridge restarted and forgot the session) sends the client's `initialize` again so the agent keeps its name. A forwarding process never runs the housekeeping loop and never writes `state.json`: only the process that owns the port keeps the state.
-- `--install` / `--uninstall` keep the bridge running at login with launchd on a Mac (`setBackground`). Add `--public` to require the token on every request, local ones too (saved as `public: true` in `config.json`).
-- `--dot <https address>` saves the address as `publicUrl` and prints the commands form of the agent prompt, then exits.
-
-Env: `PORT` or `GOLDEN_HOUR_PORT` (7788), `GOLDEN_HOUR_HOST` (127.0.0.1; Docker uses 0.0.0.0), `GOLDEN_HOUR_HOME` (`~/.golden-hour`; Docker uses `/data`), `TZ` (the bridge's own zone, used only until a dashboard reports the person's). `Dockerfile` at repo root builds the hosted bridge. `npm run bridge` is a shortcut for `node bridge/server.mjs`.
+## 9. Core and the server
 
 ### Core (`core/`)
 
@@ -600,73 +572,36 @@ Everything about a dashboard that isn't a transport. No Node modules, files or e
 
 | File | Contents |
 | --- | --- |
-| `dashboard.mjs` | `createState()`, `ensure(saved)` (fills in what an older saved state lacks), `publicState(state)`, `ops`, `applyClientOp(state, op, { timeZone })`, `mergeOffline(state, copy)`, `notePresence(last, body)`, `commit(ctx)`, `save(ctx)`, `sendCommand(ctx, cmd)`, `summary(ctx)`, `runDue(ctx)` |
-| `tools.mjs` | `TOOLS`, `AGENT_TOOLS`, `callTool(name, args, ctx)`, `caller(clientName)` |
-| `mcp.mjs` | `handleMcp(body, session, ctx)` |
-| `canvas.mjs`, `routine.mjs`, `prompt.mjs` | Cards, events, views and schedules; wishes and the routine; the agent prompt |
+| `dashboard.mjs` | `createState()`, `ensure(saved)` (fills in what an older saved state lacks), `publicState(state)`, `ops`, `applyClientOp(state, op)`, `commit(ctx)`, `save(ctx)`, `sendCommand(ctx, cmd)`, `summary(ctx)`, `runDue(ctx)` |
+| `tools.mjs` | `TOOLS`, `callTool(name, args, ctx)`, `sourceFor(clientName)` |
+| `mcp.mjs` | `answer(message, { guide, kit, version })`: every MCP message that isn't about tools |
+| `canvas.mjs`, `routine.mjs`, `prompt.mjs` | Cards, events, views and schedules; wishes and the routine; the message that hands the screen to an agent |
 | `designs.mjs`, `ready/` | Saved designs with their checks and limits, and what a dashboard reported about them; the designs that ship with the product, one file each |
-| `time.mjs`, `ids.mjs` | Time zones and cron with `Intl`; `uid()` from the global Web Crypto (the bridge sets it on Node 18) |
+| `time.mjs`, `ids.mjs` | Time zones and cron with `Intl`; `uid()` from the global Web Crypto |
+| `AGENT_GUIDE.md` | What agents read (`get_guide`): how to design for the screen, every tool and format, the routine. A test checks it names every tool, icon and place |
 
-`ctx` is what a host provides for one person, described at the top of `dashboard.mjs`: `state`, `timeZone`, `agent`, `source`, `commit({ layout })`, `command(cmd)`, `tabsOpen()`, `presence()`, `calendar(days)`, `stops({ agency, query })`, `guide`, `kit`, `version`. Its functions may be async. `state` is changed in place, so a host that serves requests at the same time must let one finish with a person's state before the next loads it. The bridge's `ctx` is near the top of `server.mjs`.
+`ctx` is what a host provides for one person, described at the top of `dashboard.mjs`. Its functions may be async. `state` is changed in place, so a host must let one request finish with a person's state before the next loads it. The server's is `host` in `server/src/dashboards.mjs`.
 
 ### Time zones
 
-The dashboard reports the person's zone with presence; the bridge saves it as `state.timeZone` (`canvas.setTimeZone`). From then on "today" (`today(state)` in `core/dashboard.mjs`, used by the main goal and `get_dashboard`), cron for schedules and the routine, `check_in`'s `now`, and the end time in `show_view`'s reply all follow that zone, worked out with `Intl` (`wallTime`, `localDate`, `nextCron(expr, from, timeZone)` in `core/time.mjs`). A wall time a DST night skips moves an hour later; a repeated hour runs once. Until a dashboard reports a zone (`''`), the bridge's own zone is used. Another host can pass `ctx.timeZone` for that time instead.
+The dashboard reports the person's zone, saved as `state.timeZone` (`canvas.setTimeZone`). From then on "today" (`today(state)` in `core/dashboard.mjs`, used by the main goal and `get_dashboard`), cron for schedules and the routine, `check_in`'s `now`, and the end time in `show_view`'s reply all follow that zone, worked out with `Intl` (`wallTime`, `localDate`, `nextCron(expr, from, timeZone)` in `core/time.mjs`). A wall time a DST night skips moves an hour later; a repeated hour runs once. Until a dashboard reports a zone (`''`), the server's own is used.
 
-### Auth rules (`authorized`, `usesAgentKey`, `ownOrigin`)
+### The server (`server/`)
 
-1. If an `Origin` header is present it must match `ALLOWED_ORIGIN`: `chrome-extension://<32 letters a-p>` or `http(s)://localhost` / `127.0.0.1` with any port. Otherwise 401.
-2. Local name rule (`trustedLocal`): if the server listens on 127.0.0.1/localhost, the request comes from loopback without proxy headers (`x-forwarded-for`, `cf-connecting-ip`, `cf-ray`) and its `Host` is a local name (`localhost`, `127.0.0.1`, `[::1]`), it is allowed with no token. A site that points its own name at 127.0.0.1 (DNS rebinding) sends that name as `Host`, so it needs the token. `public: true` in `config.json` (set by `--public`) turns this exception off.
-3. Otherwise the token is required: path token (`/mcp/<token>`), `Authorization: Bearer`, or `?token=`. Compared with `timingSafeEqual`.
-4. Agent key (`usesAgentKey`): `Authorization: Bearer <agentKey>`, never with an `Origin` header and never from `?token=`. It is checked first on `/api/` and works only for `POST /api/tools/<name>` with a tool in `AGENT_TOOLS`; anything else is 403. It does not work on `/mcp`. Calls with it show as "Your agent" unless `X-Agent` names one, and set `agentAt` for the status page.
-5. Prompt origin rule (`ownOrigin`): `GET /api/agent-prompt`, `PUT /api/public-url` and `/api/public-setup` also need no `Origin`, the extension's, or the bridge's own (same host), so another page on localhost can't get the prompt (it holds the agent key) or change the address. The agent key is refused there (403).
+It runs `core/` through `server/src/adapter.mjs`, the only file that imports it, with a Postgres row for each person and polling for open tabs. How it works, its settings, limits, tests and deploying are in `server/README.md`.
 
-`AGENT_TOOLS` (the agent key list): `get_guide`, `get_dashboard`, `check_in`, `set_routine`, `put_card`, `remove_card`, `list_cards`, `save_design`, `list_designs`, `get_design`, `delete_design`, `get_events`, `show_view`, `clear_view`, `set_top_tasks`, `get_layout`, `customize`, `find_bus_stops`, `set_departures`, `list_tasks`, `add_tasks`, `update_task`, `complete_task`, `set_main_goal`, `set_metric`, `add_countdown`, `get_calendar`, `show_message`. Not: notes, deleting tasks, `clear_completed`, schedules, focus, sounds, Spotify, photos, raw state, the prompt or anything outside `/api/tools`.
-
-Public address probe (`PUT /api/public-url`, `reachesThisBridge`): the address must look like `https://host[:port]` (or `http://localhost` / `127.0.0.1`). The bridge fetches `<address>/api/health?probe=<one-time value>` with no credentials and no redirects (4 s). Only a health request carrying a pending probe value gets `{ ok, instance }` without auth (`takeProbe`), and `INSTANCE` is random per process start, so a matching instance proves the address reaches this same bridge. If the probe arrived looking like a trusted local request, the address would let anyone in without the token, so it is refused until the bridge runs with `--public` (unless the address itself is a local name).
-
-CORS headers are set for allowed origins. OPTIONS returns 204 with no auth.
-
-### HTTP routes
-
-| Method and path | Auth | Purpose |
+| Path | For | What it does |
 | --- | --- | --- |
-| `OPTIONS *` | none | CORS preflight |
-| `POST /mcp`, `POST /mcp/<token>` | authorized | MCP Streamable HTTP (JSON responses, no streaming). Session id in `Mcp-Session-Id`; an unknown session id gets 404 (code -32001) unless the body is an `initialize` |
-| `GET /mcp` | authorized | 405 |
-| `DELETE /mcp` | authorized | End MCP session |
-| `GET /openapi.json` | none | OpenAPI 3.1 for Custom GPT actions |
-| any non-`/api/` path | none | Static files from `extension/`; `/` and `/spotify` serve `index.html` |
-| `GET /status` | none | Status page (`bridge/status.html`), no data until given the token |
-| `GET /api/health?probe=<value>` | the pending probe value | `{ ok, instance }`, for the public address check |
-| `GET /api/health` | authorized | `{ ok, version, dashboards, instance }` |
-| `GET /api/status` | authorized | `{ startedAt, public, publicUrl, dashboards, agentAt, top, routine: { owner, lastCheckIn, staleSince } }` |
-| `GET /api/tools` | authorized | Tool list with input schemas |
-| `GET /api/guide` | authorized | `bridge/AGENT_GUIDE.md` |
-| `POST /api/tools/<name>` | authorized, or the agent key for `AGENT_TOOLS` | Call a tool; agent name from `X-Agent` header or `body.agent` |
-| `GET /api/agent-prompt?form=tools\|commands` | authorized and own origin | `{ prompt }`. `commands` needs a saved `publicUrl` (409 "Set the public address first") |
-| `PUT /api/public-url` | authorized and own origin | `{ url }`: checks it reaches this bridge, then saves `config.publicUrl`; 204, or 400 `{ error }` |
-| `GET /api/public-setup` | authorized and own origin | `{ public, publicUrl, port, tailscale: { found, running, address, funnel } }` from `bridge/tailscale.mjs` (`GOLDEN_HOUR_TAILSCALE` points at another `tailscale`, for tests) |
-| `POST /api/public-setup` | authorized and own origin | Turns on Funnel for this port, sets `config.public` (local requests need the token from then on: `localOnly()` reads it live), checks the Tailscale address and saves it. 200 `{ url, token }`, or 400 `{ error, step: install\|signin\|allow\|funnel\|wait, url? }`; `wait` also carries the token. The dashboard keeps the token (`runPublicSetup` in `bridge.js`) |
-| `GET /api/state` | authorized | `publicState()` |
-| `PUT /api/state` | authorized | Client push after offline; newest `updatedAt` wins |
-| `POST /api/ops` | authorized | Apply client ops, commit, broadcast |
-| `POST /api/presence` | authorized | Store dashboard presence; save `timeZone` if it changed |
-| `GET /api/summary` | authorized | Same as `get_dashboard` |
-| `GET /api/tasks?list=` | authorized | Tasks (default `all`) |
-| `POST /api/tasks` | authorized | Add task (`source` from body or `ai`) |
-| `PATCH /api/tasks/:id` | authorized | Update task by id or title |
-| `DELETE /api/tasks/:id` | authorized | Delete task by id or title |
-| `PUT /api/goal` | authorized | Set text and/or done |
-| `POST /api/commands` | authorized | Broadcast any command object to dashboards |
-| `GET /api/calendar/sources` | authorized | Source names only |
-| `PUT /api/calendar/sources` | authorized | Replace sources (http, https, webcal only), clears cache |
-| `GET /api/calendar/events?days=&refresh` | authorized | Parsed events |
-| `GET /api/stream` | authorized | SSE: initial `state` (and `layout` if any), then `state`, `command` and `layout`; `: ping` every 25 s |
+| `GET /v1/sync`, `POST /v1/ops`, `POST /v1/import` | A signed-in browser | What changed, the changes made here, the first copy or a backup |
+| `POST /v1/calendar`, `POST /v1/events` | A signed-in browser | Reads a calendar link the browser may not; usage counts |
+| `POST /v1/auth/exchange`, `/v1/auth/signout` | The extension | A one-time code for a session, and its end |
+| `GET /v1/tools`, `POST /v1/tools/<name>` | An agent with a key | The tools it may call, and calling one |
+| `/mcp`, `/.well-known/oauth-*` | Agents that speak MCP | Streamable HTTP without a session to keep; where to sign in |
+| `/v1/account`, `/v1/agents`, `/v1/sessions` | The person | Account, export, deleting; agents and their levels; browsers |
+| `/connect`, `/account`, `/unsubscribe` | The person | Sign-in and consent pages, the account page |
+| `/v1/cron/daily`, `/v1/health` | Vercel | Emails and cleaning up; whether it works |
 
-### MCP methods
-
-`handleMcp(body, session, ctx)` in `core/mcp.mjs`; the bridge keeps the sessions: `initialize` (records `clientInfo.name` for agent labels), `ping`, `tools/list`, `tools/call`, `resources/list`, `resources/read` (`golden-hour://guide`, `golden-hour://design-kit.css`), `prompts/list` (empty). Notifications get no reply. A batch runs in order.
+What an agent may do depends on the level the person chose (`server/src/permissions.mjs`): `read` calls only tools that change nothing, `show` also the ones that put things on the screen and keep the routine, `full` everything. A tool that file doesn't know needs `full`. A refusal says so in words the agent can pass on.
 
 ### MCP tools (`TOOLS`, handled by `callTool` in `core/tools.mjs`)
 
@@ -677,9 +612,9 @@ Each has a name, `title`, description, `inputSchema` and `annotations` (`READ` o
 | `check_in` | The agent's one call per wake-up: settles expired cards and an ended view first, then `routine.checkIn` (time, wishes, routine, due items), plus the `get_dashboard` summary, the current view and new events for the caller. Marks due items and events handed out |
 | `set_routine` | Replace the routine (`routine.setRoutine`); the caller keeps it from now on. Says which items stay paused or were left out because the person deleted them |
 | `get_guide` | Return the agent guide |
-| `put_card` | Create or update a card (`canvas.putCard`). For `html` and `design` cards on an open dashboard the answer says how it came out |
+| `put_card` | Create or update a card (`canvas.putCard`). For `html` and `design` cards the answer says where to look for how it came out |
 | `remove_card` | Remove a card by id |
-| `list_cards` | List cards, `mine` filters to the caller |
+| `list_cards` | List cards, `mine` filters to the caller. `onScreen` says how a card came out: its size, its text and any problems |
 | `save_design`, `list_designs`, `get_design`, `delete_design` | Interfaces agents write once and fill with data (`core/designs.mjs`) |
 | `show_view` | Take over the screen with cards already put (`canvas.showView`); replaces any view |
 | `clear_view` | End the view (no `view-ended` event) |
@@ -697,7 +632,7 @@ Each has a name, `title`, description, `inputSchema` and `annotations` (`READ` o
 | `set_main_goal` | Set today's goal |
 | `complete_main_goal` | Mark goal done or not |
 | `set_top_tasks` | Replace the top three (`ops.setTop`); a title finished in the last day stays checked |
-| `get_calendar` | Upcoming events from bridge-side sources |
+| `get_calendar` | Upcoming events from the calendars the person connected |
 | `start_focus` | Command `focus.start` |
 | `stop_focus` | Command `focus.stop` |
 | `play_sound` | Command `sound.play` |
@@ -712,15 +647,15 @@ Each has a name, `title`, description, `inputSchema` and `annotations` (`READ` o
 | `show_message` | Command `notify` (160 chars max) |
 | `show_today_board` | Command `board` |
 | `get_layout` | `LAYOUT` with a description of what each key accepts, plus the last layout a dashboard reported |
-| `customize` | Append to `state.layout` and broadcast SSE `layout` (see section 8); 400 if nothing in `changes` is allowed |
-| `find_bus_stops` | Asks the host through `ctx.stops` for the agency given, or the one the last dashboard reported. The bridge and the server both answer with `createStopSearch` in `extension/js/transit/findstops.js`, which reads only agencies from `PRESETS`. For an agency the person added (only their browser knows its address) or none, it answers with what to do instead |
+| `customize` | Append to `state.layout` (see section 8); an error if nothing in `changes` is allowed |
+| `find_bus_stops` | Asks the host through `ctx.stops` for the agency given, or the one the last dashboard reported. The server answers with `createStopSearch` in `extension/js/transit/findstops.js`, which reads only agencies from `PRESETS`. For an agency the person added (only their browser knows its address) or none, it answers with what to do instead |
 | `set_departures` | Check with `checkTransit`, drop what has left, keep it as `state.transit` (`ops.setDepartures`); an empty list clears it, and a call with nothing usable changes nothing |
 
-Agent identity (`caller(clientName)` in `core/tools.mjs`): `sourceFor(clientName)` maps to `chatgpt`, `claude` or `ai` (task `source`, shown as a label in Tasks; any other source, from an older version, shows as AI). `displayAgent` gives the card sender name, the view's agent and the routine's owner. Over HTTP the name comes from `X-Agent` (or `body.agent`), else "Your agent" with the agent key, else "Agent".
+Agent identity: `sourceFor(clientName)` in `core/tools.mjs` maps to `chatgpt`, `claude` or `ai` (task `source`, shown as a label in Tasks). The name shown on cards, views and the routine is the one the person sees in Settings > Agents, unique for each agent, so two agents never read each other's events.
 
 ### Views (`core/canvas.mjs`)
 
-`showView(state, v, agent)` checks the layout (`single` exactly 1 card, `columns` 2 to 4, `normal` 0 to 4, `full` 1, `grid` up to 8 placed by name in `areas`), that every card id exists ("No card with id X. Put it first."), that `keep` lists only `KEEPABLE` names (default `['clock']`), and that `until` (or `minutes`, default 60) is in the future and at most 12 hours away. It sets `state.view = { id, title, layout, cards, keep, until, agent, startedAt }`, replacing any view quietly. `endView(state, by, viewId, startedAt)` ends it; with `by` (`person`, `time`, `empty`) it adds a `view-ended` event for the view's agent, and with `viewId`/`startedAt` only that showing ends. `settleView` ends a view past `until` (`time`) or with all its cards gone (`empty`); `commit()`, `check_in` and the housekeeping loop call it.
+`showView(state, v, agent)` checks the layout (`single` exactly 1 card, `columns` 2 to 4, `normal` 0 to 4, `full` 1, `grid` up to 8 placed by name in `areas`), that every card id exists ("No card with id X. Put it first."), that `keep` lists only `KEEPABLE` names (default `['clock']`), and that `until` (or `minutes`, default 60) is in the future and at most 12 hours away. It sets `state.view = { id, title, layout, cards, keep, until, agent, startedAt }`, replacing any view quietly. `endView(state, by, viewId, startedAt)` ends it; with `by` (`person`, `time`, `empty`) it adds a `view-ended` event for the view's agent, and with `viewId`/`startedAt` only that showing ends. `settleView` ends a view past `until` (`time`) or with all its cards gone (`empty`); `commit()`, `check_in` and `runDue` call it.
 
 ### Wishes and routine (`core/routine.mjs`)
 
@@ -729,38 +664,28 @@ Agent identity (`caller(clientName)` in `core/tools.mjs`): `sourceFor(clientName
 - `pauseItem`, `deleteItem`: the person's choices from the dashboard (ops `routine.pause`, `routine.delete`).
 - `dueItems`: enabled items whose next cron time after `max(createdAt, handedAt)` has come; one entry per item however many runs were missed.
 - `checkIn(state, agent)`: `now` (`iso`, `local`, `weekday`, `timeZone`), `wishes` (`changed` true once per change for the keeper, or anyone while nobody keeps it), `routine`, `owner`, `due` (`late` when over an hour late; only for the owner, who also gets `lastCheckIn` set) and a `note` naming the keeper for anyone else, or asking for a routine when there is none.
-- `staleSince` / `updateStale`: the time the oldest due item came due, when that is over 2 hours ago with no check-in since; else 0. Shown as the overdue line in Settings > Agents and on the status page.
+- `staleSince` / `updateStale`: the time the oldest due item came due, when that is over 2 hours ago with no check-in since; else 0. Shown as the overdue line in Settings > Agents.
 
-### The prompt (`core/prompt.mjs`)
+### The hand-over message (`core/prompt.mjs`)
 
-`agentPrompt({ form, base, agentKey, tools, local })` returns the prompt that hands the screen to an agent: what Golden Hour is, set up once (read the guide, `check_in`, write a routine from the wishes, create one recurring task every 15 minutes or the shortest allowed, at most 30, tell the person once), every run (check in, rewrite the routine when wishes changed, show what is due with the building blocks, clean up, handle events, stop when there is nothing to do) and rules. `tools` names the tools, after a Connect part when `local` is given (`localConnect()` in server.mjs: the address, `process.execPath`, the absolute `server.mjs` path, `GOLDEN_HOUR_PORT`/`GOLDEN_HOUR_HOME` when not the defaults, and `shell` when local requests need no token, which adds the MCP URL and a `curl` example); `commands` gives a ready-to-run `curl` line for the main ones (`COMMANDS`) with the public address and the agent key, and lists the rest of `AGENT_TOOLS`. The bridge token never goes in; the key appears only inside the commands.
+`agentPrompt({ form, base, agentKey, tools })` returns the message that hands the screen to an agent: what Golden Hour is, what to set up once (read the guide, check in, write a routine from the wishes, one recurring task), what to do on every run, and the rules. `tools` is for an agent connected over MCP; `commands` gives a ready-to-run `curl` line for the main tools (`COMMANDS`) with the address and the agent's key, and lists the others its level allows. A server test runs every command in it as it is.
 
-### Housekeeping loop
+### Timed work
 
-A 20 s `setInterval` (`housekeep`) near the bottom of `bridge/server.mjs`, started only in the process that owns the port (never in a `--stdio` process that forwards to another bridge), calls `runDue(ctx)` in `core/dashboard.mjs`: `canvas.pruneExpired` removes cards past `expiresAt`; `canvas.settleView` ends a view at its time or when its cards are gone; `routine.updateStale` updates the overdue flag; `canvas.runDue` runs schedules whose `nextRun` has passed. Actions: `card` puts the card; `task` adds a task; `message` sends a `notify` command if a dashboard is open, otherwise puts a `msg-<id>` text card for 12 h. Cron schedules get the next run from `nextCron` in the person's zone; one-shot schedules are removed. Errors are saved as `lastError`. A schedule that ran commits; expiry, a view ending or the overdue flag only `save`. Messages are sent after saving, so a failed send never runs a schedule twice.
+No clock runs. `runDue(ctx)` in `core/dashboard.mjs` does what is due when a tab or an agent next asks: `canvas.pruneExpired` removes cards past `expiresAt`, `canvas.settleView` ends a view, `routine.updateStale` updates the overdue flag, and `canvas.runDue` runs schedules whose `nextRun` has passed: `card` puts the card, `task` adds a task, `message` shows a note on an open tab or else puts a `msg-<id>` text card for 12 h. Cron schedules get the next run from `nextCron` in the person's zone; one-shot schedules are removed; errors are saved as `lastError`. A schedule that ran commits; the rest only `save`.
 
-### Storage files (`~/.golden-hour/`, or `GOLDEN_HOUR_HOME`)
+### What tabs receive
 
-| File | Contents |
-| --- | --- |
-| `config.json` | `{ token, agentKey, public?, publicUrl? }`, created on first run, mode 0600 |
-| `state.json` | `tasks, goal, top (items, at, source, finished), layout, focusLog, focusSessions, widgets, notes, updatedAt, calendarSources, cards, events, schedules, timeZone, view, wishes, routine (owner, items, lastCheckIn, staleSince, paused, deleted, wishesSeen)`. Written atomically via `state.json.tmp`, only by the process that owns the port |
-| `bridge.log` | stderr of the background bridge (`--install`) |
-
-`publicState()` (what dashboards receive) excludes `events`, `calendarSources`, `layout` (sent as its own SSE event), `top.finished` and the routine's `paused`, `deleted` and `wishesSeen` (`routine.publicRoutine`).
-
-### The hosted server (`server/`)
-
-The server that takes the bridge's place, for many people. It runs `core/` the same way, through `server/src/adapter.mjs`, with a Postgres row for each person instead of `state.json` and polling instead of SSE. `extension/js/cloud.js` is its client. Routes are in one table in `server/src/app.mjs`; how it works, settings, tests and deploying are in `server/README.md`.
+`publicState()` leaves out `events`, `layout` (sent next to the state), `top.finished` and the routine's `paused`, `deleted` and `wishesSeen` (`routine.publicRoutine`).
 
 ## 10. Agent cards pipeline
 
-1. Agent calls `put_card` (MCP or `POST /api/tools/put_card`). `callTool` runs `canvas.putCard(state, card, agent)` in `core/canvas.mjs`:
+1. Agent calls `put_card` (MCP or `POST /v1/tools/put_card`). `callTool` runs `canvas.putCard(state, card, agent)` in `core/canvas.mjs`:
    - `clean` validates `place` (stack, center, tile, overlay, panel), `kind` (text, list, stat, progress, chart, html, table, board, design), `accent`, html length (120,000), items (50), actions (4), chart type, dates; turns `ttlMinutes` into `expiresAt`; normalizes items and actions; sets `agent` (the display name, which the card may set) and `owner` (the caller who really put it, set on every update by that caller). Events on the card go to `owner`, whatever name it shows, and `list_cards` `mine` uses it too.
    - Tables: `columns` (1 to 8 names) and `rows` (up to 50, none longer than the columns); every value becomes a string. Boards: `columns` (1 to 5) of `{ id, title, items: [{ id, text, sub? }] }` (up to 30 items each); ids default to their position and must be unique. Other kinds never carry `columns` or `rows`, and a card that changes kind drops them.
    - Designs: `design` names a saved or ready design and `data` (or a `patch` of the data it has) fills it. Panels: `box` is `{ x, y, w, h }`, x and y from 0 to 1 along the free room, w and h in pixels; `surface: 'clear'` drops the glass.
    - Same `id` merges into the existing card. New cards get defaults `place: 'stack'`, `kind: 'text'`, `dismissible: true`, `priority: 'normal'`, plus `createdAt`/`updatedAt`. Max 40 cards.
-2. `commit()` writes and broadcasts SSE `state`; `sync.js` calls `replaceData`, which emits `data`.
+2. `commit()` saves it, the next sync brings it to open tabs, and `sync.js` calls `replaceData`, which emits `data`.
 3. `render` in `extension/js/cards.js` filters with `visible` (showAt, expiresAt, hidden agents, `allowHtml`) and routes by `place`: stack (`.card-stack`), tile (`.agent-tiles`), center (`.center-card`, the sibling after `.below-wrap`; hidden when empty, and it toggles `.has-center` on `.below-wrap`), overlay (pill plus `.ac-sheet`), panel (`panels.js`). `keyed` reuses DOM when the card JSON is unchanged so HTML frames keep their state. Also re-renders every 30 s for time windows.
 4. Kinds render in `content`: `md` for text (bold, italic, links, bullets), list with checks, stat, progress (`gh-bar`), `chartSvg` (bar or line, 3 series), `tableEl` (a header that stays while rows scroll under it; columns of numbers align right), `boardEl` (columns with a count, each item a button that sends `card.event` with `eventType: 'click'`, `columnId` and `itemId`), `liveEl` (frames.js) for html and design. Text in tables and boards is only ever set as text, never as HTML. Rows and items rise in, staggered.
 5. A card that changes while on screen keeps its place: `keyed` reuses the element when the card is unchanged and `morph` crossfades the old content into the new one when it changed. Cards a view is showing leave their usual place (`setAway`, called by `views.js`) and come back after.
@@ -769,10 +694,9 @@ The server that takes the bridge's place, for many people. It runs `core/` the s
 
 A design is `{ id, description, shape, sample, html, agent, version }` in `state.designs`; the ready ones are in `core/ready/`. Saving under a ready id makes the person's own copy. A card holds only the design's id and `data`, so improving a design updates every card using it. Limits: 40 designs, 120,000 characters of html, 60,000 of data for a card, 20,000 of sample, 600,000 for all designs together.
 
-- In the extension (`chrome-extension:`), the iframe loads `card.html`, which the manifest registers as a sandbox page with its own CSP: inline scripts only (`script-src 'self' 'unsafe-inline'`, no remote scripts, per the Web Store rule on remotely hosted code), styles inline or from https, fonts and images from https/data, `fetch` to https, no `frame-src`.
-- On the bridge page (`http://localhost:7788`), sandboxed frames cannot load local documents, so `frames.js` fetches `card.html` once and sets it as `srcdoc`.
+- The iframe loads `card.html`, which the manifest registers as a sandbox page with its own CSP: inline scripts only (`script-src 'self' 'unsafe-inline'`, no remote scripts, per the Web Store rule on remotely hosted code), styles inline or from https, fonts and images from https/data, `fetch` to https, no `frame-src`.
 - The iframe has `sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"` (no same-origin), so it cannot read dashboard storage. What an agent wrote runs only there.
-- `card.html` holds the runtime agents use (`gh.render`, `html`, `gh.on`, `gh.change`, `gh.action`, `gh.reply`, `gh.remember`, `gh.until` and more; the full list is in `bridge/AGENT_GUIDE.md`). New data redraws in place, without reloading the frame.
+- `card.html` holds the runtime agents use (`gh.render`, `html`, `gh.on`, `gh.change`, `gh.action`, `gh.reply`, `gh.remember`, `gh.until` and more; the full list is in `core/AGENT_GUIDE.md`). New data redraws in place, without reloading the frame.
 - `kit.css` is fetched by `frames.js` and sent with each render, since the frame cannot fetch it.
 - Frames cost memory: only cards on screen have one, at most 8 at a time, and timers rest while the tab is hidden or the card is out of sight.
 - A frame that sends too many messages, keeps the processor busy for 10 seconds, keeps trying to open another page or stops answering for 6 seconds is paused with a note and "Try again". All frames share one process apart from the page, so when one hangs `find` closes them all and tries them alone until it knows which.
@@ -793,7 +717,7 @@ postMessage protocol (the listener is in `initFrames`; it checks the sender, sha
 | `gh-report` | frame to parent | Its size, what it reads, and anything wrong |
 | `gh-escape` | frame to parent | Esc was pressed inside |
 
-How the agent hears: a report becomes op `card.report`. The first one for a card answers the `put_card` or `show_view` that is waiting (`seenAs` in `core/tools.mjs`, only where the host gives `ctx.wait`, so not on the hosted server); a problem also becomes a `problem` event. A saved design is tried out of sight on one open dashboard with its sample at three widths, with long text and with no data (`tryDesign`, op `design.report`).
+How the agent hears: a report becomes op `card.report`, which `list_cards` shows as `onScreen`; a problem also becomes a `problem` event. A saved design is tried out of sight on one open dashboard with its sample at three widths, with long text and with no data (`tryDesign`, op `design.report`), and `get_design` says how that went.
 
 ### Events back to the agent
 
@@ -807,18 +731,19 @@ How the agent hears: a report becomes op `card.report`. The first one for a card
 ### Manifest (`extension/manifest.json`)
 
 - Name "Golden Hour: Calm New Tab", version 1.0.0, `minimum_chrome_version` 116, icons 16/32/48/128 in `extension/icons/` (rendered by `tools/build_icons.swift`).
-- `chrome_url_overrides.newtab` = `index.html`. Background service worker `sw.js`. Sandbox page `card.html`. Extension pages CSP `script-src 'self'` (so no inline scripts in `index.html`). Sandbox CSP: see section 10.
+- `chrome_url_overrides.newtab` = `index.html`. Background service worker `sw.js`. Sandbox page `card.html`. Extension pages CSP `script-src 'self'` (so no inline scripts in `index.html`) and `frame-src` for `card.html` and Spotify's player. Sandbox CSP: see section 10.
 
 Required permissions:
 
 | Permission | Used by |
 | --- | --- |
-| `geolocation` | `locate` in `extension/js/weather.js` (`navigator.geolocation`); Near me in `extension/js/transit/picker.js`, only on click |
+| `geolocation` | `locate` in `extension/js/weather.js` (`navigator.geolocation`), once `weather.auto` is on; Near me in `extension/js/transit/picker.js`, only on click |
 | `alarms` | `extension/sw.js` unblock alarm at timer end |
 | `notifications` | No `chrome.notifications` calls. `notify` in `focus.js` uses the web `Notification` API (shown only when the tab is hidden) |
 | `identity` | `cloud.js` (signing in to an account) and `spotify.js`, both with `chrome.identity.getRedirectURL` and `launchWebAuthFlow` |
 | `storage` | `chrome.storage.local`: the backup in `extension/js/store.js` and the session in `extension/js/cloud.js` |
 | `declarativeNetRequest` | Focus site blocker: `extension/sw.js` dynamic block rules. Required, because Chrome does not allow it as an optional permission |
+| `search` | `searchWeb` in `links.js`: `chrome.search.query`, which searches with the engine the person uses in Chrome. No install warning |
 | `offscreen` | `sounds.js` makes `offscreen.html` (reason `AUDIO_PLAYBACK`) to play soundscapes outside the tab. No install warning |
 
 Optional permissions, requested with `ensurePermission` (`extension/js/ui.js`, uses `chrome.permissions.contains` / `request`, must run in a click handler) when a feature is first turned on:
@@ -827,13 +752,14 @@ Optional permissions, requested with `ensurePermission` (`extension/js/ui.js`, u
 | --- | --- | --- |
 | `bookmarks` | Settings toggle `linksOpts.bookmarksBar` (`NEEDS` in `settings.js`) | `extension/js/bookmarks.js` (`getTree`, `onChanged`, `onCreated`, `onRemoved`) |
 | `topSites` | Settings toggles `below.launchpad`, `linksOpts.topSitesFolder` | `buildLaunchpad` in `below.js`; Top sites folder in `bookmarks.js` |
+| `favicon` | Together with `bookmarks` and `topSites` | `ownIcon` in `bookmarks.js` (Chrome's own `_favicon/` addresses) |
 | `tabs` | Stash button (`stashTabs` in `focus.js`) | `chrome.tabs.getCurrent`, `query`, `remove`. Restore in `settings.js` uses `chrome.tabs.create`, which needs no permission |
 
 Code that uses these checks for the API object (`chrome.topSites`, `chrome.bookmarks`) and falls back quietly when the permission is missing.
 
-`optional_host_permissions` (`https://*/*`, `http://*/*`) grant nothing by themselves: `extension/js/transit/access.js` asks for one agency's own addresses when the person picks or adds it, and gives them back when they remove it.
+`optional_host_permissions` (`https://*/*`) grants nothing by itself: `extension/js/transit/access.js` asks for one agency's own addresses when the person picks or adds it, and gives them back when they remove it.
 
-Host permissions: the hosted server (the same address as `SERVER` in `cloud.js`), the bridge on localhost and 127.0.0.1:7788, Open-Meteo forecast and geocoding, `calendar.google.com`, `outlook.office365.com`, `outlook.live.com`, `*.icloud.com` (direct ICS fetch), Spotify API and accounts. Images (Wikimedia, Google favicons, Spotify covers) and Google Fonts load as normal page resources. Permission justifications for the store are in `store/LISTING.md`; `PRIVACY.md` is the privacy policy.
+Host permissions: the hosted server (the same address as `SERVER` in `cloud.js`) and the calendar links people paste: `calendar.google.com`, `outlook.office365.com`, `outlook.live.com`, `*.icloud.com`. Open-Meteo and Spotify let any page read them, so they need none. Images (Wikimedia, link icons, Spotify covers) and Google Fonts load as normal page resources. Why each permission is needed is in `store/LISTING.md`; `PRIVACY.md` is the privacy policy.
 
 ### Service worker (`extension/sw.js`)
 
@@ -843,19 +769,14 @@ Messages from `block` in `focus.js`:
 - `{ type: 'unblock' }`: clears the alarm and the rules.
 - `chrome.alarms.onAlarm` `unblock` clears the rules.
 
-`block(true)` is sent on `start` in the focus phase; `block(false)` on `exit` and on switching to a break. Nothing is sent unless `focusMode.blockSites` is on and the page runs as the extension.
+`block(true)` is sent on `start` in the focus phase; `block(false)` on `exit` and on switching to a break. Nothing is sent unless `focusMode.blockSites` is on.
 
 `chrome.tabs.onRemoved` (no permission needed) sends `{ type: 'sounds.tab-closed', tabId }` to the offscreen document when one is open, so a sound ends the moment the tab that played it closes.
 
 ### Sounds across a reload
 
-- Extension: the sound plays in `offscreen.html`, which outlives the tab. Each dashboard connects a `sounds` port and sends `{ type: 'set', seq, id, url, volume, paused, fade }`; the hub answers every port with `{ type: 'state', seq, id, url, paused, volume }` (a page skips answers older than its last `seq`, so the pill never flickers back) or `{ type: 'error' }` to the owner. A reload disconnects the port and the new page connects again well inside `GRACE`, so the sound never stops or starts over. Every Golden Hour tab shows the same sound and can control it; it belongs to the tab that last did. Closing that tab ends it at once; going to another site in it ends it after the grace. Chrome closes an `AUDIO_PLAYBACK` document after 30 s of silence (a long pause, volume 0): the page keeps showing the sound and the next press makes the document again.
-- Bridge page: no offscreen documents, so `restoreSounds` restarts the tab's sound from `gh.nowPlaying` on a reload (navigation type `reload` only) with a 0.4 s fade in. A paused sound comes back paused and loads only when pressed.
+- The sound plays in `offscreen.html`, which outlives the tab. Each dashboard connects a `sounds` port and sends `{ type: 'set', seq, id, url, volume, paused, fade }`; the hub answers every port with `{ type: 'state', seq, id, url, paused, volume }` (a page skips answers older than its last `seq`, so the pill never flickers back) or `{ type: 'error' }` to the owner. A reload disconnects the port and the new page connects again well inside `GRACE`, so the sound never stops or starts over. Every Golden Hour tab shows the same sound and can control it; it belongs to the tab that last did. Closing that tab ends it at once; going to another site in it ends it after the grace. Chrome closes an `AUDIO_PLAYBACK` document after 30 s of silence (a long pause, volume 0): the page keeps showing the sound and the next press makes the document again.
 - Spotify playback is not carried over yet: remote playback keeps playing on its device as before, and the embedded player starts empty.
-
-### Running outside the extension
-
-On the bridge page there is no `chrome.*`: no storage backup, bookmarks bar is skipped, Launchpad falls back to Links, stash and blocker show a toast, `ensurePermission` returns true, Spotify uses a full-page redirect to `http://127.0.0.1:7788/spotify` (`login`, `completeRedirect`), HTML cards use `srcdoc`.
 
 ## 12. Recipe: add a new widget or feature
 
@@ -865,69 +786,61 @@ On the bridge page there is no `chrome.*`: no storage backup, bookmarks bar is s
 4. **Visibility toggle.** Put `data-widget="<key>"` on the wrapper, add `<key>: true` to `settings.show`, and add `toggle('show.<key>', 'Label')` to the General section in `SECTIONS` in `extension/js/settings.js`. To offer it in onboarding, add a tile to `TILES` in `onboarding.js`; so a view can keep or hide it, add it to `PIECES` in `views.js` and `KEEPABLE` in `core/canvas.mjs`. If it should vanish in focus mode or downtime, add selectors to the `body.focus-mode` and `body.downtime` rules in `app.css` (and a `focusExtras` toggle if users should choose).
 5. **Settings section (optional).** Add an entry to `SECTIONS` and `NAV` in `settings.js`, built from `card`, `toggle`, `select`, `seg`, `number`, `text`.
 6. **React to changes.** `on('data', render)` for synced data, `on('settings', render)` for preferences. Emit a new bus event only if other modules need it, and add it to section 7.
-7. **Sync (if in `data`).** Pick op names like `<thing>.add`, `<thing>.update`. Handle them in `applyClientOp` in `core/dashboard.mjs`, and in the same file add the key to the defaults in `ensure`, to `publicState`, and to `mergeOffline` if offline edits should survive. Use `commit(ctx)` for the person's own data and `save(ctx)` for bookkeeping, so `updatedAt` only marks real changes. Teach the pretend bridge in `tests/ui/stubs.js` the new op too.
-8. **Agent control (optional).** In `core/tools.mjs`, add a tool to `TOOLS` (name, `title`, description, `inputSchema`, `annotations`) and a `case` in `callTool` that changes `state` then awaits `commit(ctx)`. Anything it needs from the host goes through `ctx`; nothing about a person may live in a module variable. If a cloud agent with the agent key should reach it, add it to `AGENT_TOOLS` (never for private settings, notes or anything destructive) and to the agent key lists in `CONNECTING.md` and `README.md`; if the prompt should show a command for it, add a line to `COMMANDS` in `core/prompt.mjs`. For on-screen actions with no stored state, return `sendCommand(ctx, { type: '<thing>.do', ... })` and add the `case` to `runCommand` in `extension/js/bridge.js`. Add REST routes in `route` only if non-MCP clients need a specific shape (`POST /api/tools/<name>` already covers every tool), and update `openapi()` (including the `/api/commands` enum) if Custom GPTs should see it.
+7. **Sync (if in `data`).** Pick op names like `<thing>.add`, `<thing>.update`. Handle them in `applyClientOp` in `core/dashboard.mjs`, and in the same file add the key to the defaults in `ensure` and to `publicState`. Use `commit(ctx)` for the person's own data and `save(ctx)` for bookkeeping, so `updatedAt` only marks real changes. Do the same in `extension/js/ops.js` (a test compares the two), and add the op's shape to `server/src/shapes.mjs`, which refuses what it doesn't know.
+8. **Agent control (optional).** In `core/tools.mjs`, add a tool to `TOOLS` (name, `title`, description, `inputSchema`, `annotations`) and a `case` in `callTool` that changes `state` then awaits `commit(ctx)`. Anything it needs from the host goes through `ctx`; nothing about a person may live in a module variable. Decide which level it needs in `server/src/permissions.mjs` (`full` unless listed), and describe it in `core/AGENT_GUIDE.md`. If the hand-over message should show a command for it, add a line to `COMMANDS` in `core/prompt.mjs`. For on-screen actions with no stored state, return `sendCommand(ctx, { type: '<thing>.do', ... })` and add the `case` to `command` in `extension/js/sync.js`.
 9. **Shortcut (optional).** Add the key to `shortcuts` in `app.js` (or the module's own keydown listener, skipping inputs and modifiers) and to `HOTKEYS` in `settings.js`.
-10. **Chrome APIs.** Prefer `optional_permissions` in `extension/manifest.json`. Request with `ensurePermission(name)` from a click, or add the setting path to `NEEDS` in `settings.js` if a toggle turns it on. Guard calls with `typeof chrome !== 'undefined' && chrome.runtime?.id` (or check the API object) so the bridge page still works. Add the justification to `store/LISTING.md` and update `PRIVACY.md` if new data leaves the device.
-11. **Tests.** Add a unit test in `tests/unit/` for bridge or parser logic (start bridges with `tests/unit/bridge-harness.mjs`, never on port 7788), and a UI step in `tests/ui/ui.tests.js` that clicks the new control. Add a fixture to `tests/ui/stubs.js` if it calls a new external API.
-12. **Docs.** Update `README.md` (screen table, shortcuts, tool list, project layout), `bridge/AGENT_GUIDE.md` (tool table, formats) if agents use it, `CONNECTING.md` if the connection surface changes, and this file.
+10. **Chrome APIs.** Prefer `optional_permissions` in `extension/manifest.json`. Request with `ensurePermission(name)` from a click, or add the setting path to `NEEDS` in `settings.js` if a toggle turns it on. Check the API object before using an optional one. Add the justification to `store/LISTING.md` and update `PRIVACY.md` if new data leaves the device.
+11. **Tests.** Add a unit test in `tests/unit/` for logic, one in `server/tests/` if the server has a part in it, and a UI step in `tests/ui/ui.tests.js` that clicks the new control. Add a fixture to `tests/ui/stubs.js` if it calls a new external API.
+12. **Docs.** Update this file, `core/AGENT_GUIDE.md` if agents use it, `README.md` if someone new should know, and `PRIVACY.md` with `server/public/privacy.html` if anything new is stored or sent.
 
 ## Testing and release
 
-No dependencies to install. Needs Node 18+ and Google Chrome. GitHub Actions (`.github/workflows/tests.yml`) runs the unit and UI suites on every push to main and every pull request, on Ubuntu with Node 22 and the runner's Chrome (`CI` set, so Chrome runs with `--no-sandbox`). Scripts in `package.json`:
+No dependencies to install. Needs Node 18+ and Google Chrome. GitHub Actions (`.github/workflows/tests.yml`) runs the unit, UI and server suites on every push to main and every pull request, on Ubuntu with Node 22 and the runner's Chrome (`CI` set, so Chrome runs with `--no-sandbox`). Scripts in `package.json`:
 
 | Command | What it runs |
 | --- | --- |
 | `npm test` | Unit tests, then the UI suite |
 | `npm run test:unit` | `node --test 'tests/unit/*.test.mjs'` |
 | `npm run test:ui` | `node tests/ui/run.mjs` (add `-- --part 2/4` for one part) |
-| `npm run bridge` | `node bridge/server.mjs` |
+| `cd server && npm test` | The server's tests, on a Postgres inside the process (after `npm ci`) |
 | `npm run package` | `node scripts/package.mjs` (tests, then zips the committed `extension/`; publishing steps in `store/PUBLISHING.md`) |
-| `npm run mac-setup` | `node scripts/mac-setup.mjs`: zip with the committed bridge, core, extension and `setup/Setup.command` for another Mac |
 
 Unit tests (`node:test`):
 
 - `tests/unit/canvas.test.mjs`: cron parsing and next run (also in a time zone: Los Angeles winter and summer, India's half hour, DST nights), card create/update/validate/remove, events going to whoever put a card, TTL pruning, tables and boards (limits, default ids, cleanup, changing kind), events (actions, checks, board clicks, `removeOnAction`, delivered once per agent), schedules and the saved zone, views (layouts, card counts, `keep`, time limits, replacing, ending by time, emptiness and the person, ending by id).
 - `tests/unit/routine.test.mjs`: `check_in` in the person's zone, due once at the right time, missed runs once each and marked late, paused and deleted items surviving a resend until the wishes change, pauses for items that are gone let go, a second agent taking over, "wishes changed" once, bad input, the overdue time.
-- `tests/unit/core-dashboard.test.mjs`: `core/` alone on an in-memory host (`core-harness.mjs`): nothing from Node in it and nothing in the extension importing it, the Dockerfile and Mac setup shipping it, old states filled in, what `publicState` leaves out, every dashboard op, offline copies, presence, the person's today, `runDue`, the top three.
-- `tests/unit/core-tools.test.mjs`: titles and hints on every tool, what the tools answer, MCP without a transport, and two people served in turns and at the same time who never see or change each other.
+- `tests/unit/core-dashboard.test.mjs`: `core/` alone on an in-memory host (`core-harness.mjs`): nothing from Node in it and nothing in the extension importing it, old states filled in, what `publicState` leaves out, every dashboard op, presence, the person's today, `runDue`, the top three.
+- `tests/unit/core-tools.test.mjs`: titles and hints on every tool, what the tools answer, the MCP messages that aren't about tools, that the guide names every tool, icon and place there is, and two people served in turns and at the same time who never see or change each other.
 - `tests/unit/routine-words.test.mjs`: `cronWords`, `clockWords` and `sinceWords` from `extension/js/routine.js`.
 - `tests/unit/prompt.test.mjs`: both prompt forms carry every required step and rule; the commands form has a ready-to-run command per tool and the key only inside them; bad forms are refused.
 - `tests/unit/ics.test.mjs`: time zones and clock changes, recurrence of every kind with EXDATE, moved and cancelled instances, all-day and overnight events, folded lines, escapes, meeting links, HTML in notes, rules that make no sense, and hostile files ending quickly.
 - `tests/unit/dayplan.test.mjs`: a day's events, now/next/later, free gaps, overlap lanes, all-day bars, month and week days, across midnight and clock changes.
 - `tests/unit/soundhub.test.mjs`: the offscreen sound hub with a fake engine and clock: what each tab hears, a reload inside the grace, leaving and closing the owner tab, the sound following the last tab, closing when idle, paused and custom scenes, errors to the owner only.
 - `tests/unit/transit.test.mjs`, `tests/unit/gtfs.test.mjs`: every transit provider against small hand-made replies, agencies and permissions, the move from CATA-only settings, `checkTransit`, `find_bus_stops`; zip, CSV, service days, headways, protobuf and live updates over the made-up feed in `tests/fixtures/transit.js`.
-- `tests/unit/designs.test.mjs`: designs and their limits, patches, panels and where they go, reports, old saved state.
-- `tests/unit/designs-bridge.test.mjs`: the same over a real bridge, HTTP and MCP, with a stand-in dashboard on the stream.
+- `tests/unit/designs.test.mjs`: designs and their limits, patches, panels and where they go, reports and how agents hear of them, old saved state.
+- `tests/unit/cloud.test.mjs` (with `cloud-harness.mjs`): the extension's side of sync against a pretend server: every op doing the same as in core, the queue, one tab leading, waiting after trouble, signing in and out.
 - `tests/unit/layout.test.mjs`: the `LAYOUT` allowlist (a name that never becomes blank, an agency and stop but never a key, places and kinds of scene for photos and the old way of choosing them).
 - `tests/unit/photos.test.mjs`: the generated photo list (ids, places, credits, licenses, regions, addresses, sizes, how regions are spread), choosing photos, a choice with none, the photo of the day, and choices saved before.
-- `tests/unit/bridge-harness.mjs` (not a test file): the shared startup for the bridge tests: start `bridge/server.mjs` on a spare port with a temp `GOLDEN_HOUR_HOME`, wait until it answers, and small request helpers. Never port 7788 or `~/.golden-hour`.
-- `tests/unit/bridge.test.mjs`: a real bridge over HTTP and MCP: health, guide, tool list, tasks and goal, top three, cards and client events, schedules, MCP (initialize, tools, resources, an unknown session, stdio forwarding across a restart), `customize`, the agent key (allowed and refused tools, the prompt's commands run as they are), public mode, the time zone, tables and boards, events going to the agent that put a card whatever name it shows, views, the routine, the public address check, offline edits, and security (foreign origins, proxied requests, path traversal, other localhost pages, DNS rebinding).
-- `tests/unit/stdio.test.mjs`: a `--stdio` forwarder running next to a real bridge for longer than one housekeeping round never writes over the bridge's `state.json` (about 25 s).
-- `tests/unit/day.test.mjs`: a whole agent day against a real bridge with the agent key, sent the way a cloud agent's request arrives: the dashboard saves wishes and its zone; `check_in` asks for a routine; `set_routine`; a restart with `state.json` moved back in time so items come due; `check_in` hands them out (one late); a table and a board go up and a view shows; a dashboard stream sees them; the person ends the view and the agent hears `view-ended` by person; nothing is due the second time. Then one round over MCP (initialize, `check_in`, `put_card`, `show_view`, `clear_view`). It does not depend on the machine's zone, date or time of day.
+
+Server tests (`server/tests/`, see `server/README.md`): sign-in and sessions, agents and their levels, OAuth and MCP, sync and import, the extension's own `cloud.js` against the real server, calendars, bus stops, emails, usage counts, pages and headers. `day.test.mjs` plays a whole agent day: wishes, a routine, items coming due (one late), an interface the agent designed, a view the person closes, a second agent over MCP, and every command of the hand-over message run as it is.
 
 UI suite (`tests/ui/`):
 
 - `serve.mjs` serves the repo on 127.0.0.1 and, for `/extension/index.html?test`, injects `stubs.js` before the app. Run it alone (`node tests/ui/serve.mjs`, port 7793 by default) and open the printed URL to watch the tests.
-- `stubs.js` fakes Open-Meteo forecast and geocoding, the CATA feed (a test adds other addresses with `__ghFetch.push([pattern, answer])`), test calendars, geolocation and `Notification` (denied), has switches for offline and reduced motion, and records uncaught errors in `window.__ghErrors` so the suite fails on them. It also holds a pretend hosted server (`window.__ghCloud`, off by default): with it on, it stands in for `chrome.identity` and `chrome.storage` too, answers sign-in, sync, ops, import, account, agents, sessions, usage and calendar the way `server/` does, can be taken down, filled up or made to forget a session, and lets a test connect an agent or change the state. A request to the live address while it is off is recorded as an error, so no test can reach it. And a pretend bridge (`window.__ghBridge`, off by default, kept in `sessionStorage` across reloads): it answers health, stream, ops, presence, state, calendar sources, the agent prompt, the public address and `GET /api/status` the way `bridge/server.mjs` does, can refuse ops (`failOps`), can be started up or down or with a token, and lets a test act as an agent (`push`, `setRoutine`, `checkIn`) and read what an agent would hear (`events`).
-- `runner.html` loads `TESTS` from `ui.tests.js`, which clicks and keys through every control: the onboarding (every scene forward and back, a reload in the middle, signing in, closing the window halfway, no account, each kind of agent, the first check-in arriving, Run setup again, people from before never seeing it, low performance, and at 1280x720 a long name in every font, focus rings only from the keyboard, Done in reach once a long routine arrives, and an agent clearing the name after setup never bringing back the Welcome), clock menu, greeting, goal, below-center switcher, Links, Tasks and the Today board, focus mode, Sounds, Notes, widgets, Focus Stats, weather, calendar, the bus panel, the calendar (each size of the panel, timeline, list, month, details, colors, a link that fails, clocks stopping in a hidden tab), photo controls and peek, quotes, the account (signing in and out, browsers, emails, usage counts, deleting it, being offline, full or signed out from elsewhere, what is sent about calendars and what never is), bringing everything over from a bridge, every settings section (Settings > Agents, also against the pretend bridge: routine rows, pause and delete, a pause the bridge could not take staying paused and sent again, wishes and a draft surviving the bridge going away, the overdue line, copying the prompt, the public address shown and changed, the owner-change toast), shortcuts, agent cards, tables and boards, a wide table staying inside the screen in `normal` and `columns`, every view layout entering, updating, being replaced (also by a `normal` view, the old cards keeping their size) and leaving (the pill, ending on time, missing cards, a `normal` view on a short screen, low performance and reduced motion), HTML cards on the light theme, and Balance.
+- `stubs.js` fakes Open-Meteo forecast and geocoding, the CATA feed (a test adds other addresses with `__ghFetch.push([pattern, answer])`), test calendars, geolocation and `Notification` (denied), has switches for offline and reduced motion, and records uncaught errors in `window.__ghErrors` so the suite fails on them. It also holds a pretend hosted server (`window.__ghCloud`, off by default): with it on, it stands in for `chrome.identity` and `chrome.storage` too, answers sign-in, sync, ops, import, account, agents, sessions, usage and calendar the way `server/` does, can be taken down, filled up or made to forget a session, and lets a test connect an agent or change the state. A request to the live address while it is off is recorded as an error, so no test can reach it. It also stands in for the `chrome.*` parts a plain page lacks (search, the offscreen player).
+- `runner.html` loads `TESTS` from `ui.tests.js`, which clicks and keys through every control: the onboarding (every scene forward and back, a reload in the middle, signing in, closing the window halfway, no account, each kind of agent, the first check-in arriving, Run setup again, people from before never seeing it, low performance, and at 1280x720 a long name in every font, focus rings only from the keyboard, Done in reach once a long routine arrives, and an agent clearing the name after setup never bringing back the Welcome), clock menu, greeting, goal, below-center switcher, Links, Tasks and the Today board, focus mode, Sounds, Notes, widgets, Focus Stats, weather, calendar, the bus panel, the calendar (each size of the panel, timeline, list, month, details, colors, a link that fails, clocks stopping in a hidden tab), photo controls and peek, quotes, the account (signing in and out, browsers, emails, usage counts, deleting it, being offline, full or signed out from elsewhere, what is sent about calendars and what never is), settings saved by earlier versions, every settings section (Settings > Agents: routine rows, pause and delete, a pause kept and sent again after the connection was gone, wishes and a draft that survives, the overdue line, copying the message, the owner-change toast), shortcuts, agent cards, tables and boards, a wide table staying inside the screen in `normal` and `columns`, every view layout entering, updating, being replaced (also by a `normal` view, the old cards keeping their size) and leaving (the pill, ending on time, missing cards, a `normal` view on a short screen, low performance and reduced motion), HTML cards on the light theme, and Balance.
 - `run.mjs` splits the page tests into four parts, runs two headless Chromes at a time (`UI_JOBS=1` on a computer low on memory; the `CHROME` env var overrides the path) with `--dump-dom`, reads base64 results from each page, runs `extension.mjs` alongside (the real extension: sounds, and `signin.mjs`, which signs in through Chrome's own window against a small server on this computer), prints pass/fail and exits 1 on any failure. `--part 2/4` runs one part, which is how GitHub runs them side by side. Every part begins with the first test (a clean setup) and ends with the last, so a test can rely only on that first setup, never on another test. `UI_PARTS=100 npm run test:ui` runs every test on its own, which shows one that leans on another. A Chrome that gets stuck is stopped after 90 seconds and started once more, and the output says so.
-- `extension.mjs` loads the real extension into its own headless Chrome over the DevTools pipe (`Extensions.loadUnpacked`, which needs `--enable-unsafe-extension-debugging` and `--remote-debugging-pipe`) and listens to the offscreen player every 40 ms while a tab reloads: a soundscape (with its volume), a paused one, and focus mode's sound never break off or start over; a second tab shows the same sound; closing the tab stops it at once and the document closes; going to another site stops it after the grace.
-- The page suite also reloads the bridge-page dashboard with a sound playing, paused, held back by the browser (stub switch `gh-test-hold-audio` in sessionStorage) and in focus mode.
+- `extension.mjs` loads the real extension (or the folder in `EXTENSION_DIR`, such as an unpacked store zip) into its own headless Chrome over the DevTools pipe (`Extensions.loadUnpacked`, which needs `--enable-unsafe-extension-debugging` and `--remote-debugging-pipe`) and listens to the offscreen player every 40 ms while a tab reloads: a soundscape (with its volume), a paused one, and focus mode's sound never break off or start over; a second tab shows the same sound; closing the tab stops it at once and the document closes; going to another site stops it after the grace.
 
 Release:
 
 1. `npm run package` checks that every manifest icon exists and the description is 132 characters or less, runs `npm test` (skip with `--skip-tests`), then zips `extension/` to `dist/golden-hour-<version>.zip`.
-2. `store/LISTING.md` has the Web Store copy and permission justifications. Store images live in `store/` (`promo-440x280.png`, `screenshot-1-main.png` to `screenshot-5-settings.png`).
-3. `node tools/screenshots.mjs` rebuilds the 1280x800 screenshots with headless Chrome via `tools/screenshots/shot.html` and the test server. `tools/build_icons.swift` renders the icons and promo tile (macOS, `swiftc`). `tools/build_photos.py` rebuilds `extension/js/photos.js`.
-4. Host `PRIVACY.md` at a public URL for the listing.
+2. `store/LISTING.md` has the Web Store copy, permission reasons and data answers, and `store/PUBLISHING.md` the steps. Store images live in `store/`.
+3. `node tools/screenshots.mjs` rebuilds the store images with headless Chrome, from the real dashboard with made-up content (`tools/screenshots/shot.html`). `tools/build_icons.swift` renders the icons (macOS, `swiftc`). `tools/build_photos.py` rebuilds `extension/js/photos.js`.
+4. The privacy policy is `PRIVACY.md` here and `/privacy` on the site. They say the same, and change together.
 
 ## Known issues
 
-- **Clock skew, with a bridge.** Its sync is "newest `updatedAt` wins" (`onServerState` in `bridge.js`, `PUT /api/state` in `server.mjs`), comparing the browser's clock with the bridge's. With a hosted bridge and a skewed clock, a dashboard can keep pushing its whole copy, or have its offline edits rejected.
-- **Offline push is wholesale, with a bridge.** `PUT /api/state` replaces tasks, goal, focus logs, widgets and notes with the client copy when it is newer, so agent changes made while the dashboard was offline are dropped. Cards and schedules are not part of the push. The wishes, the routine and the view are not part of it either: they change only through ops.
-- **HTML cards differ by host.** In the extension the sandbox CSP blocks remote scripts; on the bridge page the `srcdoc` frame is not under that CSP, so a card that loads a CDN script works there but not in the extension. `bridge/AGENT_GUIDE.md` tells agents to inline scripts.
-- **Two dashboards in two time zones.** The bridge keeps one zone, set by the most recently opened dashboard (presence sends it only when the stream opens or the zone changes). Routine times, "today" on the bridge and schedules follow that one. The dashboard itself shows "Last check-in" times and today's date in the browser's own zone.
-- **Rotating the agent key.** There is no button for it. Delete `agentKey` from `config.json`, restart the bridge and copy the prompt again; the old prompt's commands stop working.
+- **Two dashboards in two time zones.** The server keeps one zone, that of the tab opened or moved last. Routine times, "today" for agents and schedules follow it. The dashboard itself shows times and today's date in the browser's own zone.
 - **Side panels on narrow windows.** Around 1000 px wide, the calendar panel and the agent card stack on the right can overlap the top three card in the middle (the top three is 560 px wide and the right column about 300 px). Views keep clear of them; the usual dashboard does not.
 - **Fonts for onboarding.** "Make it yours" loads every font from Google Fonts at once so each option can show the greeting in its face. Offline, the options fall back to the system font.

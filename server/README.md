@@ -18,7 +18,7 @@ browser    --  /connect, /account      --+        |
 - **Sync is polling.** A tab asks `GET /v1/sync` with the revision it has. Usually the answer is "nothing new", from one small query. The answer also says when to ask again, so the pace can change without a new extension.
 - **Ops apply once.** Each has an id, and an op that arrives again is reported as a duplicate. `src/shapes.mjs` checks every op and rebuilds it from known keys. A bad one is refused by itself and the rest still apply.
 - **No clock runs.** Schedules, expiring cards and views happen when a tab or an agent next asks after they are due. `next_run` says when that is.
-- **Moving in.** `POST /v1/import` adds a browser's own copy to the account (`merge`), or puts a backup in its place (`replace`). A merge also takes the cards, designs, panel places, schedules, routine, top three and bus times from someone's older local bridge. Each goes through `core/` like any other, what the account already has wins, and anything that doesn't fit is left out.
+- **Moving in.** `POST /v1/import` adds a browser's own copy to the account (`merge`), or puts a backup in its place (`replace`). A merge also takes the cards, designs, panel places, schedules, routine, top three and bus times a browser may still have from before accounts existed. Each goes through `core/` like any other, what the account already has wins, and anything that doesn't fit is left out.
 - **Agents have levels.** `read`, `show` or `full`, chosen by the person for each agent and decided in `src/permissions.mjs`. A tool that file doesn't know needs `full`.
 - **Sign-in.** `src/neonauth.mjs` calls Neon Auth from the server and keeps its cookies on this origin, so no third-party cookies are needed. The extension gets a one-time code and trades it, with a secret only it knows, for a session. Neon Auth is also the OAuth server for ChatGPT, Claude and other MCP clients, and `/connect/consent` is its consent page.
 - **Secrets** (sessions, agent keys, codes) are stored as SHA-256 hashes.
@@ -66,7 +66,7 @@ It is safe to run again. Run it before deploying code that needs the change. Nev
 
 **Vercel project**
 
-- Root Directory `server`, with "Include source files outside of the Root Directory in the Build Step" on. The function imports `../core` and reads files from `../extension` and `../bridge`.
+- Root Directory `server`, with "Include source files outside of the Root Directory in the Build Step" on. The function imports `../core`, and reads `core/AGENT_GUIDE.md` and two files from `../extension`.
 - Framework preset "Other". Build, output and region settings come from `vercel.json`. The region is `cle1`, next to the database in `aws-us-east-2`.
 - Node 22 or 24, and the environment above for Production. Don't give preview deployments the production database.
 
@@ -98,4 +98,4 @@ Neon's compute runs out first. Raising `POLL_MS` lowers Vercel calls. It only he
 
 ## Limits for each person
 
-2 MB for a dashboard, 200 ops in a request, 1 MB for a request, 120 tool calls a minute, 20 agents and 20 browsers. They are all in `src/config.mjs`.
+2 MB for a dashboard, 200 ops in a request, 1 MB for a request, 120 tool calls a minute, 20 agents and 20 browsers. They are all in `src/config.mjs`. A browser stays signed in for 60 days after it was last used.

@@ -232,6 +232,15 @@ export const TESTS = [
     click(byText('.ob-skip', 'Skip setup'));
     await until(() => !$('.ob'), 'setup ends and the dashboard shows', 10_000);
     await until(() => $('#greeting').textContent.includes('Sam'), 'greeting with the name');
+    // Skipping setup skipped the line about location too, so weather asks.
+    expect(!localStorage.getItem('gh.autoPlace') && !$('#weather .big'), 'nobody is located without a word about it');
+    click('#weather .tile');
+    expect($('.weather-pop').textContent.includes('gets your location'), 'it says where that goes');
+    click(byText('.weather-pop .btn', 'Use my location'));
+    await until(() => $('#weather .big'), 'then the forecast shows');
+    const { lat, lon } = JSON.parse(localStorage.getItem('gh.autoPlace'));
+    expect(lat === 37.77 && lon === -122.42, `rounded to about a kilometer, got ${lat}, ${lon}`);
+    closeAll();
   }],
 
   ['Clock shows the time; menu switches 24h, percent and analog', async () => {
@@ -2251,7 +2260,7 @@ export const TESTS = [
     expect(d.activeElement === input, 'focus on the name');
     expect($$('.ob-hello .ob-word').length === 5, 'the words rise in one by one');
     await sleep(100);
-    expect(!localStorage.getItem('gh.autoPlace') && !$('#weather .tile'), 'nobody is located before setup has said what for');
+    expect(!localStorage.getItem('gh.autoPlace'), 'nobody is located before setup has said what for');
     key('Enter', input);
     await sleep(200);
     expect($('.ob-s-welcome') && !settings.name, 'the name is required');
@@ -2597,11 +2606,12 @@ export const TESTS = [
   ['Onboarding: Run setup again from Settings; people with a name from before never see it', async () => {
     localStorage.clear();
     localStorage.setItem('gh.settings', JSON.stringify({ name: 'Sam', mantras: { enabled: false } }));   // so no mantra takes the greeting's place
+    localStorage.setItem('gh.autoPlace', JSON.stringify({ lat: 37.77, lon: -122.42, at: 0 }));   // weather was already using their location
     await load();
     await until(() => $('#greeting').textContent.includes('Sam'), 'the dashboard', 10_000);
     await sleep(300);
     expect(!$('.ob'), 'no setup for an existing person');
-    expect(localStorage.getItem('gh.autoPlace') && $('#weather .tile'), 'their weather shows');
+    await until(() => $('#weather .big'), 'their weather still shows');
     click('.settings-btn');
     await until(() => $('#settings.open'), 'settings open');
     click('#settings nav [data-s="general"]');

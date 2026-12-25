@@ -43,7 +43,7 @@ export const DEFAULT_SETTINGS = {
     mantras: true,
     stashes: [],
   },
-  weather: { units: fahrenheit ? 'f' : 'c', place: null },   // place: {name, lat, lon} or null for auto
+  weather: { units: fahrenheit ? 'f' : 'c', place: null, auto: false },   // place: {name, lat, lon}; auto: may use where they are, once they said so
   calendar: { sources: [] },               // [{name, url, color}]
   agents: { allowHtml: true, hidden: [] },
   links: [

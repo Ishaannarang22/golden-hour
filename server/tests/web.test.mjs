@@ -84,6 +84,13 @@ test('a problem in the database is a calm answer without details', async () => {
   assert.doesNotMatch(busy.text + broken.text, /secret/);
 });
 
+test('the privacy page says exactly what PRIVACY.md does', () => {
+  const plain = (s) => s.replace(/\s+/g, ' ').trim();
+  const policy = file('../../PRIVACY.md').replace(/^# .*/, '').replace(/\[(.+?)\]\(.+?\)/g, '$1').replace(/\*\*|^(## |- )/gm, '');
+  const page = file('../public/privacy.html').match(/<main>(.*)<\/main>/s)[1].replace(/<[^>]+>/g, '').replace(/&gt;/g, '>').replace(/&lt;/g, '<').replace(/&amp;/g, '&');
+  assert.equal(plain(page), plain(policy));
+});
+
 test('static pages: links work, nothing runs inline, and no dashes or emojis', async () => {
   const pages = ['index', 'privacy', 'terms', 'support'];
   for (const p of pages) {

@@ -1,50 +1,43 @@
 # Publishing to the Chrome Web Store
 
-Golden Hour is published as an **unlisted** item: only people with the link can install it. Once it is installed from the store, Chrome updates it on every Mac by itself, so there is nothing to copy or unpack.
+## Before the first upload
 
-## 1. First upload (once)
+- The server is live and its privacy page is up to date: https://golden-hour-tab.vercel.app/privacy
+- Sign-in emails come from your own sender, and Google sign-in from your own Google client. Neon's shared ones are for trying things out (see [server/README.md](../server/README.md)).
+- You have a [developer account](https://chrome.google.com/webstore/devconsole) with the one-time fee paid, two-step verification on and a verified contact email.
 
-1. Open the [developer dashboard](https://chrome.google.com/webstore/devconsole), sign in with the Google account you want to own the extension, pay the one-time $5 fee and verify your identity.
-2. Build the zip. This runs every test and packs only committed files:
+## First upload
 
-   ```bash
-   npm run package
-   ```
-
-3. In the dashboard, click **New item** and upload `dist/golden-hour-<version>.zip`.
-4. Fill in each tab from [LISTING.md](LISTING.md):
-   - **Store listing:** description, category, language, the icon (`extension/icons/icon128.png`), the screenshots and the promo tile in this folder.
-   - **Privacy:** single purpose, every permission justification, "No" for remote code, and the data usage answers. Use the privacy policy link from LISTING.md, and check that the gist matches `PRIVACY.md`.
-   - **Distribution:** Unlisted, all regions.
-5. Click **Submit for review**. The first review usually takes from a day to a few days, and Google emails you when it is done.
-6. When it is approved, copy the item's link and its ID (32 letters, shown in the dashboard).
-
-## 2. Move each Mac to the store version (once per Mac)
-
-The store copy has a different ID from the copy you loaded unpacked, so it starts empty. Bring your settings across:
-
-1. In the current copy, open a new tab, go to **Settings > Data** and click **Export**.
-2. Open the store link and click **Add to Chrome**. If Chrome asks which new tab page to keep, keep Golden Hour.
-3. Open `chrome://extensions` and **Remove** the unpacked Golden Hour, so the two copies don't compete for the new tab.
-4. Open a new tab, go to **Settings > Data**, choose **Import from a backup** and pick the exported file. Then delete the file: it holds your bridge token.
-5. Photos you uploaded yourself are not in the export. Add them again in Settings > Photos.
-
-Turn on Chrome sync for extensions and your other Macs signed in to the same Chrome profile install it by themselves. Each one still needs steps 3 to 5, because settings stay on each computer.
-
-**Spotify:** sign-in uses the extension ID. Add `https://<id>.chromiumapp.org/spotify` to your app's Redirect URIs in the Spotify developer dashboard, with the store ID.
-
-**Mac mini setup:** `Setup.command` still loads the unpacked copy. On a Mac that has the store version, skip its extension step, and import the settings file it writes instead.
-
-## 3. Each update
-
-1. Raise `version` in `extension/manifest.json` (for example `1.0.0` to `1.0.1`). The store refuses a version it has seen before.
-2. Commit and merge the change, then build:
+1. Build the zip. This runs the tests and packs only committed files.
 
    ```bash
    npm run package
    ```
 
-3. In the dashboard, open the item, go to **Package**, click **Upload new package**, then **Submit for review**. Updates are usually reviewed within a day.
-4. Chrome installs the update on every Mac within a few hours. To get it right away, open `chrome://extensions`, turn on Developer mode and click **Update**.
+2. In the developer dashboard, press **New item** and upload `dist/golden-hour-<version>.zip`.
+3. Fill in the tabs from [LISTING.md](LISTING.md): the store listing with its images, the privacy answers, and the notes for the reviewer.
+4. Under **Distribution**, choose **Unlisted** to share it by link first, or **Public** so anyone can find it.
+5. Copy the item's id, 32 letters, from the dashboard. Add it to `EXTENSION_IDS` on the server and deploy, or nobody can sign in from the store copy, the reviewer included.
+6. Press **Submit for review**. The first review can take from a few days to a few weeks.
 
-A new permission in the manifest makes Chrome turn the extension off on each Mac until you accept it, so add permissions only when needed.
+When it is approved, put the store link in two places: "Add it to Chrome" in `server/public/support.html`, and Install in `README.md`.
+
+## Moving from an unpacked copy
+
+The store copy has its own id, so it starts empty.
+
+1. In the unpacked copy, sign in, or go to Settings > Data and press Export.
+2. Install the store copy, and remove the unpacked one in `chrome://extensions` so they don't compete for the new tab.
+3. Open a new tab. Sign in and your dashboard comes along, or import the file in Settings > Data. The file also brings settings that stay in one browser, like calendar links. Delete it when you are done.
+4. Add photos you uploaded again. They are not in the file.
+
+If you use Spotify, add `https://<id>.chromiumapp.org/spotify` to your Spotify app's Redirect URIs, with the store copy's id.
+
+## Each update
+
+1. Raise `version` in `extension/manifest.json`. The store refuses a version it has seen.
+2. Merge it, run `npm run package`, and upload the zip under **Package** in the item.
+3. If what is stored or sent has changed, update `PRIVACY.md`, `server/public/privacy.html` and the privacy answers first.
+4. Submit for review. Chrome updates everyone within a few hours of approval.
+
+A new permission that comes with a warning turns the extension off for everyone until they accept it. Make it optional when you can.

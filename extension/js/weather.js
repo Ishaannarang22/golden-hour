@@ -1,6 +1,5 @@
 // Weather (top right) from Open-Meteo: no API key. Hover/click for a 5-day forecast.
 import { settings, saveSettings, on } from './store.js';
-import { needsOnboarding } from './onboarding.js';
 import { h, iconEl, setOpen, dismissible, toast, toggleOpen } from './ui.js';
 
 const CACHE = 'gh.weather';
@@ -23,10 +22,11 @@ const LABEL = { sun: 'Clear', moon: 'Clear', partly: 'Partly cloudy', cloud: 'Cl
 async function locate() {
   if (settings.weather.place) return settings.weather.place;
   const cached = JSON.parse(localStorage.getItem('gh.autoPlace') || 'null');
+  if (!settings.weather.auto && !cached) throw new Error('not asked yet');   // people from before auto existed have a place kept
   if (cached && Date.now() - cached.at < 6 * 3600_000) return cached;
   const pos = await new Promise((res, rej) => navigator.geolocation.getCurrentPosition(res, rej, { timeout: 8000, maximumAge: 3600_000 }));
   const { latitude: lat, longitude: lon } = pos.coords;
-  const place = { lat, lon, at: Date.now() };
+  const place = { lat: Math.round(lat * 100) / 100, lon: Math.round(lon * 100) / 100, at: Date.now() };   // about a kilometer is enough for weather
   localStorage.setItem('gh.autoPlace', JSON.stringify(place));
   return place;
 }
@@ -93,18 +93,16 @@ function placeSearch() {
   return input;
 }
 
-// Asks for the location only once the person has seen in setup what it is for, and only while weather shows.
-const wanted = () => settings.show.weather && !needsOnboarding(settings);
-
 async function load(force) {
-  if (!wanted()) return;
+  if (!settings.show.weather) return;
   try {
     render(await fetchWeather(force));
   } catch {
     const cached = JSON.parse(localStorage.getItem(CACHE) || 'null');
     if (cached) { render(cached); return; }
     root.replaceChildren(h('button', { class: 'tile', title: 'Choose a location', onclick: () => toggleOpen(pop) }, iconEl('cloud'), 'Weather'), pop);
-    pop.replaceChildren(h('div', { class: 'wx-place' }, 'Where are you?'), h('p', { class: 'muted' }, 'Allow location, or type a city.'), placeSearch());
+    pop.replaceChildren(h('div', { class: 'wx-place' }, 'Where are you?'), h('p', { class: 'muted' }, 'Open-Meteo makes the forecast and gets your location for it, or the city you type.'),
+      h('button', { class: 'btn', onclick: () => { saveSettings({ weather: { ...settings.weather, auto: true } }); load(true); } }, 'Use my location'), placeSearch());
   }
 }
 
@@ -114,7 +112,8 @@ export function initWeather() {
   pop = h('div', { class: 'pop weather-pop', hidden: true });
   dismissible(pop, () => setOpen(pop, false), [root]);
   load(false);
-  on('settings', () => { if (!root.childElementCount) load(false); });
+  let { auto } = settings.weather;
+  on('settings', () => { if (!root.childElementCount || auto !== settings.weather.auto) { ({ auto } = settings.weather); load(false); } });
   setInterval(() => load(false), TTL);
   addEventListener('online', () => load(true));
 }

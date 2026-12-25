@@ -287,7 +287,7 @@
     reduceLists.forEach((list) => list.dispatchEvent(new Event('change')));
   };
 
-  const pos = { coords: { latitude: 37.77, longitude: -122.42 } };
+  const pos = { coords: { latitude: 37.7701, longitude: -122.4203 } };
   Object.defineProperty(navigator, 'geolocation', { value: { getCurrentPosition: (ok) => setTimeout(() => ok(pos), 10) } });
   window.Notification = Object.assign(function Notification() {}, { permission: 'denied', requestPermission: async () => 'denied' });
 })();
