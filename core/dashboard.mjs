@@ -151,7 +151,7 @@ export function applyClientOp(state, op, { timeZone } = {}) {
     // Data changed in a design, a panel moved, how a card or a tried design came out. What no longer fits is let go.
     case 'card.data': canvas.changeData(state, op.cardId, op.patch); break;
     case 'card.place': canvas.placeCard(state, op.cardId, op.box); break;
-    case 'card.report': canvas.noteReport(state, op.cardId, op.report); break;
+    case 'card.report': canvas.noteReport(state, op.cardId, op.report, op.of); break;
     case 'design.report': designs.noteTried(state, op); break;
     case 'design.delete': canvas.dropDesign(state, op.id); break;
     case 'schedule.cancel': canvas.cancelSchedule(state, op.id); break;

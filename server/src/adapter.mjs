@@ -1,8 +1,8 @@
 // The one file that touches core/, where a dashboard's logic lives (tasks, cards, views, routine, tools).
 // This server adds people, storage and permissions around it, and never repeats what core does.
 import fs from 'node:fs';
-import * as canvas from '../../core/canvas.mjs';
-import { applyClientOp, commit, createState, ensure, ops, publicState, runDue as runDueNow } from '../../core/dashboard.mjs';
+import { setTimeZone } from '../../core/canvas.mjs';
+import { applyClientOp, commit, createState, ensure, ops, publicState, runDue } from '../../core/dashboard.mjs';
 import { handleMcp } from '../../core/mcp.mjs';
 import { agentPrompt } from '../../core/prompt.mjs';
 import { isTimeZone, localDate, nextCron } from '../../core/time.mjs';
@@ -11,7 +11,7 @@ import { allows, refusal } from './permissions.mjs';
 import { WIDGETS, cleanImport, cleanOp } from './shapes.mjs';
 import { HttpError, isObject, text } from './util.mjs';
 
-export { callTool, createState, ensure, isTimeZone, localDate, sourceFor };
+export { callTool, createState, ensure, isTimeZone, localDate, runDue, setTimeZone, sourceFor };
 
 // Each path is written out in full, so Vercel sees which files outside this folder the function needs.
 const kit = fs.readFileSync(new URL('../../extension/css/kit.css', import.meta.url), 'utf8');
@@ -30,23 +30,6 @@ export const toolsFor = (level) => TOOLS.filter((t) => allows(level, t));
 
 // The layout an agent asked for goes along with the rest, as entries { at, changes, source }.
 export const forTabs = (state) => ({ state: publicState(state), layout: state.layout });
-
-// Core throws when a schedule's cron has no next time within a year, such as 29 February just after one. Here that would
-// fail every request for that person, so such a schedule runs its last time and ends, as one with a date does.
-function endCronsWithoutNext(state, which = () => true) {
-  for (const s of state.schedules) {
-    if (!s.cron || !which(s)) continue;
-    try { nextCron(s.cron, new Date(), state.timeZone); } catch { delete s.cron; }
-  }
-}
-export async function runDue(ctx) {
-  endCronsWithoutNext(ctx.state, (s) => Date.parse(s.nextRun) <= Date.now());
-  return runDueNow(ctx);
-}
-export function setTimeZone(state, timeZone) {
-  endCronsWithoutNext(state);
-  return canvas.setTimeZone(state, timeZone);
-}
 
 // When this dashboard next needs attention: a schedule, an expiring card, the end of a view, or a routine that is overdue.
 const OVERDUE = 2 * 3_600_000 + 1000;   // see STALE_AFTER in core/routine.mjs

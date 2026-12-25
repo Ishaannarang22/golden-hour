@@ -2,54 +2,468 @@
 <html>
 <head>
   <meta charset="utf-8">
-  <!-- Sandboxed frame for agent-made HTML cards. Self-contained on purpose: sandboxed (opaque-origin)
-       documents may be blocked from loading files from a local server, so the runtime is inline and
-       the design kit CSS is sent by the dashboard with each card. -->
+  <!-- Sandboxed frame for interfaces agents make (kind html and design). Self-contained on purpose: sandboxed
+       (opaque-origin) documents may be blocked from loading files from a local server, so the runtime is inline and
+       the design kit CSS, icons, data and look are sent by the dashboard (frames.js). The rules below are the same in the
+       extension and on the bridge page: scripts only inline, everything else only over https, and no pages inside. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' https:; font-src https: data:; img-src https: data: blob:; connect-src https:; form-action 'none'; base-uri 'none'">
+  <style>
+    html { overflow: hidden; scrollbar-width: thin; scrollbar-color: color-mix(in srgb, currentColor 25%, transparent) transparent; }
+    html.gh-scrolls { overflow-y: auto; }
+    body { display: flow-root; margin: 0; }
+    html.gh-fill, html.gh-fill body { height: 100%; }
+    html.gh-paused *, html.gh-paused *::before, html.gh-paused *::after { animation-play-state: paused !important; }
+    .gh-gone { pointer-events: none; }
+  </style>
   <script>
-// Runs inside the sandboxed card frame (no access to the dashboard, storage or extension APIs).
-// Receives agent HTML, renders it, reports its height, and relays gh.action() calls to the dashboard.
+// The runtime: window.gh, the only thing a design has besides its own HTML. No access to the dashboard, storage or
+// extension APIs; every message to the dashboard is checked there again. bridge/AGENT_GUIDE.md documents gh for agents.
 (() => {
-  let cardId = null;
-  const post = (msg) => parent.postMessage({ ...msg, cardId }, '*');
+  const root = document.documentElement;
+  let card = null;          // what gh-render said: cardId, place, fill, room, icons, clock24, state
+  let data = {};
+  let look = {};
+  const post = (msg) => parent.postMessage({ ...msg, cardId: card?.cardId }, '*');
 
-  window.gh = {
-    // Send an event back to the agent, e.g. gh.action('approve') or gh.action('pick', { day: 'Fri' }).
-    action: (id, value) => post({ type: 'gh-action', action: String(id), value }),
-    resize: () => post({ type: 'gh-size', height: Math.ceil(document.body.getBoundingClientRect().height) }),
+  // ---------------------------------------------------------------- time spent, pausing and endless loops
+  // Callbacks wait while the card can't be seen. Their time is added up, so the dashboard can pause a card that never rests.
+  let busy = 0;
+  let paused = false;
+  const waiting = [];
+  const real = { timeout: setTimeout.bind(window), interval: setInterval.bind(window), frame: requestAnimationFrame.bind(window) };
+  const run = (fn, args) => { const t = performance.now(); try { fn(...args); } finally { const ms = performance.now() - t; if (ms < 50) busy += ms; } };   // longer ones are counted as long tasks, below
+  const later = (fn, id) => (...args) => { if (paused) { if (!id || !waiting.some((w) => w.fn === fn && w.id === id)) waiting.push({ fn, args, id }); } else run(fn, args); };
+  window.setTimeout = (fn, ms, ...args) => real.timeout(later(typeof fn === 'function' ? fn : () => {}), ms, ...args);
+  window.setInterval = (fn, ms, ...args) => real.interval(later(typeof fn === 'function' ? fn : () => {}, 'every'), Math.max(16, Number(ms) || 0), ...args);
+  window.requestAnimationFrame = (fn) => real.frame(later(fn));
+  function pause(on) {
+    if (paused === on) return;
+    paused = on;
+    root.classList.toggle('gh-paused', on);
+    if (!on) { for (const w of waiting.splice(0)) real.timeout(() => run(w.fn, w.args), 0); tick(); }
+    fire(on ? 'hide' : 'show');
+  }
+
+  // Scripts get a check in every for and while: a loop that runs 2 seconds without a rest stops with an error, instead of
+  // hanging this card and every other. The rest of the script stays as written, line for line.
+  let turns = 0;
+  let since = 0;
+  Object.defineProperty(window, '__ghLoop', { value: () => {
+    if (++turns & 1023) return false;
+    const now = performance.now();
+    if (!since) { since = now; real.timeout(() => { since = 0; }, 0); }
+    else if (now - since > 2000) { since = 0; throw new Error('A loop ran for over 2 seconds and was stopped'); }
+    return false;
+  } });
+  const BEFORE_REGEX = /(^|[=(,:[!&|?{};+\-*%<>~^]|\b(return|typeof|case|in|of|delete|void|throw|new|else|do))\s*$/;
+  function guard(src) {
+    const add = [];      // [position, text]
+    const open = [];     // brackets, templates and loops we are inside of
+    let loop = null;     // a for or while whose ( comes next
+    let i = 0;
+    while (i < src.length) {
+      const c = src[i];
+      const top = open.at(-1);
+      if (top?.is === '`') {
+        if (c === '\\') i += 2;
+        else if (c === '`') { open.pop(); i += 1; } else if (c === '$' && src[i + 1] === '{') { open.push({ is: '{' }); i += 2; } else i += 1;
+        continue;
+      }
+      if (c === '/' && src[i + 1] === '/') { const e = src.indexOf('\n', i); i = e < 0 ? src.length : e; continue; }
+      if (c === '/' && src[i + 1] === '*') { const e = src.indexOf('*/', i + 2); if (e < 0) return src; i = e + 2; continue; }
+      if (c === '"' || c === "'") { for (i += 1; i < src.length && src[i] !== c; i += 1) if (src[i] === '\\') i += 1; i += 1; continue; }
+      if (c === '/' && BEFORE_REGEX.test(src.slice(Math.max(0, i - 24), i))) {
+        for (let set = false, j = i + 1; ; j += 1) {
+          if (j >= src.length || src[j] === '\n') return src;
+          if (src[j] === '\\') j += 1; else if (src[j] === '[') set = true; else if (src[j] === ']') set = false;
+          else if (src[j] === '/' && !set) { i = j + 1; break; }
+        }
+        continue;
+      }
+      if (/[A-Za-z_$]/.test(c)) {
+        const word = /^[\w$]+/.exec(src.slice(i, i + 200))[0];
+        loop = (word === 'for' || word === 'while') && src[i - 1] !== '.' ? word : null;
+        i += word.length;
+        continue;
+      }
+      if (c === '`') open.push({ is: '`' });
+      else if ('([{'.includes(c)) { open.push({ is: c, loop: c === '(' ? loop : null, at: i + 1, semis: [] }); loop = null; }
+      else if (c === ';' && top?.loop === 'for') top.semis.push(i);
+      else if (')]}'.includes(c)) {
+        const was = open.pop();
+        if (!was || '([{'.indexOf(was.is) !== ')]}'.indexOf(c)) return src;
+        const [a, b] = was.loop === 'while' ? [was.at, i] : was.semis.length === 2 ? [was.semis[0] + 1, was.semis[1]] : [];
+        if (b != null) add.push([a, src.slice(a, b).trim() ? '__ghLoop()||(' : '__ghLoop()||(true'], [b, ')']);
+      } else if (!/\s/.test(c)) loop = null;
+      i += 1;
+    }
+    if (open.length) return src;
+    let out = '';
+    let from = 0;
+    for (const [at, text] of add.sort((x, y) => x[0] - y[0])) { out += src.slice(from, at) + text; from = at; }
+    return out + src.slice(from);
+  }
+
+  // ---------------------------------------------------------------- html`...` and drawing
+  // Text put into html`...` always shows as text; lists join; other html`...` nests; null, true and false show nothing.
+  class Html { constructor(s, text) { this.s = s; this.text = text; } toString() { return this.s; } }
+  const esc = (v) => String(v).replace(/[&<>"'`]/g, (c) => `&#${c.charCodeAt(0)};`);
+  const one = (v) => (v == null || v === true || v === false ? '' : v instanceof Html ? v.s : Array.isArray(v) ? v.map(one).join('') : esc(v));
+  const html = (parts, ...values) => new Html(parts.reduce((out, p, i) => out + p + (i < values.length ? one(values[i]) : ''), ''));
+
+  const keyOf = (n) => (n.nodeType === 1 && (n.dataset.key || n.id)) || '';
+  const given = new WeakMap();   // element -> the attributes its template last gave it, so what the person or a script did stays
+  const calm = () => !!look.calm;
+  function setAttrs(el, want) {
+    const was = given.get(el) || Object.fromEntries([...el.attributes].map((a) => [a.name, a.value]));
+    const now = Object.fromEntries([...want.attributes].map((a) => [a.name, a.value]));
+    for (const k of Object.keys(was)) if (!(k in now)) el.removeAttribute(k);
+    for (const [k, v] of Object.entries(now)) {
+      if (was[k] === v) continue;
+      el.setAttribute(k, v);
+      if (k === 'value' && el !== document.activeElement) el.value = v;
+      if (k === 'checked') el.checked = true;
+    }
+    if ('checked' in was && !('checked' in now)) el.checked = false;
+    given.set(el, now);
+  }
+  // Makes `have` hold what `want` holds, keeping elements that are still there (matched by data-key, else by order).
+  function sync(have, want, pool, wanted, gone) {
+    let at = have.firstChild;
+    const skip = () => { while (at && at.leaving) at = at.nextSibling; };
+    for (const node of [...want.childNodes]) {
+      skip();
+      const key = keyOf(node);
+      let el = key ? pool.get(key) : null;
+      if (key) pool.delete(key);
+      if (el && el.nodeName !== node.nodeName) el = null;
+      if (!key) { let n = at; while (n && (keyOf(n) || n.leaving)) n = n.nextSibling; if (n && n.nodeName === node.nodeName) el = n; }
+      if (!el) { have.insertBefore(node, at); learn(node); if (key) node.fresh = true; continue; }
+      if (el === at) at = at.nextSibling; else have.insertBefore(el, at);
+      if (el.nodeType !== 1) { if (el.data !== node.data) { el.data = node.data; if (el.data.trim()) el.parentElement.changed = true; } continue; }
+      setAttrs(el, node);
+      if (!el.hasAttribute('data-keep')) sync(el, node, pool, wanted, gone);
+    }
+    while (at) {
+      const next = at.nextSibling;
+      if (!at.leaving) { const key = keyOf(at); if (key && wanted.has(key) && pool.has(key)) at.remove(); else if (key) gone.push(at); else at.remove(); }
+      at = next;
+    }
+  }
+  const learn = (node) => { if (node.nodeType === 1) for (const el of [node, ...node.querySelectorAll('*')]) given.set(el, Object.fromEntries([...el.attributes].map((a) => [a.name, a.value]))); };
+  const EASE = 'cubic-bezier(0.22, 0.7, 0.18, 1)';
+  const counts = new WeakMap();
+  function count(el, text) {
+    const num = (s) => Number(String(s).replace(/[^\d.-]/g, ''));
+    const [a, b] = [num(counts.get(el)), num(text)];
+    counts.set(el, text);
+    if (calm() || paused || !Number.isFinite(a) || !Number.isFinite(b) || a === b || !/\d/.test(text)) return;
+    const body = /-?[\d,]*\.?\d+/.exec(text)[0];
+    const places = (body.split('.')[1] || '').length;
+    const t0 = performance.now();
+    const step = (t) => {
+      if (counts.get(el) !== text) return;
+      const p = Math.min(1, (t - t0) / 700);
+      const v = a + (b - a) * (1 - (1 - p) ** 3);
+      el.textContent = p === 1 ? text : text.replace(body, v.toLocaleString('en-US', { minimumFractionDigits: places, maximumFractionDigits: places, useGrouping: body.includes(',') }));
+      if (p < 1) real.frame(step);
+    };
+    step(t0);
+  }
+
+  const drawings = [];   // { fn, target, drawn }
+  function draw(d) {
+    const out = d.fn(data, gh);
+    const t = document.createElement('template');
+    if (out?.nodeType) t.content.append(out); else t.innerHTML = Array.isArray(out) ? one(out) : String(out ?? '');
+    const first = !d.drawn;
+    d.drawn = true;
+    const spots = new Map();
+    const move = !first && !calm() && !paused;
+    if (move) d.target.querySelectorAll('[data-key]').forEach((el) => { if (!el.leaving) spots.set(el, el.getBoundingClientRect()); });
+    const pool = new Map([...d.target.querySelectorAll('[data-key], [id]')].filter((el) => !el.leaving).map((el) => [keyOf(el), el]));
+    const wanted = new Set([...t.content.querySelectorAll('[data-key], [id]')].map(keyOf));
+    const gone = [];
+    sync(d.target, t.content, pool, wanted, gone);
+    d.target.querySelectorAll('[data-count]').forEach((el) => count(el, el.textContent));
+    // What left fades where it was, what moved glides, what is new rises in, words that changed blink softly.
+    for (const el of gone) {
+      const keep = !paused && !first && el.offsetParent && { left: `${el.offsetLeft}px`, top: `${el.offsetTop}px`, width: `${el.offsetWidth}px`, height: `${el.offsetHeight}px` };
+      if (!keep) { el.remove(); continue; }
+      el.leaving = true;
+      el.classList.add('gh-gone');
+      el.setAttribute('aria-hidden', 'true');
+      Object.assign(el.style, { position: 'absolute', margin: '0', boxSizing: 'border-box', ...keep });
+      el.animate([{ opacity: 1 }, { opacity: 0, ...(calm() ? {} : { transform: 'scale(0.97)' }) }], { duration: 240, easing: EASE, fill: 'forwards' });
+      real.timeout(() => el.remove(), 250);
+    }
+    if (move) {
+      const shift = new Map();
+      for (const [el, was] of spots) {
+        if (!el.isConnected || el.leaving) continue;
+        const now = el.getBoundingClientRect();
+        const up = shift.get(el.parentElement?.closest('[data-key]')) || { x: 0, y: 0 };
+        const by = { x: was.left - now.left, y: was.top - now.top };
+        shift.set(el, by);
+        const [x, y] = [by.x - up.x, by.y - up.y];
+        if (Math.abs(x) + Math.abs(y) > 1) el.animate([{ transform: `translate(${x}px, ${y}px)` }, { transform: 'none' }], { duration: 420, easing: EASE });
+      }
+    }
+    for (const el of d.target.querySelectorAll('*')) {
+      if (el.fresh && !first && !paused) el.animate([{ opacity: 0, ...(calm() ? {} : { transform: 'translateY(6px)' }) }, { opacity: 1, transform: 'none' }], { duration: 420, easing: EASE });
+      else if (el.changed && !first && !paused && !el.closest('[data-tick], [data-count]')) el.animate([{ opacity: 0.35 }, { opacity: 1 }], { duration: 420, easing: EASE });
+      el.fresh = el.changed = undefined;
+    }
+    tick();
+  }
+  function redraw() {
+    for (const d of drawings) try { draw(d); } catch (e) { fail(e); if (!d.drawn || !document.body.innerText.trim()) sorry(d.target); }
+    check();
+  }
+  // Only when there is nothing to show at all: a design that broke on new data keeps what it showed before.
+  function sorry(el) { el.innerHTML = '<p class="gh-faint">This card could not be drawn. Its agent has been told.</p>'; }
+
+  // ---------------------------------------------------------------- times that keep themselves right
+  const MIN = 60_000;
+  const HOUR = 60 * MIN;
+  const DAY = 24 * HOUR;
+  // A date without a time ("2026-12-01") is that day here, not midnight in London.
+  const date = (v) => (v instanceof Date ? v : new Date(/^\d{4}-\d\d-\d\d$/.test(v) ? `${v}T00:00` : v));
+  const dayOf = (t) => new Date(new Date(t).setHours(0, 0, 0, 0)).getTime();
+  const days = (t, now) => Math.round((dayOf(t) - dayOf(now)) / DAY);
+  const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+  const dateWords = (t, now) => new Date(t).toLocaleDateString([], { month: 'short', day: 'numeric', ...(Math.abs(t - now) > 300 * DAY ? { year: 'numeric' } : {}) });
+  const KINDS = {   // each gives its words now, and how long they stay right
+    ago(t, now) {
+      const d = now - t;
+      const a = Math.abs(d);
+      const say = (s) => (d >= 0 ? `${s} ago` : `in ${s}`);
+      if (a < 45_000) return ['now', 15_000];
+      if (a < HOUR) return [say(`${Math.max(1, Math.round(a / MIN))} min`), 20_000];
+      const n = days(t, now);
+      if (a < 8 * HOUR || n === 0) return [say(`${Math.round(a / HOUR)} h`), 5 * MIN];
+      if (n === -1) return ['yesterday', HOUR];
+      if (n === 1) return ['tomorrow', HOUR];
+      return [Math.abs(n) < 7 ? (d > 0 ? new Date(t).toLocaleDateString([], { weekday: 'long' }) : say(plural(-n * Math.sign(d), 'day'))) : dateWords(t, now), HOUR];
+    },
+    until(t, now) {
+      const d = t - now;
+      if (d <= 0) return ['now', HOUR];
+      if (d < MIN) return [`${Math.ceil(d / 1000)} s`, 1000];
+      if (d < HOUR) return [`${Math.ceil(d / MIN)} min`, Math.min(10_000, d - 59_000)];
+      if (d < DAY) { const m = Math.floor((d % HOUR) / MIN); return [`${Math.floor(d / HOUR)} h${m ? ` ${m} min` : ''}`, 20_000]; }
+      return [plural(Math.max(1, days(t, now)), 'day'), 10 * MIN];
+    },
+    countdown(t, now) {
+      const s = Math.max(0, Math.ceil((t - now) / 1000));
+      const two = (n) => String(n).padStart(2, '0');
+      const h = Math.floor(s / 3600);
+      return [`${h ? `${h}:${two(Math.floor(s / 60) % 60)}` : Math.floor(s / 60)}:${two(s % 60)}`, s ? 1000 - ((now - t) % 1000 + 1000) % 1000 || 1000 : HOUR];
+    },
+    time: (t) => [new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: !card?.clock24 }), DAY],
+    day(t, now) {
+      const n = days(t, now);
+      return [n === 0 ? 'Today' : n === 1 ? 'Tomorrow' : n === -1 ? 'Yesterday' : n > 1 && n < 7 ? new Date(t).toLocaleDateString([], { weekday: 'long' }) : dateWords(t, now), 10 * MIN];
+    },
+  };
+  let ticking;
+  function tick() {
+    clearTimeout(ticking);
+    if (paused) return;
+    let next = Infinity;
+    for (const el of document.querySelectorAll('[data-tick]')) {
+      const t = Number(el.dataset.at);
+      if (!KINDS[el.dataset.tick] || !Number.isFinite(t)) continue;
+      const [text, ms] = KINDS[el.dataset.tick](t, Date.now());
+      if (el.textContent !== text) el.textContent = text;
+      next = Math.min(next, Math.max(200, ms));
+    }
+    if (next < Infinity) ticking = real.timeout(tick, next);
+  }
+  const live = (kind) => (v) => {
+    const t = date(v).getTime();
+    if (Number.isNaN(t)) return new Html('', '');
+    const [text] = KINDS[kind](t, Date.now());
+    return new Html(`<time data-tick="${kind}" data-at="${t}" datetime="${new Date(t).toISOString()}">${esc(text)}</time>`, text);
   };
 
-  function run(html) {
-    document.body.innerHTML = html;
+  // ---------------------------------------------------------------- talking to the agent
+  const plain = (v) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
+  const heard = { data: [], size: [], theme: [], show: [], hide: [] };
+  const fire = (name, ...args) => heard[name].forEach((fn) => { try { fn(...args); } catch (e) { fail(e); } });
+  const memory = () => (card.state ||= {});
+
+  const gh = window.gh = {
+    get data() { return data; },
+    get theme() { return look.light ? 'light' : 'dark'; },
+    get calm() { return calm(); },
+    get size() { return { width: innerWidth, height: innerHeight, place: card?.place, fill: !!card?.fill }; },
+    html, raw: (s) => new Html(String(s ?? '')),
+    // Draws fn(data, gh) into the card (or into `target`), and again whenever the data changes.
+    render(fn, target) {
+      let el = typeof target === 'string' ? document.querySelector(target) : target;
+      if (!el) { el = document.createElement('div'); el.className = 'gh-root'; document.body.append(el); }
+      const d = { fn, target: el };
+      drawings.push(d);
+      try { draw(d); } catch (e) { fail(e); sorry(el); }
+    },
+    draw: redraw,
+    // on('click', '.row', (el, event) => ...) for anything drawn now or later; on('data' | 'size' | 'theme' | 'show' | 'hide', fn)
+    on(name, sel, fn) {
+      if (typeof sel === 'function') return void (heard[name] || (heard[name] = [])).push(sel);
+      document.addEventListener(name, (e) => { const el = e.target.closest?.(sel); if (el) fn(el, e); });
+    },
+    every(ms, fn) { return setInterval(fn, Math.max(100, ms)); },
+    send: (id, value) => post({ type: 'gh-action', action: String(id), value: plain(value) }),
+    reply: (text) => { if (String(text ?? '').trim()) post({ type: 'gh-reply', value: String(text).trim() }); },
+    change: (patch) => post({ type: 'gh-change', patch: plain(patch) }),
+    recall: (key, otherwise) => (Object.hasOwn(memory(), key) ? memory()[key] : otherwise),
+    remember(key, value) { memory()[key] = plain(value); post({ type: 'gh-remember', key: String(key), value: plain(value) }); redraw(); },
+    date, ago: live('ago'), until: live('until'), countdown: live('countdown'), time: live('time'), day: live('day'),
+    icon: (name) => new Html(`<span class="gh-icon">${card?.icons?.[name] || ''}</span>`),
+    resize: () => size(true),
+  };
+  gh.action = gh.send;   // its first name
+  window.html = html;
+
+  // Without any script: data-action and data-value send an event, data-change changes the data, data-set="tab:week" remembers.
+  document.addEventListener('click', (e) => {
+    const el = e.target.closest?.('[data-action], [data-change], [data-set], a[href], button');
+    if (!el) return;
+    const link = el.closest('a[href]');
+    if (link) { e.preventDefault(); if (/^(https?:|mailto:)/i.test(link.getAttribute('href'))) open(link.href, '_blank', 'noopener'); }
+    if (el.dataset.action != null) gh.send(el.dataset.action, el.dataset.value);
+    if (el.dataset.change != null) try { gh.change(JSON.parse(el.dataset.change)); } catch { fail(new Error(`data-change is not valid JSON: ${el.dataset.change.slice(0, 80)}`)); }
+    if (el.dataset.set != null) { const [k, ...v] = el.dataset.set.split(':'); gh.remember(k, v.join(':')); }
+    if (el.form && el.type === 'submit') { e.preventDefault(); submit(el.form); }
+  });
+  // The sandbox blocks real form submits before the page hears of them, so forms work here by hand: Enter or their button.
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') post({ type: 'gh-escape' });
+    if (e.key === 'Enter' && !e.isComposing && e.target.form && e.target.matches('input')) { e.preventDefault(); submit(e.target.form); }
+  });
+  function submit(form) {
+    if (!form.reportValidity()) return;
+    const ok = form.dispatchEvent(new SubmitEvent('submit', { bubbles: true, cancelable: true }));
+    if (!ok || form.dataset.reply == null) return;
+    const text = [...new FormData(form).values()].filter((v) => typeof v === 'string' && v.trim()).join('\n');
+    if (!text) return;
+    if (form.dataset.reply) gh.send(form.dataset.reply, text); else gh.reply(text);
+    form.reset();
+  }
+
+  // ---------------------------------------------------------------- how it came out
+  const problems = new Map();
+  const note = (kind, message) => { if (problems.size < 6) problems.set(`${kind}|${message}`, { kind, message: String(message).slice(0, 300) }); };
+  function fail(e, line) {
+    const at = line || /<anonymous>:(\d+)|srcdoc:(\d+)/.exec(e?.stack || '')?.slice(1).find(Boolean);
+    note('error', `${e?.message || e}${at ? ` (line ${at} of its script)` : ''}`);
+    check();
+  }
+  addEventListener('error', (e) => {
+    if (e.target !== window && e.target?.src) { note('blocked', `${e.target.tagName.toLowerCase()} did not load: ${String(e.target.src).slice(0, 120)}`); return check(); }
+    if (/ResizeObserver loop/.test(e.message)) return;
+    fail(e.error || e.message, e.lineno);
+  }, true);
+  addEventListener('unhandledrejection', (e) => fail(e.reason));
+  addEventListener('securitypolicyviolation', (e) => { note('blocked', `${e.effectiveDirective} ${String(e.blockedURI).slice(0, 120)}`); check(); });
+
+  const name = (el) => `${el.tagName.toLowerCase()}${el.classList.length ? `.${el.classList[0]}` : ''}`;
+  function measure() {
+    const body = document.body;
+    const height = Math.ceil(body.getBoundingClientRect().height);
+    const now = [...problems.values()];
+    const seen = [...body.querySelectorAll('svg, canvas, img, input, textarea, button')].some((el) => el.getBoundingClientRect().height > 1);
+    const text = body.innerText.trim().replace(/\s+/g, ' ');
+    if (!text && !seen) now.push({ kind: 'empty', message: '' });
+    const right = (el) => el.getBoundingClientRect().right;
+    const scrolls = (el) => { for (let p = el.parentElement; p && p !== root; p = p.parentElement) if (getComputedStyle(p).overflowX !== 'visible') return true; return false; };
+    const wide = [...body.querySelectorAll('*')].filter((el) => right(el) > innerWidth + 1.5 && el.getBoundingClientRect().height > 1 && !scrolls(el)).sort((a, b) => right(b) - right(a))[0];
+    if (wide) now.push({ kind: 'wide', message: `${Math.round(right(wide))} px of content in ${innerWidth} px, at ${name(wide)}` });
+    const tall = card.fill ? body.scrollHeight : height;
+    const room = card.fill ? innerHeight : card.room || Infinity;
+    if (tall > room + 4) now.push({ kind: 'tall', message: `${Math.round(tall)} px of content in ${Math.round(room)} px` });
+    return { width: innerWidth, height: card.fill ? innerHeight : height, problems: now, text: text.slice(0, 200) };
+  }
+  let checking;
+  let told = '';
+  function check() {
+    clearTimeout(checking);
+    checking = real.timeout(async () => {
+      if (!card) return;
+      await Promise.race([document.fonts.ready, new Promise((r) => real.timeout(r, 1200))]);
+      const report = measure();
+      const key = JSON.stringify([card.cardId, card.of, report.width, report.problems]);
+      if (key === told) return;
+      told = key;
+      post({ type: 'gh-report', of: card.of, report });
+    }, 350);
+  }
+  let sent = 0;
+  let scrolling;
+  function size(again) {
+    const height = Math.ceil(document.body.getBoundingClientRect().height);
+    if (height !== sent || again) post({ type: 'gh-size', height });
+    sent = height;
+    clearTimeout(scrolling);
+    scrolling = real.timeout(() => root.classList.toggle('gh-scrolls', (card?.fill ? document.body.scrollHeight : height) > innerHeight + 3), 250);
+  }
+
+  // ---------------------------------------------------------------- what the dashboard sends
+  function dress(next) {
+    const was = look;
+    look = { ...look, ...next };
+    root.classList.toggle('gh-light', !!look.light);
+    root.classList.toggle('gh-calm', !!look.calm);
+    root.classList.toggle('gh-clear', !!look.clear);
+    root.classList.toggle('gh-fill', !!card?.fill);
+    root.dataset.place = card?.place || '';
+    root.style.setProperty('--gh-accent', look.accent || 'var(--gh-sage)');
+    if (look.display) root.style.setProperty('--gh-display', look.display);
+    if (look.font && look.font !== was.font) { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = look.font; document.head.append(l); }
+    if (was.light !== undefined && was.light !== look.light) { fire('theme', gh.theme); redraw(); }
+  }
+  function begin(markup) {
+    document.body.innerHTML = markup;
     // innerHTML does not execute scripts, so re-create them in order.
     for (const old of document.body.querySelectorAll('script')) {
       const s = document.createElement('script');
       for (const a of old.attributes) s.setAttribute(a.name, a.value);
-      s.textContent = old.textContent;
+      let code = old.textContent;
+      try { if (!old.type || /javascript/.test(old.type)) code = guard(code); } catch { /* as written */ }
+      s.textContent = code;
       old.replaceWith(s);
     }
-    // Buttons can declare actions without any script: <button data-action="approve">.
-    document.body.addEventListener('click', (e) => {
-      const el = e.target.closest('[data-action]');
-      if (el) gh.action(el.dataset.action, el.dataset.value);
-    });
-    new ResizeObserver(gh.resize).observe(document.body);
-    gh.resize();
+    new ResizeObserver(() => size()).observe(document.body);
+    addEventListener('resize', () => { fire('size', gh.size); size(); check(); });
+    size(true);
+    tick();
+    check();
   }
-
-  // On the light theme the cards are pale glass: kit.css turns the text dark under .gh-light.
-  const theme = (light) => document.documentElement.classList.toggle('gh-light', !!light);
   addEventListener('message', (e) => {
-    if (e.source !== parent) return;
-    if (e.data?.type === 'gh-theme') theme(e.data.light);
-    if (e.data?.type !== 'gh-render') return;
-    theme(e.data.light);
-    cardId = e.data.cardId;
-    // The design kit arrives with the card, so the frame needs no network access to the dashboard.
-    const style = document.createElement('style');
-    style.textContent = String(e.data.css || '');
-    document.head.append(style);
-    run(String(e.data.html || ''));
+    const m = e.data;
+    if (e.source !== parent || !m) return;
+    if (m.type === 'gh-render' && !card) {
+      card = { cardId: m.cardId, of: m.of, place: m.place, fill: m.fill, room: m.room, icons: m.icons, clock24: m.clock24, state: m.state || {} };
+      data = m.data || {};
+      const style = document.createElement('style');
+      style.textContent = String(m.css || '');
+      document.head.append(style);
+      dress(m.look || {});
+      if (m.paused) pause(true);
+      begin(String(m.html || ''));
+    } else if (!card) { /* nothing to change yet */ } else if (m.type === 'gh-data') {
+      const was = data;
+      data = m.data || {};
+      if (m.of !== card.of) problems.clear();   // new data from the agent starts clean
+      card.of = m.of;
+      fire('data', data, was);
+      redraw();
+    } else if (m.type === 'gh-look') { card.fill = m.fill; card.room = m.room; card.place = m.place; dress(m.look); size(); check(); }
+    else if (m.type === 'gh-pause') pause(!!m.on);
+    else if (m.type === 'gh-ping') { post({ type: 'gh-pong', busy: Math.round(busy) }); busy = 0; }
   });
+  try { new PerformanceObserver((l) => { for (const t of l.getEntries()) busy += t.duration; }).observe({ entryTypes: ['longtask'] }); } catch { /* not measured */ }
   post({ type: 'gh-ready' });
 })();
   </script>

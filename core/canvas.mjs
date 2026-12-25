@@ -10,9 +10,11 @@ export const PLACES = ['stack', 'center', 'tile', 'overlay', 'panel'];
 export const KINDS = ['text', 'list', 'stat', 'progress', 'chart', 'html', 'table', 'board', 'design'];
 export const ACCENTS = ['sage', 'sun', 'sky', 'rose', 'sand', 'none'];
 const MAX_CARDS = 40;
-const MAX_CANVAS = 2_000_000;   // all cards together, in characters
-const MAX_SPOTS = 100;
+// Characters. With designs (600,000) these leave room for notes and tasks in the 2 MB the hosted server keeps per person.
+const MAX_CANVAS = 700_000;   // all cards together
+const MAX_LOG = 200_000;      // all events together
 const MAX_VALUE = 4000;
+const MAX_SPOTS = 100;
 const MAX_EVENTS = 300;
 const MIN = 60_000;
 const HOUR = 60 * MIN;
@@ -130,8 +132,9 @@ export function putCard(state, sent, agent) {
   const now = new Date().toISOString();
   // A new kind starts without what only the old kind had.
   const next = clean({ ...existing, ...(existing && kind !== existing.kind && drop), ...card, id }, agent, state);
-  const rest = state.cards.reduce((n, c) => n + (c.id === id ? 0 : JSON.stringify(c).length), 0);
-  if (rest + JSON.stringify(next).length > MAX_CANVAS) throw new Error(`The cards on the dashboard hold too much together (the most is ${MAX_CANVAS} characters). Remove some, or save the html as a design.`);
+  const size = JSON.stringify(next).length;
+  const all = state.cards.reduce((n, c) => n + (c.id === id ? 0 : JSON.stringify(c).length), size);
+  if (all > MAX_CANVAS && !(existing && size <= JSON.stringify(existing).length)) throw new Error(`The cards on the dashboard hold too much together (the most is ${MAX_CANVAS} characters). Remove some, or save the html as a design.`);
   if (existing) {
     const before = says(existing);
     Object.assign(existing, next);
@@ -155,6 +158,7 @@ export function pruneExpired(state) {
   const now = Date.now();
   const before = state.cards.length;
   state.cards = state.cards.filter((c) => !c.expiresAt || new Date(c.expiresAt).getTime() > now);
+  for (const id of Object.keys(state.reports)) if (!state.cards.some((c) => c.id === id)) delete state.reports[id];
   return before !== state.cards.length;
 }
 
@@ -165,6 +169,7 @@ export function addEvent(state, ev) {
   const e = { id: uid(), at: new Date().toISOString(), agent: card?.owner || card?.agent || ev.agent || '', cardTitle: card?.title || '', delivered: false, ...ev };
   state.events.push(e);
   if (state.events.length > MAX_EVENTS) state.events = state.events.slice(-MAX_EVENTS);
+  for (let left = JSON.stringify(state.events).length; left > MAX_LOG; left -= JSON.stringify(state.events.shift()).length);
   // Optional behaviors the card asked for.
   if (card && ev.type === 'action' && card.removeOnAction) removeCard(state, card.id);
   if (card && ev.type === 'check' && card.items) {
@@ -203,9 +208,10 @@ export function placeCard(state, id, box) {
 }
 
 // How a card came out on screen. A new problem reaches its agent once, as an event.
-export function noteReport(state, id, report) {
+// `of` is the card's updatedAt when it was drawn: a report on what it was before says nothing about now.
+export function noteReport(state, id, report, of) {
   const card = state.cards.find((c) => c.id === id);
-  if (!card) return false;
+  if (!card || (of && of !== card.updatedAt)) return false;
   const was = state.reports[id];
   const now = designs.cleanReport(report);
   const key = (r) => JSON.stringify(r?.problems?.map((p) => (p.kind === 'error' ? p.message : p.kind)) || []);
@@ -279,7 +285,7 @@ export function showView(state, v, agent, now = Date.now()) {
   if (Number.isNaN(until)) throw new Error('until is not a valid date-time');
   if (until <= now) throw new Error('until must be in the future');
   if (until - now > MAX_VIEW_HOURS * HOUR) throw new Error(`A view can last at most ${MAX_VIEW_HOURS} hours`);
-  state.view = { id: String(v.id || uid()), title: txt(v.title).slice(0, MAX_VIEW_TITLE), layout: v.layout, cards, areas: rows?.map((r) => r.join(' ')), keep: [...new Set(keep)], until: new Date(until).toISOString(), agent: String(agent || 'Agent').slice(0, 40), startedAt: new Date(now).toISOString() };
+  state.view = { id: String(v.id || uid()), title: txt(v.title).slice(0, MAX_VIEW_TITLE), layout: v.layout, cards, ...(rows && { areas: rows.map((r) => r.join(' ')) }), keep: [...new Set(keep)], until: new Date(until).toISOString(), agent: String(agent || 'Agent').slice(0, 40), startedAt: new Date(now).toISOString() };
   return state.view;
 }
 
@@ -304,11 +310,14 @@ export function settleView(state, now = Date.now()) {
 }
 
 // ---------------------------------------------------------------- schedules
+// A cron with no next time within a year (29 February, just after one) has no next run: it runs its last time and ends.
+const nextRun = (state, s) => { try { return nextCron(s.cron, new Date(), state.timeZone).toISOString(); } catch { return null; } };
+
 // Cron times follow the person's zone, so a new zone moves every cron schedule's next run.
 export function setTimeZone(state, tz) {
   if (!isTimeZone(tz) || tz === state.timeZone) return false;
   state.timeZone = tz;
-  for (const s of state.schedules) if (s.cron) s.nextRun = nextCron(s.cron, new Date(), tz).toISOString();
+  for (const s of state.schedules) if (s.cron) s.nextRun = nextRun(state, s) || s.nextRun;
   return true;
 }
 
@@ -316,12 +325,12 @@ const DO_TYPES = ['card', 'message', 'task'];
 export function addSchedule(state, { at, cron, do: action, name }, agent) {
   if (!action || !DO_TYPES.includes(action.type)) throw new Error(`do.type must be one of ${DO_TYPES.join(', ')}`);
   if (!at === !cron) throw new Error('Give exactly one of `at` (date-time) or `cron`');
-  let nextRun;
+  let first;
   if (at) {
-    nextRun = new Date(at);
-    if (Number.isNaN(nextRun.getTime())) throw new Error('at is not a valid date-time');
-  } else nextRun = nextCron(cron, new Date(), state.timeZone);
-  const s = { id: uid(), name: name ? String(name) : '', agent: agent || 'Agent', at: at || undefined, cron: cron || undefined, do: action, nextRun: nextRun.toISOString(), runs: 0 };
+    first = new Date(at);
+    if (Number.isNaN(first.getTime())) throw new Error('at is not a valid date-time');
+  } else first = nextCron(cron, new Date(), state.timeZone);
+  const s = { id: uid(), name: name ? String(name) : '', agent: agent || 'Agent', at: at || undefined, cron: cron || undefined, do: action, nextRun: first.toISOString(), runs: 0 };
   state.schedules.push(s);
   return s;
 }
@@ -341,7 +350,8 @@ export function runDue(state, run) {
     try { run(s); } catch (e) { s.lastError = e.message; }
     s.runs += 1;
     s.lastRun = new Date().toISOString();
-    if (s.cron) s.nextRun = nextCron(s.cron, new Date(), state.timeZone).toISOString();
+    const next = s.cron && nextRun(state, s);
+    if (next) s.nextRun = next;
     else cancelSchedule(state, s.id);
     changed = true;
   }

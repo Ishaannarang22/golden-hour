@@ -3,6 +3,7 @@
 import { LAYOUT, checkChanges, describe } from '../extension/js/layout.js';
 import { fetchStops, matchStops } from '../extension/js/cata.js';
 import * as canvas from './canvas.mjs';
+import * as designs from './designs.mjs';
 import * as routine from './routine.mjs';
 import { uid } from './ids.mjs';
 import { commit, ops, save, sendCommand, summary, useZone } from './dashboard.mjs';
@@ -11,20 +12,26 @@ const SCENES = ['rain', 'thunder', 'ocean', 'creek', 'forest', 'wind', 'fire', '
 const str = (description, extra = {}) => ({ type: 'string', description, ...extra });
 const cardSchema = {
   type: 'object',
-  description: 'A card. See get_guide for every field. Reuse id to update.',
+  description: 'A card. Reuse id to update it: fields you leave out stay as they are. get_guide explains every field.',
   properties: {
     id: str('Stable id; reuse it to update the card'),
     title: str('Short heading'),
     place: str('Where it appears', { enum: canvas.PLACES }),
-    kind: str('Content type', { enum: canvas.KINDS }),
+    kind: str('What fills it. Left out, it follows from design or html, otherwise text', { enum: canvas.KINDS }),
+    design: str('Id of a saved design (list_designs) that draws this card'),
+    data: { type: 'object', description: 'What the design or html shows. Replaces all of it' },
+    patch: { type: 'object', description: 'Change only some of the data: paths to new values, e.g. {"items.v2.done": true, "items.+": {"id": "v3", "text": "..."}, "items.v1": null}. A list item is named by its id' },
+    box: { type: 'object', properties: { x: { type: 'number' }, y: { type: 'number' }, w: { type: 'number' }, h: { type: 'number' } }, description: 'For place panel: x and y from 0 (left, top) to 1 (right, bottom); w and h in px, or a share of the window up to 1. Leave h out to fit the content' },
+    surface: str('glass (default) or clear: drawn straight on the photo, for design and html', { enum: ['glass', 'clear'] }),
+    size: str('In the stack: line keeps it to one line until opened, open always shows it', { enum: ['line', 'open'] }),
     text: str('For kind text: short markdown-lite'),
     items: { type: 'array', items: { type: 'object' }, description: 'For kind list: [{id, text, sub?, done?}]' },
     value: { description: 'For stat/progress' }, label: str('For stat/progress'), unit: str('For stat'), delta: str('For stat, e.g. +12%'), max: { type: 'number', description: 'For progress' },
     chart: { type: 'object', description: '{type: bar|line, labels: [], series: [{name, values: []}]}' },
     columns: { type: 'array', description: 'For table: 1 to 8 column names. For board: 1 to 5 columns [{id, title, items: [{id, text, sub?}]}], up to 30 items each' },
     rows: { type: 'array', items: { type: 'array' }, description: 'For table: up to 50 rows, each an array of cells in column order' },
-    html: str('For kind html: an HTML fragment using the design kit; runs sandboxed'),
-    height: { type: 'number', description: 'For html: fixed height in px (optional)' },
+    html: str('An interface of your own for this one card: HTML with <style> and <script>, run in a sandboxed frame. To use it again, save it with save_design'),
+    height: { type: 'number', description: 'For html and design: a fixed height in px (otherwise it fits its content)' },
     accent: str('Color', { enum: canvas.ACCENTS }), icon: str('Optional icon name'), priority: str('low | normal | high', { enum: ['low', 'normal', 'high'] }),
     actions: { type: 'array', items: { type: 'object' }, description: 'Up to 4 buttons: [{id, label, style?: primary|danger}]' },
     reply: { type: 'object', description: '{placeholder}: adds a text box; answers arrive as reply events' },
@@ -45,13 +52,17 @@ export const TOOLS = [
   { name: 'check_in', title: 'Check in', description: "Your one call each time you wake up: the time in the person's zone, their wishes and whether they changed, your routine and what is due now, the dashboard, the current view and new events. Due items and events are marked handed out.", inputSchema: NONE, annotations: WRITE },
   { name: 'set_routine', title: 'Write the routine', description: "Replace the routine you keep for the person, written from their wishes: up to 20 items, each a 5-field cron in the person's time zone and what to do in plain words. You keep it from now on and get its due items from check_in. Items the person paused stay paused and ones they deleted stay out.", inputSchema: { type: 'object', properties: { items: { type: 'array', maxItems: 20, items: { type: 'object', properties: { id: str('Stable id, e.g. morning'), when: str("5-field cron in the person's time zone, e.g. 30 7 * * 1-5"), what: str('What to do then, in plain words, up to 200 characters'), enabled: { type: 'boolean' } }, required: ['id', 'when', 'what'] } } }, required: ['items'] }, annotations: WRITE },
   { name: 'get_guide', title: 'Read the guide', description: 'Read this first: how the Golden Hour dashboard works, the design system, card formats, events and schedules.', inputSchema: NONE, annotations: READ },
-  { name: 'put_card', title: 'Place a card', description: 'Create or update a card on the dashboard: text, list, stat, progress, chart, table, board, or your own HTML UI. Same id updates in place.', inputSchema: { type: 'object', properties: { card: cardSchema }, required: ['card'] }, annotations: WRITE },
+  { name: 'put_card', title: 'Place a card', description: 'Put something on the screen, or update it (same id). Show it any way you like: quick kinds for plain things (text, list, stat, progress, chart, table, board), or an interface you invent, as html for one card or a saved design you fill with data. If a dashboard is open, the answer says how it came out: its size and anything wrong.', inputSchema: { type: 'object', properties: { card: cardSchema }, required: ['card'] }, annotations: WRITE },
   { name: 'remove_card', title: 'Remove a card', description: 'Remove a card by id.', inputSchema: { type: 'object', properties: { id: str('Card id') }, required: ['id'] }, annotations: DESTROY },
   { name: 'list_cards', title: 'List cards', description: 'List cards on the dashboard. mine=true for only yours.', inputSchema: { type: 'object', properties: { mine: { type: 'boolean' } } }, annotations: READ },
-  { name: 'show_view', title: 'Show a view', description: 'Take over the screen for a while with cards you already put. layout single: one card, large and alone (a morning update). columns: 2 to 4 cards side by side (a work board next to the top three). normal: the usual dashboard with only the keep pieces showing, plus up to 4 cards. One view at a time; a new one replaces the old. It ends at until (at most 12 hours), with clear_view, or when the person goes back to their dashboard.', inputSchema: { type: 'object', properties: { id: str('Stable id for this view'), title: str('Short title'), layout: str('How the cards fill the screen', { enum: ['single', 'columns', 'normal'] }), cards: { type: 'array', items: { type: 'string' }, description: 'Ids of cards you already put' }, keep: { type: 'array', items: { type: 'string', enum: canvas.KEEPABLE }, description: 'Dashboard pieces that stay visible (default ["clock"]). The photo always stays.' }, until: str('ISO time it ends, at most 12 hours away'), minutes: { type: 'number', description: 'Or how many minutes it lasts (default 60)' } }, required: ['layout'] }, annotations: WRITE },
+  { name: 'save_design', title: 'Save a design', description: "Keep an interface you wrote so you can show it again by sending only data (put_card with design and data). Send all of it once; later send the id and only what you improve, and every card using it follows. Any agent the person connected can use it. If a dashboard is open, it is tried out of sight with your sample, with long text and with no data, and the answer says what came of it.", inputSchema: { type: 'object', properties: { id: str('Short lower-case words joined by dashes, e.g. reading-list'), description: str('What it shows and when to use it, in a sentence or two'), shape: { description: 'The data it takes, field by field, in words or as an object: {"items": "[{id, title, minutes?}] in reading order"}' }, sample: { type: 'object', description: 'Realistic example data in that shape' }, html: str('The interface: markup, <style> and <script> in one string. get_guide shows how') }, required: ['id'] }, annotations: WRITE },
+  { name: 'list_designs', title: 'List designs', description: "Every saved design, the person's and the ones that come with Golden Hour: what it is for, the data it takes and which cards use it.", inputSchema: NONE, annotations: READ },
+  { name: 'get_design', title: 'Read a design', description: 'One design in full, with its html and sample data: to fill it, learn from it, or copy it into one of your own.', inputSchema: { type: 'object', properties: { id: str('Design id') }, required: ['id'] }, annotations: READ },
+  { name: 'delete_design', title: 'Delete a design', description: 'Delete a saved design no card uses.', inputSchema: { type: 'object', properties: { id: str('Design id') }, required: ['id'] }, annotations: DESTROY },
+  { name: 'show_view', title: 'Show a view', description: 'Take over the screen for a while with cards you already put. layout single: one card, large and alone (a morning update). columns: 2 to 4 cards side by side (a work board next to the top three). normal: the usual dashboard with only the keep pieces showing, plus up to 4 cards. full: one card fills the screen. grid: up to 8 cards arranged as you draw them in areas. One view at a time; a new one replaces the old. It ends at until (at most 12 hours), with clear_view, or when the person goes back to their dashboard.', inputSchema: { type: 'object', properties: { id: str('Stable id for this view'), title: str('Short title'), layout: str('How the cards fill the screen', { enum: ['single', 'columns', 'normal', 'full', 'grid'] }), cards: { type: 'array', items: { type: 'string' }, description: 'Ids of cards you already put' }, areas: { type: 'array', items: { type: 'string' }, description: 'For grid, instead of cards: rows of card ids, one per cell, "." for empty, e.g. ["plan plan next", "plan plan replies"]' }, keep: { type: 'array', items: { type: 'string', enum: canvas.KEEPABLE }, description: 'Dashboard pieces that stay visible (default ["clock"], or none for full). The photo always stays.' }, until: str('ISO time it ends, at most 12 hours away'), minutes: { type: 'number', description: 'Or how many minutes it lasts (default 60)' } }, required: ['layout'] }, annotations: WRITE },
   { name: 'clear_view', title: 'End the view', description: 'End the view now and give the person their usual dashboard back.', inputSchema: NONE, annotations: WRITE },
   // Not read-only: reading events, like checking in, marks them handed out.
-  { name: 'get_events', title: 'Get card events', description: 'What the user did with cards since you last asked (button presses, checks, board clicks, replies, dismissals). peek=true to not mark them read.', inputSchema: { type: 'object', properties: { peek: { type: 'boolean' }, all: { type: 'boolean', description: 'Include events for other agents' } } }, annotations: WRITE },
+  { name: 'get_events', title: 'Get card events', description: 'What the user did with cards since you last asked (button presses, checks, board clicks, replies, dismissals, changes to a design\'s data), and problem events: a design that broke, came out empty or did not fit. peek=true to not mark them read.', inputSchema: { type: 'object', properties: { peek: { type: 'boolean' }, all: { type: 'boolean', description: 'Include events for other agents' } } }, annotations: WRITE },
   { name: 'schedule', title: 'Schedule something', description: "Do something later: once at an ISO time (at) or repeating (cron, user's local time). do = {type: card, card} | {type: message, text} | {type: task, title, list}.", inputSchema: { type: 'object', properties: { name: str('Label for the user'), at: str('ISO date-time, runs once'), cron: str('5-field cron, e.g. 0 9 * * 1-5'), do: { type: 'object', description: '{type: card|message|task, ...}' } }, required: ['do'] }, annotations: WRITE },
   { name: 'list_schedules', title: 'List schedules', description: 'List schedules.', inputSchema: NONE, annotations: READ },
   { name: 'cancel_schedule', title: 'Cancel a schedule', description: 'Cancel a schedule by id.', inputSchema: { type: 'object', properties: { id: str('Schedule id') }, required: ['id'] }, annotations: DESTROY },
@@ -85,7 +96,7 @@ export const TOOLS = [
 ];
 
 // Everything a cloud agent needs to keep the screen; never notes, deleting, schedules, focus, sound or Spotify.
-export const AGENT_TOOLS = new Set(['get_guide', 'get_dashboard', 'check_in', 'set_routine', 'put_card', 'remove_card', 'list_cards', 'get_events', 'show_view', 'clear_view', 'set_top_tasks', 'get_layout', 'customize', 'find_bus_stops', 'list_tasks', 'add_tasks', 'update_task', 'complete_task', 'set_main_goal', 'set_metric', 'add_countdown', 'get_calendar', 'show_message']);
+export const AGENT_TOOLS = new Set(['get_guide', 'get_dashboard', 'check_in', 'set_routine', 'put_card', 'remove_card', 'list_cards', 'save_design', 'list_designs', 'get_design', 'delete_design', 'get_events', 'show_view', 'clear_view', 'set_top_tasks', 'get_layout', 'customize', 'find_bus_stops', 'list_tasks', 'add_tasks', 'update_task', 'complete_task', 'set_main_goal', 'set_metric', 'add_countdown', 'get_calendar', 'show_message']);
 
 // ---------------------------------------------------------------- who is calling
 export function displayAgent(clientName = '') {
@@ -106,6 +117,25 @@ export function sourceFor(clientName = '') {
 export const caller = (clientName = '') => ({ agent: displayAgent(clientName), source: sourceFor(clientName) });
 
 // ---------------------------------------------------------------- tool calls
+// How the card looked when a dashboard last drew it as it is now.
+const seenNow = (state, c) => (state.reports[c.id]?.of === c.updatedAt ? state.reports[c.id] : undefined);
+// The lines put_card adds: no data, the person's own spot, and how it came out if an open dashboard says so in time.
+async function cameOut(ctx, card, tabs) {
+  if (!['design', 'html'].includes(card.kind)) return [];
+  const lines = [];
+  if (card.kind === 'design' && !card.data) lines.push('It has no data yet, so it shows its empty state. Send data in the shape get_design describes.');
+  if (card.place === 'panel' && ctx.state.spots[card.id]) lines.push('The person moved this panel themselves, so it stays where they put it.');
+  if (card.place === 'overlay') lines.push('It opens when the person clicks its pill, so how it came out reaches you later, as an event if something is wrong.');
+  else if (tabs && ctx.wait) {
+    const r = await ctx.wait((s) => { const c = s.cards.find((x) => x.id === card.id); return c && seenNow(s, c); }, 4000);
+    const told = r?.problems.length && ctx.state.events.findLast((e) => e.cardId === card.id && e.type === 'problem');
+    if (told) told.delivered = true;   // said here, so not again as an event
+    lines.push(!r ? 'No dashboard has drawn it yet (its tab may be in the background). A problem would reach you as an event.'
+      : `On screen it is ${r.width} px wide and ${r.height} px tall${r.problems.length ? `, but ${designs.problemWords(r.problems)}. Fix it and send it again.` : ', with no problems.'}${r.text ? ` It reads: "${r.text}"` : ''}`);
+  }
+  return lines;
+}
+
 let busStops = { at: 0, list: [] };   // every CATA stop, the same for everyone, fetched once a day
 
 // Runs a tool for ctx (see dashboard.mjs) and returns its answer as text. Throws with a plain message when it can't.
@@ -135,9 +165,21 @@ export async function callTool(name, args, ctx) {
     case 'put_card': {
       const { card, created } = canvas.putCard(state, a.card, agent);
       await commit(ctx);
-      const shown = await ctx.tabsOpen() ? 'It is on screen now.' : 'No tab is open; the user will see it on their next new tab.';
-      return `${created ? 'Placed' : 'Updated'} card "${card.title || card.id}" (id ${card.id}, ${card.place}). ${shown}`;
+      const tabs = await ctx.tabsOpen();
+      const shown = tabs ? 'It is on screen now.' : 'No tab is open; the user will see it on their next new tab.';
+      return [`${created ? 'Placed' : 'Updated'} card "${card.title || card.id}" (id ${card.id}, ${card.place}). ${shown}`, ...await cameOut(ctx, card, tabs)].join('\n');
     }
+    case 'save_design': {
+      const { design: d, created, copied, usedBy } = designs.saveDesign(state, a, agent);
+      await commit(ctx);
+      const done = `${created ? 'Saved' : copied ? "Saved the person's own copy of" : 'Improved'} design ${d.id} (version ${d.version}).${usedBy.length ? ` In use by ${usedBy.join(', ')}, which follow${usedBy.length > 1 ? '' : 's'} it now.` : ''}`;
+      const tabs = await ctx.command({ type: 'design.try', id: d.id, version: d.version, html: d.html, sample: d.sample });
+      const tried = tabs && await ctx.wait?.((s) => s.designs.find((x) => x.id === d.id && x.version === d.version)?.tried, 9000);
+      return `${done}\n${tried ? designs.triedWords(tried) : tabs ? 'No dashboard has tried it yet. Put a card with it, then read get_events for anything wrong.' : 'No tab is open to try it on. Put a card with it; anything wrong reaches you as a problem event once it is on screen.'}`;
+    }
+    case 'list_designs': return text(designs.listDesigns(state));
+    case 'get_design': { const { createdAt, ...d } = designs.mustFind(state, String(a.id ?? '')); return text(d); }
+    case 'delete_design': { const ok = designs.deleteDesign(state, a.id); if (ok) await commit(ctx); return ok ? `Deleted design ${a.id}.` : `No design called ${a.id}.`; }
     case 'remove_card': { const ok = canvas.removeCard(state, a.id); if (ok) await commit(ctx); return ok ? `Removed card ${a.id}.` : `No card with id ${a.id}.`; }
     case 'show_view': {
       const v = canvas.showView(state, a, agent);
@@ -146,7 +188,8 @@ export async function callTool(name, args, ctx) {
       return `Showing view "${v.title || v.id}" (${v.layout}, ${v.cards.length} card${v.cards.length === 1 ? '' : 's'}) until ${until}. ${await ctx.tabsOpen() ? 'It is on screen now.' : 'No tab is open; the user will see it on their next new tab.'}`;
     }
     case 'clear_view': { const ok = canvas.endView(state); if (ok) await commit(ctx); return ok ? 'The view ended. The usual dashboard is back.' : 'No view is showing.'; }
-    case 'list_cards': return text(state.cards.filter((c) => !a.mine || (c.owner || c.agent).toLowerCase() === agent.toLowerCase()));
+    case 'list_cards': return text(state.cards.filter((c) => !a.mine || (c.owner || c.agent).toLowerCase() === agent.toLowerCase())
+      .map((c) => ({ ...c, placedByPerson: c.place === 'panel' ? state.spots[c.id] : undefined, onScreen: seenNow(state, c) })));
     case 'get_events': { const ev = canvas.takeEvents(state, { agent: a.all ? undefined : agent, peek: !!a.peek }); if (!a.peek && ev.length) await save(ctx); return ev.length ? text(ev) : 'No new events.'; }
     case 'schedule': { const s = canvas.addSchedule(state, { at: a.at, cron: a.cron, do: a.do, name: a.name }, agent); await commit(ctx); return `Scheduled ${s.name || s.do.type} (id ${s.id}). Next run ${new Date(s.nextRun).toLocaleString('en-US', { timeZone: state.timeZone || undefined })}.`; }
     case 'list_schedules': return text(state.schedules);

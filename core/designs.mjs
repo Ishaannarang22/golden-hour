@@ -8,7 +8,8 @@ import { READY } from './ready/index.mjs';
 export const MAX_HTML = 120_000;
 export const MAX_DATA = 60_000;
 const MAX_DESIGNS = 40;
-const MAX_ALL = 1_500_000;
+const MAX_SAMPLE = 20_000;
+const MAX_ALL = 600_000;   // all saved designs together, in characters (see the limits in canvas.mjs)
 const MAX_WORDS = 1200;   // description, and shape as text
 const ID = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 
@@ -60,15 +61,15 @@ export function saveDesign(state, a, agent, now = new Date().toISOString()) {
     id,
     description: words(a.description ?? was.description, 'description'),
     shape: words(a.shape ?? was.shape, 'shape'),
-    sample: checkData(a.sample ?? was.sample, 'sample', MAX_DATA / 2),
+    sample: checkData(a.sample ?? was.sample, 'sample', MAX_SAMPLE),
     html: checkHtml(a.html ?? was.html),
     agent: String(agent || 'Agent').slice(0, 40),
     version: (was?.version || 0) + 1,
     createdAt: mine?.createdAt || now,
     updatedAt: now,
   };
-  const size = state.designs.reduce((n, d) => n + (d.id === id ? 0 : d.html.length), next.html.length);
-  if (size > MAX_ALL) throw new Error(`All saved designs together can hold ${MAX_ALL} characters of html. Delete one you no longer use first.`);
+  const size = state.designs.reduce((n, d) => n + (d.id === id ? 0 : JSON.stringify(d).length), JSON.stringify(next).length);
+  if (size > MAX_ALL) throw new Error(`All saved designs together can hold ${MAX_ALL} characters. Delete one you no longer use first.`);
   if (mine) Object.assign(mine, next, { tried: undefined });
   else state.designs.push(next);
   return { design: next, created: !was, copied: !!was && !mine, usedBy: usedBy(state, id) };

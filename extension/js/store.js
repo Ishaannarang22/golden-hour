@@ -68,6 +68,8 @@ const DEFAULT_DATA = {
   widgets: { clocks: [], countdowns: [], metrics: [] },
   notes: [],                       // {id, text, updatedAt, source}
   cards: [],                       // placed by agents through the bridge
+  designs: [],                     // interfaces agents saved; html only for the ones a card uses
+  spots: {},                       // where the person put a panel: card id -> { x, y, w, h, over }
   schedules: [],                   // read-only mirror of the bridge's schedules
   view: null,                      // an agent's view of the whole screen: {id, title, layout, cards, keep, until, agent, startedAt}
   timeZone: '',                    // the person's time zone, as the bridge knows it
