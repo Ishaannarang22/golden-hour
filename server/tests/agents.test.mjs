@@ -174,6 +174,14 @@ test('oauth: a wrong issuer, audience, signature, age or shape is refused', asyn
   assert.equal((await s.mcp(await s.neon.accessToken(al.id, { audience: [s.config.mcpUrl, 'https://other.test'] }), 'ping')).status, 200, 'one of several audiences is fine');
 });
 
+test('oauth: signing in goes on to the consent page, and never round in circles', async () => {
+  const resume = (query) => s.call('POST', '/connect/resume', { origin: ORIGIN, cookie: sam.web, body: { query } });
+  const query = s.neon.oauthQuery();
+  assert.equal((await resume(query)).body.url, `${ORIGIN}/connect/consent?${query}`);
+  assert.equal((await resume(s.neon.oauthQuery({ prompt: 'login' }))).status, 400);
+  assert.equal((await resume(`${query}x`)).status, 400);
+});
+
 test('oauth: tampered, refused and unknown requests let nobody in', async () => {
   const di = await s.signIn('di@example.com');
   const agents = async () => (await s.call('GET', '/v1/account', { token: di.token })).body.agents.length;

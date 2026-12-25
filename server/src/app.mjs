@@ -2,6 +2,7 @@
 import * as accounts from './accounts.mjs';
 import * as core from './adapter.mjs';
 import { createAgents } from './agents.mjs';
+import { createCalendar } from './calendar.mjs';
 import { CLIENT_EVENTS, createAnalytics } from './analytics.mjs';
 import { LIMITS } from './config.mjs';
 import { createConnect, html, redirect, sameOrigin, withCookies } from './connect.mjs';
@@ -33,7 +34,7 @@ const whole = (v, what) => {
   return n;
 };
 
-export function createApp({ db, config, fetch = globalThis.fetch, later = (p) => { p.catch(() => {}); }, auth: givenAuth, mailer: givenMailer }) {
+export function createApp({ db, config, fetch = globalThis.fetch, later = (p) => { p.catch(() => {}); }, auth: givenAuth, mailer: givenMailer, readCalendar = createCalendar() }) {
   const auth = givenAuth || createNeonAuth({ ...config, fetch });
   const mailer = givenMailer || createMailer({ config, fetch });
   const analytics = createAnalytics({ config, fetch, later });
@@ -106,6 +107,12 @@ export function createApp({ db, config, fetch = globalThis.fetch, later = (p) =>
       const s = await session(request);
       await limit(db, 'writes', s.id);
       return json(await dashboards.importData(s.id, await readJson(request, LIMITS.importBody)));
+    }],
+    // The tab keeps the links and parses the answer; nothing about them is stored or logged here.
+    ['POST', '/v1/calendar', async (request) => {
+      const s = await session(request);
+      await limit(db, 'calendar', s.id);
+      return json({ ics: await readCalendar(text((await readJson(request)).url, 2000)) });
     }],
     ['POST', '/v1/events', async (request) => {
       const b = await readJson(request);

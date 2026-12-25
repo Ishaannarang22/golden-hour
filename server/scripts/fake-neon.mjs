@@ -54,7 +54,7 @@ export async function fakeNeon({ mcpUrl, origin, log = () => {} }) {
       }
       case 'sign-out': for (const [k, u] of sessions) if (u === user) sessions.delete(k); return reply({ success: true }, 200, ['__Secure-neon-auth.session_token=; Max-Age=0; Path=/']);
       case 'oauth2/public-client': { const c = clients.get(url.searchParams.get('client_id')); return user && c ? reply(c) : reply({ error: 'not_found' }, user ? 404 : 401); }
-      case 'oauth2/continue': return !user ? reply({}, 401) : genuine(body.oauth_query) ? reply({ redirect: true, url: `${origin}/connect/consent?${body.oauth_query}` }) : reply({ error: 'invalid_signature' }, 400);
+      case 'oauth2/continue': return !user ? reply({}, 401) : genuine(body.oauth_query) ? reply({ redirect: true, url: `${origin}/connect${/prompt=login/.test(body.oauth_query) ? '' : '/consent'}?${body.oauth_query}` }) : reply({ error: 'invalid_signature' }, 400);
       case 'oauth2/consent': {
         if (!user) return reply({}, 401);
         if (!genuine(body.oauth_query)) return reply({ error: 'invalid_signature' }, 400);

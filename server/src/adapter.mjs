@@ -2,15 +2,16 @@
 // This server adds people, storage and permissions around it, and never repeats what core does.
 import fs from 'node:fs';
 import * as canvas from '../../core/canvas.mjs';
-import { applyClientOp, commit, createState, ensure, ops, publicState, runDue } from '../../core/dashboard.mjs';
+import { applyClientOp, commit, createState, ensure, ops, publicState, runDue as runDueNow } from '../../core/dashboard.mjs';
 import { handleMcp } from '../../core/mcp.mjs';
 import { agentPrompt } from '../../core/prompt.mjs';
 import { isTimeZone, localDate, nextCron } from '../../core/time.mjs';
 import { TOOLS, callTool, sourceFor } from '../../core/tools.mjs';
 import { allows, refusal } from './permissions.mjs';
+import { WIDGETS, cleanImport, cleanOp } from './shapes.mjs';
 import { HttpError, isObject, text } from './util.mjs';
 
-export { callTool, createState, ensure, isTimeZone, localDate, runDue, sourceFor };
+export { callTool, createState, ensure, isTimeZone, localDate, sourceFor };
 
 // Each path is written out in full, so Vercel sees which files outside this folder the function needs.
 const kit = fs.readFileSync(new URL('../../extension/css/kit.css', import.meta.url), 'utf8');
@@ -30,7 +31,22 @@ export const toolsFor = (level) => TOOLS.filter((t) => allows(level, t));
 // The layout an agent asked for goes along with the rest, as entries { at, changes, source }.
 export const forTabs = (state) => ({ state: publicState(state), layout: state.layout });
 
-export const setTimeZone = canvas.setTimeZone;
+// Core throws when a schedule's cron has no next time within a year, such as 29 February just after one. Here that would
+// fail every request for that person, so such a schedule runs its last time and ends, as one with a date does.
+function endCronsWithoutNext(state, which = () => true) {
+  for (const s of state.schedules) {
+    if (!s.cron || !which(s)) continue;
+    try { nextCron(s.cron, new Date(), state.timeZone); } catch { delete s.cron; }
+  }
+}
+export async function runDue(ctx) {
+  endCronsWithoutNext(ctx.state, (s) => Date.parse(s.nextRun) <= Date.now());
+  return runDueNow(ctx);
+}
+export function setTimeZone(state, timeZone) {
+  endCronsWithoutNext(state);
+  return canvas.setTimeZone(state, timeZone);
+}
 
 // When this dashboard next needs attention: a schedule, an expiring card, the end of a view, or a routine that is overdue.
 const OVERDUE = 2 * 3_600_000 + 1000;   // see STALE_AFTER in core/routine.mjs
@@ -48,48 +64,10 @@ export function nextDue(state) {
 }
 
 // ---------------------------------------------------------------- what a dashboard sends
-// The shapes core relies on. Anything else is refused, so a broken op can't break the dashboard for good.
-const DAY = /^\d{4}-\d\d-\d\d$/;
-const isId = (v) => typeof v === 'string' && v.length > 0 && v.length <= 200;
-const isTask = (t) => isObject(t) && isId(t.id) && typeof t.title === 'string';
-const isNote = (n) => isObject(n) && isId(n.id) && typeof n.text === 'string';
-const KINDS = ['clocks', 'countdowns', 'metrics'];
-const isWidget = (kind) => (w) => isObject(w) && (kind !== 'metrics' || typeof w.label === 'string');
-const isSeconds = (n) => Number.isFinite(n) && n >= 0 && n <= 86_400;
-
-const NEEDS = {
-  'task.add': (op) => isTask(op.task),
-  'task.update': (op) => isId(op.id) && isObject(op.patch),
-  'task.order': (op) => Array.isArray(op.ids),
-  'focus.log': (op) => DAY.test(op.day) && isSeconds(op.seconds),
-  'focus.session': (op) => DAY.test(op.day),
-  'note.add': (op) => isNote(op.note),
-  'note.update': (op) => typeof op.text === 'string',
-  'widgets.set': (op) => KINDS.includes(op.kind) && Array.isArray(op.items) && op.items.every(isWidget(op.kind)),
-};
-export function applyOp(state, op) {
-  if (!isObject(op) || typeof op.type !== 'string') throw new Error('An op needs a type');
-  if (Object.hasOwn(NEEDS, op.type) && !NEEDS[op.type](op)) throw new Error(`${op.type} is missing something or has the wrong shape`);
-  applyClientOp(state, op);
-}
+export const applyOp = (state, op) => applyClientOp(state, cleanOp(op));
 export const commitOps = (ctx) => commit(ctx);
 
 // ---------------------------------------------------------------- bringing data from a browser
-const list = (v, ok) => (Array.isArray(v) ? v.filter(ok) : undefined);
-const days = (v) => (isObject(v) ? Object.fromEntries(Object.entries(v).filter(([d, n]) => DAY.test(d) && Number.isFinite(n) && n >= 0)) : undefined);
-
-function cleanImport(data) {
-  const widgets = {};
-  for (const kind of KINDS) { const items = list(data.widgets?.[kind], isWidget(kind)); if (items) widgets[kind] = items; }
-  const out = {
-    tasks: list(data.tasks, isTask), notes: list(data.notes, isNote), focusLog: days(data.focusLog), focusSessions: days(data.focusSessions), widgets,
-    goal: isObject(data.goal) && typeof data.goal.text === 'string' ? { text: text(data.goal.text, 200), date: DAY.test(data.goal.date) ? data.goal.date : '', done: !!data.goal.done } : undefined,
-    wishes: typeof data.wishes?.text === 'string' ? data.wishes.text : undefined,
-    checks: list(data.top?.items, (t) => isObject(t) && isId(t.id) && typeof t.done === 'boolean') || [],
-  };
-  return Object.fromEntries(Object.entries(out).filter(([, v]) => v !== undefined));
-}
-
 const byId = (mine, theirs = [], newer = () => false) => {
   const out = new Map(mine.map((x) => [x.id, x]));
   for (const x of theirs) if (!out.has(x.id) || newer(x, out.get(x.id))) out.set(x.id, x);
@@ -114,7 +92,7 @@ export function importData(state, mode, data) {
       goal: d.goal && d.goal.date > (state.goal.date || '') ? d.goal : state.goal,
       focusLog: larger(state.focusLog, d.focusLog),
       focusSessions: larger(state.focusSessions, d.focusSessions),
-      widgets: Object.fromEntries(KINDS.map((k) => [k, tiles(state.widgets[k] || [], widgets[k])])),
+      widgets: Object.fromEntries(Object.keys(WIDGETS).map((k) => [k, tiles(state.widgets[k] || [], widgets[k])])),
     });
   } else throw new HttpError(400, 'mode must be merge or replace');
   for (const t of checks) ops.topDone(state, { id: t.id, done: t.done });
@@ -127,7 +105,7 @@ export const promptForTools = () => agentPrompt({ form: 'tools' });
 
 // Answers MCP messages. Tools are listed and called here, by this agent's level; everything else is core's.
 // call(name, args) runs a tool this agent may use and gives back its text.
-export async function answerMcp(body, { level, origin, call }) {
+export async function answerMcp(body, { level, call }) {
   const one = async (msg) => {
     if (!isObject(msg)) return { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Not a JSON-RPC message' } };
     const { id, method, params } = msg;

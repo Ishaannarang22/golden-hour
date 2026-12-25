@@ -22,6 +22,7 @@ export const RATES = {
   writes: [240, 60],         // op batches and account changes per person a minute
   export: [10, 3600],
   events: [60, 60],
+  calendar: [60, 600],       // calendar links read for one person in 10 minutes
 };
 
 const list = (v) => String(v || '').split(',').map((s) => s.trim()).filter(Boolean);

@@ -225,6 +225,7 @@ core/                 the dashboard logic, with no HTTP, files or accounts, so a
 bridge/server.mjs     runs core on your computer: REST, live updates, MCP, storage. No dependencies
 bridge/status.html    status page at /status
 bridge/AGENT_GUIDE.md what agents read: tools, card formats, views, the routine, design system
+server/               the hosted server: sync, agent tools, sign-in, website, emails (see server/README.md)
 setup/Setup.command   sets everything up on another Mac (npm run mac-setup)
 Dockerfile            hosted bridge
 tools/build_photos.py rebuilds js/photos.js from Wikimedia Commons

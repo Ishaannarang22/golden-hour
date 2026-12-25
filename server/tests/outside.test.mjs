@@ -2,7 +2,8 @@
 import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { CRON, ORIGIN, op, start, task } from './harness.mjs';
-import { focusWords, morningEmail, weeklyEmail, welcomeEmail } from '../src/email.mjs';
+import { createDaily } from '../src/daily.mjs';
+import { createMailer, focusWords, morningEmail, weeklyEmail, welcomeEmail } from '../src/email.mjs';
 
 let s, sam;
 const SECRET = 'PRIVATE-WORDS';
@@ -49,6 +50,19 @@ test('morning and weekly: off until asked for, once a day, and one click turns t
   assert.equal(await on(), false);
   assert.equal((await s.call('POST', '/unsubscribe?t=short&k=morning')).status, 400);
   assert.equal((await s.call('GET', `${path.replace('k=morning', 'k=token')}`)).status, 400);
+});
+
+test('weekly: goes out on Mondays only, about the seven days before', async () => {
+  const wes = await s.signIn('wes@example.com');
+  await s.call('PATCH', '/v1/account', { token: wes.token, body: { emails: { weekly: true } } });
+  await s.sendOps(wes, [op('focus.log', { day: '2027-01-08', seconds: 3600 }), op('focus.log', { day: '2027-01-11', seconds: 60_000 })], { tab: 'w', timeZone: 'UTC' });
+  await s.settle();
+  s.neon.sent.emails.length = 0;
+  const run = createDaily({ db: s.db, config: s.config, mailer: Object.assign(createMailer({ config: s.config, fetch: s.neon.fetch }), { gap: 0 }) });
+  assert.equal((await run(Date.parse('2027-01-10T12:00:00Z'))).weekly, 0);
+  assert.equal((await run(Date.parse('2027-01-11T12:00:00Z'))).weekly, 1);
+  assert.equal((await run(Date.parse('2027-01-11T13:00:00Z'))).weekly, 0);
+  assert.match(s.neon.sent.emails[0].text, /January 4 to January 10[\s\S]*1 hour of focus/);
 });
 
 test('the daily job clears out what has expired', async () => {

@@ -12,13 +12,20 @@ export const EXT = 'abcdefghijklmnopabcdefghijklmnop';
 export const EXT_ORIGIN = `chrome-extension://${EXT}`;
 export const CRON = 'cron-secret-for-tests';
 
-// With TEST_DATABASE_URL (an empty throwaway database) the same tests run on a normal Postgres with many connections.
-export async function start({ env = {}, keys = true } = {}) {
-  let db;
-  if (process.env.TEST_DATABASE_URL) {
-    db = pgDb(process.env.TEST_DATABASE_URL);
-    await db.exec('drop schema public cascade; create schema public; drop schema if exists neon_auth cascade');
-  } else db = pgliteDb(new PGlite());
+// With TEST_DATABASE_URL (a Postgres that tests may make databases in) the same tests run on it, with many connections.
+let made = 0;
+async function realDatabase(url) {
+  const name = `golden_hour_test_${process.pid}_${++made}`;
+  const admin = pgDb(url);
+  await admin.exec(`create database ${name}`);
+  const own = new URL(url);
+  own.pathname = `/${name}`;
+  const db = pgDb(own.toString());
+  return { ...db, async close() { await db.close(); await admin.exec(`drop database ${name} with (force)`); await admin.close(); } };
+}
+
+export async function start({ env = {}, keys = true, readCalendar } = {}) {
+  const db = process.env.TEST_DATABASE_URL ? await realDatabase(process.env.TEST_DATABASE_URL) : pgliteDb(new PGlite());
   await migrate(db);
   const config = readConfig({
     PUBLIC_ORIGIN: ORIGIN, NEON_AUTH_BASE_URL: AUTH_URL, EXTENSION_IDS: EXT, CRON_SECRET: CRON,
@@ -26,7 +33,7 @@ export async function start({ env = {}, keys = true } = {}) {
   });
   const neon = await fakeNeon({ mcpUrl: config.mcpUrl, origin: ORIGIN });
   const waiting = [];
-  const app = createApp({ db, config, fetch: neon.fetch, later: (p) => waiting.push(p) });
+  const app = createApp({ db, config, fetch: neon.fetch, later: (p) => waiting.push(p), readCalendar });
   let address = 1;
 
   async function call(method, path, { token, origin, cookie, body, headers = {}, ip, raw } = {}) {

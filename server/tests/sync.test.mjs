@@ -72,6 +72,44 @@ test('ops: a bad op is refused on its own, and never breaks the dashboard', asyn
   assert.equal((await s.sendOps(sam, Array.from({ length: 201 }, () => op('goal.clear')))).status, 400);
 });
 
+test('ops: only known keys are kept, and sizes and types are checked', async () => {
+  const pat = await s.signIn('pat@example.com');
+  const day = '2026-01-05';
+  const refused = {
+    'title is empty': op('task.add', { task: { id: 'a', title: ' ' } }), 'over 1,000 characters': op('task.add', { task: { id: 'a', title: 'x'.repeat(1001) } }),
+    'task.done must be true or false': op('task.add', { task: { id: 'a', title: 'x', done: 'yes' } }), 'patch.list must be one of': op('task.update', { id: 'a', patch: { list: 'other' } }),
+    'ids must be a list': op('task.order', { ids: 'a' }), 'ids has over 5,000': op('task.order', { ids: Array(5001).fill('a') }), 'day must be a date': op('focus.session', { day: 'constructor' }),
+    'seconds must be a number': op('focus.log', { day, seconds: 1e9 }), 'kind must be one of': op('widgets.set', { kind: '__proto__', items: [] }),
+    'over 60 entries': op('widgets.set', { kind: 'clocks', items: Array(61).fill({ id: 'c', label: 'x', tz: 'UTC' }) }), 'items[0].label must be text': op('widgets.set', { kind: 'metrics', items: [{ id: 'm', value: 1 }] }),
+    'value is over 10,000': op('card.event', { cardId: 'c', eventType: 'reply', value: 'x'.repeat(10_001) }), 'no op called hasOwnProperty': op('hasOwnProperty'), 'note.text must be text': op('note.add', { note: { id: 'n' } }),
+  };
+  const res = await s.sendOps(pat, [...Object.values(refused), op('task.add', { task: { ...task('Fine', 'fine'), html: '<b>', __proto__x: 1 }, extra: 1 })]);
+  Object.keys(refused).forEach((why, i) => { assert.equal(res.body.results[i].status, 'rejected', why); assert.ok(res.body.results[i].error.includes(why), `${why}: ${res.body.results[i].error}`); });
+  assert.deepEqual(Object.keys(res.body.state.tasks[0]).sort(), ['createdAt', 'done', 'doneAt', 'id', 'list', 'source', 'title']);
+  assert.equal((await s.sendOps(pat, [], { tab: 't', presence: { sound: 5 } })).status, 400);
+});
+
+test('a tool that fails half way saves nothing', async () => {
+  const uma = await s.signIn('uma@example.com');
+  const { key } = await s.agent(uma);
+  const { rev } = (await s.sync(uma)).body;
+  assert.equal((await s.tool(key, 'add_tasks', { tasks: [{ title: 'First' }, { title: '' }] })).status, 400);
+  const now = (await s.sync(uma)).body;
+  assert.equal(now.rev, rev);
+  assert.deepEqual(now.state.tasks, []);
+});
+
+test('a schedule with no next time within a year runs once more and ends, and never blocks the dashboard', async () => {
+  const lea = await s.signIn('lea@example.com');
+  const { rows: [{ state }] } = await s.db.query('select state from dashboards where user_id = $1', [lea.id]);
+  state.schedules = [{ id: 'leap', cron: '0 0 30 2 *', agent: 'A', do: { type: 'task', title: 'Rare' }, nextRun: new Date(Date.now() - 1000).toISOString(), runs: 0 }];
+  await s.db.query('update dashboards set state = $2::jsonb, next_run = now() where user_id = $1', [lea.id, JSON.stringify(state)]);
+  const { body } = await s.sync(lea, { tab: 'a', tz: 'Asia/Tokyo' });
+  assert.deepEqual(body.state.tasks.map((t) => t.title), ['Rare']);
+  assert.deepEqual(body.state.schedules, []);
+  assert.equal(body.state.timeZone, 'Asia/Tokyo');
+});
+
 test('concurrent tabs and agents: no write is lost', async () => {
   const kim = await s.signIn('kim@example.com');
   const a = await s.agent(kim, 'full', 'One');
@@ -188,11 +226,11 @@ test('a routine nobody picks up is marked overdue', async () => {
 
 test('size: a full dashboard refuses more, still lets things go, and says so plainly', async () => {
   const big = await s.signIn('big@example.com');
-  const notes = Array.from({ length: 4 }, (_, i) => op('note.add', { note: { id: `n${i}`, text: 'x'.repeat(240_000) } }));
+  const notes = Array.from({ length: 5 }, (_, i) => op('note.add', { note: { id: `n${i}`, text: 'x'.repeat(190_000) } }));
   assert.equal((await s.sendOps(big, notes)).status, 200);
-  const more = notes.map((o, i) => op('note.add', { note: { id: `m${i}`, text: 'y'.repeat(240_000) } }));
+  const more = notes.map((o, i) => op('note.add', { note: { id: `m${i}`, text: 'y'.repeat(190_000) } }));
   assert.equal((await s.sendOps(big, more)).status, 200);
-  const last = op('note.add', { note: { id: 'z', text: 'z'.repeat(240_000) } });
+  const last = op('note.add', { note: { id: 'z', text: 'z'.repeat(190_000) } });
   const full = await s.sendOps(big, [last]);
   assert.equal(full.status, 413);
   assert.equal(full.body.code, 'dashboard_full');
@@ -214,17 +252,17 @@ test('text Postgres cannot store is cleaned, not refused', async () => {
 
 test('import: a first sign-in merges without losing or doubling, a backup replaces', async () => {
   const ivy = await s.signIn('ivy@example.com');
-  await s.sendOps(ivy, [op('task.add', { task: task('Here', 'h') }), op('widgets.set', { kind: 'clocks', items: [{ id: 'c1', name: 'Tokyo', tz: 'Asia/Tokyo' }] })]);
+  await s.sendOps(ivy, [op('task.add', { task: task('Here', 'h') }), op('widgets.set', { kind: 'clocks', items: [{ id: 'c1', label: 'Tokyo', tz: 'Asia/Tokyo' }] })]);
   const data = {
     tasks: [task('Here, older', 'h'), task('There', 'th'), { bad: 1 }], notes: [{ id: 'n', text: 'Mine', updatedAt: 5 }], goal: { text: 'Go', date: '2026-01-01', done: false },
-    focusLog: { '2026-01-01': 60, junk: 4 }, widgets: { clocks: [{ id: 'c9', name: 'Tokyo', tz: 'Asia/Tokyo' }, { id: 'c2', name: 'Rome', tz: 'Europe/Rome' }] },
+    focusLog: { '2026-01-01': 60, junk: 4 }, widgets: { clocks: [{ id: 'c9', label: 'Tokyo', tz: 'Asia/Tokyo' }, { id: 'c2', label: 'Rome', tz: 'Europe/Rome' }] },
     wishes: { text: 'Calm' }, cards: [{ id: 'evil', kind: 'html' }],
   };
   const send = (body) => s.call('POST', '/v1/import', { token: ivy.token, body });
   await send({ mode: 'merge', data });
   const { body: { state } } = await send({ mode: 'merge', data });
   assert.deepEqual(state.tasks.map((t) => t.title), ['Here', 'There']);
-  assert.deepEqual(state.widgets.clocks.map((c) => c.name), ['Tokyo', 'Rome']);
+  assert.deepEqual(state.widgets.clocks.map((c) => c.label), ['Tokyo', 'Rome']);
   assert.deepEqual(state.focusLog, { '2026-01-01': 60 });
   assert.equal(state.wishes.text, 'Calm');
   assert.deepEqual(state.cards, []);

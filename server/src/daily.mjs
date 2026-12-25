@@ -5,7 +5,7 @@ import { morningEmail, weeklyEmail } from './email.mjs';
 
 const DAY = 86_400_000;
 const BUDGET = 45_000;    // stop before the function's own limit
-const GAP = 550;          // Resend takes two emails a second on every plan
+const GAP = 200;          // between emails, well under Resend's ten requests a second
 
 export function createDaily({ db, mailer, config }) {
   const unsubscribe = (token, kind) => `${config.origin}/unsubscribe?${new URLSearchParams({ t: token, k: kind })}`;

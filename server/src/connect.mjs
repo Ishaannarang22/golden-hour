@@ -127,7 +127,10 @@ export function createConnect({ db, auth, config, signedUp, agentConnected, newS
     async resume(request) {
       const { cookies } = await needUser(request);
       const out = await auth.continueOAuth(request, text((await readJson(request)).query, 8000));
-      return withCookies(json({ url: safeNext(out.url) }), [...cookies, ...out.cookies]);
+      const next = safeNext(out.url);
+      // A request with prompt=login comes back here however often someone signs in, so stop instead of going round.
+      if (new URL(next).origin === config.origin && new URL(next).pathname === '/connect') throw new HttpError(400, 'This agent asks for a new sign-in each time, which does not work here. Add Golden Hour to it again.');
+      return withCookies(json({ url: next }), [...cookies, ...out.cookies]);
     },
 
     async consentPage(request, url) {

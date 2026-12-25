@@ -3,6 +3,7 @@
 import * as core from './adapter.mjs';
 import { LIMITS } from './config.mjs';
 import { isReadOnly } from './permissions.mjs';
+import { cleanPresence } from './shapes.mjs';
 import { HttpError, isObject, text, toJson } from './util.mjs';
 
 const OPEN = "interval '60 seconds'";       // a tab that asked within this time is open
@@ -146,8 +147,8 @@ export function createDashboards({ db, config }) {
       for (const o of list) if (!isObject(o) || !TAB_ID.test(o.opId || '')) throw new HttpError(400, 'Every op needs an opId of up to 64 letters, digits, - or _');
       const zone = zoneOf(input.timeZone);
       const before = await answer(userId, { ...at, rev: null });
-      const presence = isObject(input.presence) ? input.presence : null;
-      if (presence && toJson(presence).length > 4000) throw new HttpError(413, 'presence is too large');
+      let presence = null;
+      if (input.presence != null) try { presence = cleanPresence(input.presence); } catch (e) { throw new HttpError(400, e.message); }
       if (at.tab) await seeTab(db, userId, at.tab, { timeZone: zone, presence });
       if (zone && at.tab && before.tab_zone !== zone) await useZone(userId, zone);
       await this.snapshot(userId, input);
