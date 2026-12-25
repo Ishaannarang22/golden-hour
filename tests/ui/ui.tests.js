@@ -928,6 +928,9 @@ export const TESTS = [
       expect(rect('.up-sheet').bottom <= rect('.card-stack').bottom + 1, 'which keeps its bottom edge');
       scrollTo(glass.scrollHeight);
       expect(!glass.classList.contains('more'), 'nothing fades at the end');
+      glass.classList.add('more');   // as measured while the glass still rises
+      glass.dispatchEvent(new w.Event('animationend'));
+      expect(!glass.classList.contains('more'), 'also once it has risen');
     } finally { frame.style.height = '900px'; }
     click(more);
     await clearCards();
@@ -2307,9 +2310,12 @@ export const TESTS = [
     expect(byText('.ob-slot button', 'Top three').classList.contains('on') && tile('Weather').getAttribute('aria-pressed') === 'false'
       && tile('Bus times').classList.contains('on') && !$('.ob-bus').hidden, 'choices kept');
     await until(() => $('.ob-bus .tp-picked').textContent.includes('Vairo'), 'and the stop');
+    expect(!settings.weather.auto, 'without weather nobody is located');
+    click(tile('Weather'));
     key('Enter', $('.ob-tile'));   // Enter on a control presses it; it doesn't move on
     key('Enter');
     await until(() => $('.ob-s-look') && !$('.ob-scene.leaving'), 'Enter continues');
+    expect(settings.show.weather && settings.weather.auto, 'weather may use where they are, as its tile said');
     expect(byText('.ob-theme', 'Light').getAttribute('aria-pressed') === 'true' && byText('.ob-font', 'Modern').classList.contains('on'), 'look kept');
     click('.ob-cta');
     await until(() => $('.ob-s-account') && byText('.ob-cta', 'Sign in'), 'your account');

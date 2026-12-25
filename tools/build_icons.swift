@@ -1,4 +1,4 @@
-// Renders the Golden Hour icons (a low sun over a horizon) and the Web Store promo tile.
+// Renders the Golden Hour icons (a low sun over a horizon).
 // Run: swiftc -O tools/build_icons.swift -o /tmp/gh-icons && /tmp/gh-icons
 import AppKit
 
@@ -20,7 +20,7 @@ func png(_ w: Int, _ h: Int, _ path: String, draw: (CGContext, CGFloat, CGFloat)
   try! rep.representation(using: .png, properties: [:])!.write(to: url)
 }
 
-func scene(_ c: CGContext, _ rect: CGRect, radius: CGFloat, sunX: CGFloat? = nil) {
+func scene(_ c: CGContext, _ rect: CGRect, radius: CGFloat) {
   let s = min(rect.width, rect.height)
   let clip = CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil)
   c.addPath(clip); c.clip()
@@ -28,7 +28,7 @@ func scene(_ c: CGContext, _ rect: CGRect, radius: CGFloat, sunX: CGFloat? = nil
   let horizon = rect.minY + rect.height * 0.40
   let r = s * 0.24
   c.setFillColor(sun.cgColor)
-  let cx = sunX ?? rect.midX
+  let cx = rect.midX
   c.fillEllipse(in: CGRect(x: cx - r, y: horizon - r * 0.35, width: r * 2, height: r * 2))
   c.setFillColor(sea.cgColor)
   c.fill(CGRect(x: rect.minX, y: rect.minY, width: rect.width, height: horizon - rect.minY))
@@ -47,15 +47,5 @@ for size in [16, 32, 48, 128] {
     let inset = size >= 48 ? w * 0.06 : 0
     scene(c, CGRect(x: inset, y: inset, width: w - inset * 2, height: h - inset * 2), radius: w * 0.22)
   }
-}
-
-// Small promo tile for the Web Store (440x280).
-png(440, 280, "store/promo-440x280.png") { c, w, h in
-  scene(c, CGRect(x: 0, y: 0, width: w, height: h), radius: 0, sunX: w * 0.84)
-  let title = NSAttributedString(string: "Golden Hour", attributes: [
-    .font: NSFont(name: "Georgia-Bold", size: 36) ?? NSFont.boldSystemFont(ofSize: 36), .foregroundColor: NSColor.white])
-  title.draw(at: NSPoint(x: 30, y: h * 0.62))
-  let sub = NSAttributedString(string: "A calm new tab", attributes: [.font: NSFont.systemFont(ofSize: 17, weight: .medium), .foregroundColor: NSColor.white.withAlphaComponent(0.85)])
-  sub.draw(at: NSPoint(x: 32, y: h * 0.62 - 26))
 }
 print("icons written")

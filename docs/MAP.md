@@ -836,7 +836,7 @@ Release:
 
 1. `npm run package` checks that every manifest icon exists and the description is 132 characters or less, runs `npm test` (skip with `--skip-tests`), then zips `extension/` to `dist/golden-hour-<version>.zip`.
 2. `store/LISTING.md` has the Web Store copy, permission reasons and data answers, and `store/PUBLISHING.md` the steps. Store images live in `store/`.
-3. `node tools/screenshots.mjs` rebuilds the store images with headless Chrome, from the real dashboard with made-up content (`tools/screenshots/shot.html`). `tools/build_icons.swift` renders the icons (macOS, `swiftc`). `tools/build_photos.py` rebuilds `extension/js/photos.js`.
+3. `node tools/screenshots.mjs` rebuilds the store images with headless Chrome, from the real dashboard with made-up content (`tools/screenshots/scenes.mjs`) and at a time that suits each photo; `node tools/screenshots.mjs agents marquee` makes only those. `tools/build_icons.swift` renders the icons (macOS, `swiftc`). `tools/build_photos.py` rebuilds `extension/js/photos.js`.
 4. The privacy policy is `PRIVACY.md` here and `/privacy` on the site. They say the same, and change together.
 
 ## Known issues

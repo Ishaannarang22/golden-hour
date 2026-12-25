@@ -13,7 +13,7 @@ const EXT = path.resolve(process.env.EXTENSION_DIR || path.join(path.dirname(fil
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 function expect(cond, msg) { if (!cond) throw new Error(msg); }
 
-function devtools(chrome) {
+export function devtools(chrome) {
   let id = 0;
   let buf = '';
   const waiting = new Map();

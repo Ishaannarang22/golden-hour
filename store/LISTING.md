@@ -36,7 +36,7 @@ Sign in, connect an AI agent you already use, and say what you want your day to 
 PRIVATE BY DESIGN
 Without an account, what you write stays in your browser. If you sign in, your dashboard is kept on our server so your agents and other browsers can reach it. You can download or delete it at any time. Bookmarks, most visited sites and tabs are only asked for when you turn on something that uses them.
 
-Photos are by the contributors of Wikimedia Commons, under the license shown with each photo. Golden Hour is not affiliated with ChatGPT, Claude or Spotify.
+Photos are by the contributors of Wikimedia Commons, under the license shown with each photo. The photo of Rio de Janeiro in the last picture is by Donatas Dabravolskas (CC BY-SA 4.0). Golden Hour is not affiliated with ChatGPT, Claude or Spotify.
 
 ## Privacy
 
