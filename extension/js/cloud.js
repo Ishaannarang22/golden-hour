@@ -20,7 +20,7 @@ const MAX_OPS = 200;
 const MAX_BATCH = 700_000;        // characters
 const RETRY_FULL = 5 * 60_000;    // how often something that didn't fit is tried again
 const DAY = 86_400_000;
-const COPY = ['tasks', 'notes', 'goal', 'focusLog', 'focusSessions', 'widgets', 'wishes', 'top', 'cards', 'schedules', 'routine'];
+const COPY = ['tasks', 'notes', 'goal', 'focusLog', 'focusSessions', 'widgets', 'wishes', 'top', 'cards', 'schedules', 'routine', 'transit'];   // parts of data, never settings
 
 const b64 = (bytes) => btoa(String.fromCharCode(...bytes)).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
 const digest = (v) => { const s = JSON.stringify(v) || ''; let n = 0; for (let i = 0; i < s.length; i++) n = (Math.imul(31, n) + s.charCodeAt(i)) | 0; return `${s.length}.${n}`; };
@@ -46,9 +46,9 @@ export function createCloud(env) {
   function drop(opId) { env.local.removeItem(WAITING + opId); unsaved.delete(opId); }
   // Oldest first. Changes made while signed out have no account yet; the next one to sign in here gets them.
   function waiting(user = session?.email || '') {
-    const all = [...unsaved.values()];
+    const all = [];
     for (const k of env.local.keys()) if (k.startsWith(WAITING)) try { all.push(JSON.parse(env.local.getItem(k))); } catch { env.local.removeItem(k); }
-    return all.filter((x) => x?.op && x.user === user).sort((a, b) => a.at - b.at);
+    return [...all, ...unsaved.values()].filter((x) => x?.op && x.user === user).sort((a, b) => a.at - b.at);
   }
   let lastAt = 0;
   const tick = () => (lastAt = Math.max(env.now(), lastAt + 1));

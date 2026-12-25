@@ -1,17 +1,20 @@
-// First-run setup: seven scenes over slowly drifting photos, from your name to handing the screen to your agent.
+// First-run setup: eight scenes over slowly drifting photos, from your name to handing the screen to your agent.
 // Every choice saves the moment it's made and the scene is remembered, so leaving or reloading loses nothing.
-import { settings, saveSettings, data, mutate, on, bridgeConfig } from './store.js';
+import { settings, saveSettings, data, mutate, on } from './store.js';
 import { h, iconEl, toast } from './ui.js';
 import { PHOTOS } from './photos.js';
 import { FONTS } from './appearance.js';
 import { partOfDay } from './clock.js';
 import { stopPicker } from './transit/picker.js';
-import { getAgentPrompt, setPublicUrl, isConnected, reconnect } from './bridge.js';
-import { tailscaleHelper } from './tailscale.js';
+import { cloud } from './cloud.js';
+import { FINE_PRINT, REASONS, signInButton } from './account.js';
+import { bringOver } from './bridge.js';
+import { connectAgent, copyButton, startingMessage } from './connect.js';
+import { count } from './usage.js';
 import { routineList } from './settings.js';
 
-const ORDER = ['welcome', 'screen', 'look', 'agent', 'day', 'hand', 'finale'];
-const DOTS = 6;            // the finale has no dot
+const ORDER = ['welcome', 'screen', 'look', 'account', 'agent', 'day', 'hand', 'finale'];
+const DOTS = 7;            // the finale has no dot
 const LEAVE = 620;         // ms for a scene to drift out before the next rises in
 const MAX_WISHES = 2000;
 
@@ -20,12 +23,13 @@ const PICKS = {
   welcome: 'bigsur2010-41-edited-1-copy-jpg',
   screen: 'blue-haze-over-wooded-slopes-unsplash-jpg',
   look: { ca: 'california-united-states-unsplash-kolstvm9imu-jpg', pa: 'flickr-nicholas-t-golden-eagle-trail-2-jpg', both: 'fallen-leaf-lake-united-states-unsplash-jpg' },
+  account: { ca: 'big-sur-united-states-unsplash-znektmmobrm-jpg', pa: 'flickr-nicholas-t-wolf-rocks-3-jpg' },
   agent: { ca: 'san-francisco-bay-bridge-western-span-at-dusk-dllu-jpg', pa: 'benjamin-franklin-bridge-philadelphia-49055788621-jpg' },
   day: { ca: 'half-dome-sunset-unsplash-jpg', pa: 'west-branch-research-and-demonstration-forest-3-27478357723-' },
   hand: { ca: 'lakeside-beach-lake-tahoe-03-jpg', pa: 'pine-creek-pennsylvania-bend-jpg' },
 };
 // Which way each scene's photo drifts.
-const DRIFT = { welcome: ['-1.4%', '-0.6%'], screen: ['1.2%', '-0.8%'], look: ['-1%', '0.8%'], agent: ['1.4%', '0.4%'], day: ['-1.2%', '-1%'], hand: ['0.8%', '-1%'] };
+const DRIFT = { welcome: ['-1.4%', '-0.6%'], screen: ['1.2%', '-0.8%'], look: ['-1%', '0.8%'], account: ['1%', '-1%'], agent: ['1.4%', '0.4%'], day: ['-1.2%', '-1%'], hand: ['0.8%', '-1%'] };
 const pickFor = (p) => (typeof p === 'string' ? p : p[settings.photos.region] || p.ca);
 const photoOf = (id) => PHOTOS.find((p) => p.id === id);
 
@@ -47,14 +51,10 @@ const SHOWS = { focus: ['focusButton', 'focusStat'] };   // tiles that stand for
 const showKeys = (key) => SHOWS[key] || [key];
 const THEMES = [['dark', 'Dark'], ['light', 'Light'], ['photo', 'Photo match']];
 const REGIONS = [['ca', 'California'], ['pa', 'Pennsylvania'], ['both', 'Both']];
-const FORMS = [
-  ['tools', 'laptop', 'Tools', 'ChatGPT, Claude or another app on this computer, or a connector'],
-  ['commands', 'cloud', 'Commands', 'A Dot or another agent in the cloud'],
-];
 const CHIPS = ['Morning update when I start', 'My work board during work hours', 'Top three every hour', 'Midday check-in', 'Evening wrap-up', 'Sunday week ahead'];
 const PASTE = {
-  tools: ['Start a new chat with ChatGPT, Claude or another agent on this computer.', 'Paste the prompt. It shows your agent how to connect.', 'It writes a routine from your day and checks in every 15 minutes.'],
-  commands: ['Open your Dot or cloud agent.', 'Send it the prompt as a message.', 'It writes a routine from your day and checks in every 15 minutes.'],
+  app: ['Open a new chat with your agent.', 'Paste the message and send it.', 'It writes a routine from your day, then keeps checking in.'],
+  key: ['Open your agent.', 'Send it the message, if you haven’t yet.', 'It writes a routine from your day, then keeps checking in.'],
 };
 
 let root = null;
@@ -71,6 +71,10 @@ let offs = [];
 let finished = () => {};
 const calm = () => document.body.classList.contains('fades');
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+// Scenes that need something the person skipped: an agent needs an account, and handing over needs an agent that may show things.
+const skips = (key) => (key === 'account' ? !cloud.available() : key === 'agent' ? !cloud.account() : key === 'hand' ? !cloud.account() || !['app', 'key'].includes(settings.onboarding.agent) : false);
+const near = (from, dir) => { let i = from + dir; while (skips(ORDER[i])) i += dir; return i; };
+const onward = () => { const to = near(at, 1); if (ORDER[to] === 'finale') finale(); else go(to); };
 const ob = (patch) => saveSettings({ onboarding: { ...settings.onboarding, ...patch } });
 
 // New people (no name yet) and anyone who left in the middle. People who had a name before setup existed never see it,
@@ -81,6 +85,7 @@ export function runOnboarding({ from = 'start' } = {}) {
   if (root) return Promise.resolve();
   const o = settings.onboarding;
   at = from === 'start' && settings.name && o.started ? Math.min(o.step, DOTS - 1) : 0;
+  if (skips(ORDER[at])) at = near(at, -1);
   if (from === 'settings') ob({ started: true, done: false, step: 0 });
   mount();
   enter(1);
@@ -91,7 +96,7 @@ export function runOnboarding({ from = 'start' } = {}) {
 function mount() {
   layers = [h('div', { class: 'ob-photo' }), h('div', { class: 'ob-photo' })];
   shown = '';
-  const back = h('button', { class: 'ob-back', onclick: () => at > 0 && go(at - 1) }, iconEl('prev'), 'Back');
+  const back = h('button', { class: 'ob-back', onclick: () => at > 0 && go(near(at, -1)) }, iconEl('prev'), 'Back');
   const skip = h('button', { class: 'ob-skip', onclick: () => finale() }, 'Skip setup');
   const dots = Array.from({ length: DOTS }, () => h('span', { class: 'ob-dot' }));
   const progress = h('div', { class: 'ob-progress', role: 'progressbar', 'aria-label': 'Setup', 'aria-valuemin': '1', 'aria-valuemax': String(DOTS) }, h('span', { class: 'ob-fill' }), ...dots);
@@ -169,7 +174,8 @@ function enter(dir) {
   setPhoto(current.photo, DRIFT[key]);
   paintHead();
   current.focus?.focus({ preventScroll: true });
-  const after = PICKS[ORDER[at + 1]] && photoOf(pickFor(PICKS[ORDER[at + 1]]));
+  const then = PICKS[ORDER[near(at, 1)]];
+  const after = then && photoOf(pickFor(then));
   if (after) new Image().src = after.preview;   // ready before it's needed
 }
 
@@ -201,6 +207,7 @@ async function finale() {
   if (busy || !root) return;
   busy = true;
   ob({ done: true, step: ORDER.length - 1 });
+  count('onboarding_finished');
   root.classList.add('ending');
   await leave(1);
   at = ORDER.length - 1;
@@ -341,142 +348,59 @@ const SCENES = {
       h('div', { class: 'ob-look' },
         h('div', { class: 'ob-col' }, label('Theme'), h('div', { class: 'ob-row3' }, ...themes), label('Photos'), h('div', { class: 'ob-row3' }, ...regions)),
         h('div', { class: 'ob-col' }, label('Font'), h('div', { class: 'ob-fonts' }, ...fonts))),
-      actions(cta('Continue', () => go(3))));
-    return { el, photo: pickFor(PICKS.look), focus: onOf(themes), next: () => go(3) };
+      actions(cta('Continue', onward)));
+    return { el, photo: pickFor(PICKS.look), focus: onOf(themes), next: onward };
+  },
+
+  account() {
+    const self = {};
+    const { btn, say } = signInButton({ cls: 'ob-cta', onDone: () => paint(true) });
+    const panel = h('div', { class: 'ob-signin ob-glass ob-g' });
+    const acts = actions();
+    function paint(now) {
+      const me = cloud.account();
+      if (me) {
+        const move = bringOver({ btn: 'ob-btn' });
+        panel.replaceChildren(h('div', { class: 'cn-done' }, h('span', { class: 'cn-mark' }, iconEl('check')), h('b', {}, 'You’re signed in'), h('span', { class: 'cn-small' }, me.email)), move || '');
+        const cont = cta('Continue', onward);
+        acts.replaceChildren(cont);
+        if (now) { spring(panel); cont.focus({ preventScroll: true }); }
+      } else {
+        panel.replaceChildren(...REASONS.map(([icon, title, line]) => h('div', { class: 'ac-reason' }, iconEl(icon), h('div', {}, h('b', {}, title), h('small', {}, line)))));
+        acts.replaceChildren(btn, h('button', { class: 'ob-link', onclick: onward }, 'Not now'));
+      }
+      panel.classList.toggle('in', !!me);
+      fine.hidden = !!me;
+    }
+    const fine = piece('p', 'ob-fine', 'With Google or a code by email. ', ...FINE_PRINT());
+    paint();
+    // Signed in or out in another tab.
+    let was = !!cloud.account();
+    const off = on('sync', () => { if (!!cloud.account() !== was && !btn.disabled) { was = !!cloud.account(); paint(); } });
+    const el = h('section', {}, ...intro('Your account', 'Keep it all with you.', 'Sign in so your agent can reach this screen and your day follows you to every browser. Golden Hour works without it too.'),
+      panel, piece('div', 'ob-say', say), acts, fine);
+    return Object.assign(self, { el, photo: pickFor(PICKS.account), focus: cloud.account() ? acts.querySelector('button') : btn, next: () => (cloud.account() ? onward() : btn.click()), cleanup: off });
   },
 
   agent() {
-    let state = '';
-    let timer = 0;
-    let form = settings.onboarding.agent || 'tools';
-    const self = {};
-    // Your bridge: found, needs its token, or not running yet (with the one command that starts it).
-    const status = h('div', { class: 'ob-bstate', role: 'status' });
-    const body = h('div', { class: 'ob-bbody' });
-    const custom = otherBridge(() => check(true));
-    const other = h('button', { class: 'ob-link small', 'aria-expanded': 'false' }, 'Use a different bridge');
-    other.addEventListener('click', () => {
-      custom.hidden = !custom.hidden;
-      other.setAttribute('aria-expanded', String(!custom.hidden));
-      if (!custom.hidden) custom.querySelector('input').focus();
-    });
-    const show = (next) => {
-      const was = state;
-      state = next;
-      paint();
-      if (was === next) return;
-      const dot = (kind) => h('span', { class: `ob-dot-s ${kind}` });
-      const where = bridgeConfig().url.replace(/^https?:\/\//, '');
-      if (next === 'looking') status.replaceChildren(dot('wait'), h('span', {}, 'Looking for your bridge…'));
-      if (next === 'found') status.replaceChildren(dot('ok'), h('span', {}, 'Bridge found. Connecting…'));
-      if (next === 'connected') status.replaceChildren(h('span', { class: 'ob-dot-s ok' }, iconEl('check')), h('b', {}, 'Bridge running'), h('span', { class: 'ob-addr' }, where));
-      if (next === 'token') status.replaceChildren(dot('warn'), h('b', {}, 'Your bridge needs its access token'));
-      if (next === 'missing') status.replaceChildren(dot('idle'), h('b', {}, 'Start your bridge'));
-      body.replaceChildren(...{
-        connected: [h('ul', { class: 'ob-checks' }, ...['This screen stays in sync with it.', 'Your agent reads and changes your screen through it.', 'Keep it running while you use your agent.']
-          .map((line) => h('li', {}, iconEl('check'), line)))],
-        token: [tokenField(() => check(true)), h('p', { class: 'small' }, 'It’s printed when the bridge starts.')],
-        missing: [
-          h('p', {}, 'In the golden-hour folder, run:'),
-          command('npm run bridge'),
-          h('p', { class: 'small' }, 'On a Mac that should keep it running, run ', h('code', {}, 'npm run mac-setup'), ' once instead.'),
-          h('div', { class: 'ob-again' }, h('button', { class: 'ob-btn', onclick: () => check(true) }, 'Check again'), h('span', { class: 'small' }, h('span', { class: 'ob-breath' }), 'Checking every few seconds')),
-        ],
-      }[next] || []);
-      bridge.classList.toggle('is-ok', next === 'connected');
-      if (next === 'connected' && was) spring(bridge);
+    const kindOf = (agent) => (agent.level === 'read' ? 'look' : agent.kind === 'key' ? 'key' : 'app');
+    // How much it may do can still change here, so that is read on the way out.
+    const next = () => {
+      if (cont.disabled) return;
+      if (connect.agent()) ob({ agent: kindOf(connect.agent()) });
+      onward();
     };
-    async function check(now) {
-      clearTimeout(timer);
-      if (isConnected()) show('connected');
-      else {
-        if (now || !state) show('looking');
-        const found = await probe();
-        if (current !== self) return;
-        if (found === 'found') {
-          if (!bridgeConfig().enabled) saveSettings({ bridge: { ...settings.bridge, enabled: true, optedOut: false } });   // turn sync on
-          reconnect();
-        }
-        show(isConnected() ? 'connected' : found);
-      }
-      timer = setTimeout(() => check(false), 4000);
-    }
-    // Between checks, follow the dashboard's own connection as it comes and goes.
-    const watch = setInterval(() => { if (isConnected() !== (state === 'connected')) (isConnected() ? show('connected') : check(false)); }, 400);
-    const bridge = h('div', { class: 'ob-panel ob-glass ob-g' }, h('h3', {}, iconEl('plug'), 'Your bridge'), h('div', { class: 'ob-bmain' }, status, body), h('div', { class: 'ob-panel-foot' }, other), custom);
-
-    // How your agent connects. Commands needs the public address that reaches this same bridge.
-    const forms = FORMS.map(([value, icon, title, line]) => {
-      const b = h('button', { class: 'ob-form', role: 'radio' }, h('span', { class: 'ob-radio' }), h('span', { class: 'ob-form-text' }, h('b', {}, title), h('small', {}, line)), iconEl(icon));
-      b.addEventListener('click', () => { form = value; ob({ agent: value }); paint(); if (value === 'commands' && !saved()) { ts.refresh(); url.focus(); } });
-      b.dataset.form = value;
-      return b;
+    const cont = cta('Continue', next);
+    const later = h('button', { class: 'ob-link', onclick: () => { ob({ agent: '' }); onward(); } }, 'Later');
+    const connect = connectAgent({
+      btn: 'ob-btn', strong: 'ob-btn strong', panel: 'ob-panel ob-glass ob-g',
+      onPick: () => { cont.disabled = true; later.hidden = false; },
+      onConnected: () => { if (!cont.disabled) return; cont.disabled = false; later.hidden = true; spring(cont); },
     });
-    const url = h('input', { class: 'ob-field', type: 'url', placeholder: 'https://your-mac.your-tailnet.ts.net', 'aria-label': 'Public address', 'data-own-enter': '', spellcheck: 'false' });
-    url.value = settings.onboarding.publicUrl || '';
-    const save = h('button', { class: 'ob-btn' }, 'Check and save');
-    const msg = h('div', { class: 'ob-msg', role: 'alert' });
-    const clean = (v) => v.trim().replace(/\/+$/, '');
-    const saved = () => !!settings.onboarding.publicUrl && clean(url.value) === settings.onboarding.publicUrl;
-    async function saveUrl() {
-      if (!clean(url.value) || save.disabled) return;
-      save.disabled = true;
-      save.textContent = 'Checking…';
-      msg.className = 'ob-msg';
-      msg.textContent = '';
-      try {
-        await setPublicUrl(clean(url.value));
-        ob({ publicUrl: clean(url.value) });
-        msg.classList.add('ok');
-        msg.replaceChildren(iconEl('check'), savedLine(clean(url.value)));
-      } catch (e) {
-        ob({ publicUrl: '' });
-        msg.textContent = e.message;   // the bridge's own words
-      }
-      save.textContent = 'Check and save';
-      paint();
-    }
-    save.addEventListener('click', saveUrl);
-    url.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); saveUrl(); } });
-    url.addEventListener('input', () => { msg.textContent = ''; paint(); });
-    // Tailscale first: one click finds the address, turns on Funnel and saves it.
-    // With Tailscale ready, the address box folds behind a link so the scene still fits.
-    const manual = h('div', { class: 'ob-manual' });
-    const another = h('button', { class: 'ob-link small ob-another', hidden: true, onclick: () => { manual.hidden = false; another.hidden = true; url.focus(); } }, 'Use another address');
-    const ts = tailscaleHelper({ btn: 'ob-btn', link: 'ob-link', extra: another, onReady: (ready) => { const fold = ready && !clean(url.value); manual.hidden = fold; another.hidden = !fold; }, onSaved: (u) => {
-      url.value = u;
-      ob({ publicUrl: u });
-      msg.className = 'ob-msg ok';
-      msg.replaceChildren(iconEl('check'), savedLine(u));
-      paint();
-    } });
-    manual.append(h('p', { class: 'small' }, 'Or any public address that reaches this same bridge, like a Cloudflare Tunnel. Golden Hour checks it before saving.'),
-      h('div', { class: 'ob-pub-line' }, url, save));
-    const pub = h('div', { class: 'ob-pub' }, ts, manual, msg);
-    if (saved()) { msg.classList.add('ok'); msg.replaceChildren(iconEl('check'), savedLine(settings.onboarding.publicUrl)); }
-    const connects = h('div', { class: 'ob-panel ob-glass ob-g' }, h('h3', {}, iconEl('spark'), 'How your agent connects'),
-      h('div', { class: 'ob-forms', role: 'radiogroup', 'aria-label': 'How your agent connects' }, ...forms), pub,
-      h('p', { class: 'small ob-panel-foot' }, 'Next, your agent gets one prompt that sets everything up.'));
-
-    const ready = () => state === 'connected' && (form === 'tools' || saved());
-    const cont = cta('Continue', () => next());
-    function paint() {
-      forms.forEach((b) => { const v = b.dataset.form === form; b.classList.toggle('on', v); b.setAttribute('aria-checked', String(v)); });
-      pub.hidden = form !== 'commands';
-      save.disabled = state !== 'connected' || !clean(url.value);
-      save.title = state === 'connected' ? '' : 'Start your bridge first';
-      cont.disabled = !ready();
-    }
-    function next() {
-      if (ready()) { ob({ agent: form }); go(4); } else if (form === 'commands' && state === 'connected' && !saved()) saveUrl();
-    }
-    const el = h('section', {}, ...intro('Your agent', 'Bring your agent.', 'Your agent decides what your screen shows through the day. It reaches Golden Hour through a small bridge on this computer.'),
-      h('div', { class: 'ob-two' }, bridge, connects),
-      actions(cont, h('button', { class: 'ob-link', onclick: () => finale() }, 'Later')));
-    Object.assign(self, { el, photo: pickFor(PICKS.agent), focus: forms.find((b) => b.dataset.form === form), next, cleanup: () => { clearTimeout(timer); clearInterval(watch); } });
-    show('looking');
-    setTimeout(() => check(false), 0);
-    return self;
+    cont.disabled = !settings.onboarding.agent;
+    later.hidden = !cont.disabled;
+    const el = h('section', {}, ...intro('Your agent', 'Bring your agent.', 'Your own agent knows your day, so it decides what this screen shows and when. Who should it be?'), connect, actions(cont, later));
+    return { el, photo: pickFor(PICKS.agent), focus: el.querySelector('.cn-agent'), next };
   },
 
   day() {
@@ -513,38 +437,29 @@ const SCENES = {
     const el = h('section', {}, ...intro('Your day', 'What should your screen do for you through the day?', 'Tap a suggestion or say it your way. Your agent turns it into a routine.'),
       h('div', { class: 'ob-chips' }, ...chips),
       h('div', { class: 'ob-wishbox ob-glass ob-g' }, input, h('div', { class: 'ob-wish-foot' }, count)),
-      actions(cta('Continue', () => { flush(); go(5); })));
-    return { el, photo: pickFor(PICKS.day), focus: input, next: () => { flush(); go(5); }, cleanup: flush };
+      actions(cta('Continue', () => { flush(); onward(); })));
+    return { el, photo: pickFor(PICKS.day), focus: input, next: () => { flush(); onward(); }, cleanup: flush };
   },
 
   hand() {
-    const form = settings.onboarding.agent || 'tools';
-    let text = '';   // the real prompt; the commands form holds the agent key, so it is copied but never shown or kept
-    const box = h('div', { class: 'ob-prompt-text', tabindex: '0', 'aria-label': 'The prompt for your agent' }, 'Getting your prompt…');
-    const copy = h('button', { class: 'ob-btn', disabled: true }, iconEl('copy'), 'Copy');
-    let failed = false;
-    const fetchPrompt = () => getAgentPrompt(form).then((t) => {
-      failed = false;
+    const how = settings.onboarding.agent;
+    let text = '';   // the real message; the one for a key holds it, so it is copied but never shown whole or kept
+    const box = h('div', { class: 'ob-prompt-text', tabindex: '0', 'aria-label': 'The message for your agent' }, 'One moment…');
+    const copy = copyButton('ob-btn', 'Copy', async () => { count('agent_prompt_copied'); return text; }, how === 'key' ? 'Copied. It holds your agent’s key, so send it only to your agent.' : 'Copied. Paste it into a new chat with your agent.');
+    copy.disabled = true;
+    const getMessage = () => startingMessage(how).then((t) => {
       text = t;
-      box.textContent = t.replace(/(Bearer\s+)[^\s'"]+/g, '$1••••••••••••');
-      copy.disabled = false;
-    }, (e) => {
-      failed = true;
-      box.replaceChildren(h('span', { class: 'ob-msg' }, e.message), ' ', h('button', { class: 'ob-link', onclick: fetchPrompt }, 'Try again'));
-    });
-    const retry = on('bridge', (ok) => { if (ok && failed) fetchPrompt(); });   // the bridge is back: try again by itself
-    copy.addEventListener('click', async () => {
-      try { await navigator.clipboard.writeText(text); } catch { toast("Couldn't copy. Try once more."); return; }
-      copy.replaceChildren(iconEl('check'), 'Copied');
-      copy.classList.add('done');
-      toast(form === 'tools' ? 'Copied. Paste it into a new chat with your agent.' : 'Copied. It holds your agent key, so give it only to your agent.');
-      setTimeout(() => { copy.replaceChildren(iconEl('copy'), 'Copy'); copy.classList.remove('done'); }, 2400);
-    });
-    fetchPrompt();
+      if (!t) box.replaceChildren('A key is shown only once, and this page was reloaded since. If your agent has its message, you’re all set. If not, ', h('button', { class: 'ob-link', onclick: () => go(ORDER.indexOf('agent')) }, 'make a new key'), '.');
+      else box.textContent = t.replace(/(Bearer\s+)[^\s'"]+/g, '$1••••••••••••');
+      copy.disabled = !t;
+    }, (e) => { box.replaceChildren(h('span', { class: 'ob-msg' }, e.message), ' ', h('button', { class: 'ob-link', onclick: getMessage }, 'Try again')); });
+    getMessage();
+    // While this is open, ask a little more often, so the first check-in shows as it happens.
+    const asking = setInterval(() => { if (document.visibilityState === 'visible') cloud.syncNow(); }, 4000);
     // A live line: waiting for the first check-in, then the routine the agent wrote, in plain words.
     const live = h('div', { class: 'ob-live ob-glass ob-g', role: 'status' });
-    const prompt = h('div', { class: 'ob-prompt ob-glass ob-g' }, h('div', { class: 'ob-prompt-head' }, h('span', { class: 'ob-label-s' }, 'Your prompt'), copy), box);
-    const steps = piece('ol', 'ob-steps', ...PASTE[form].map((line) => h('li', {}, line)));
+    const prompt = h('div', { class: 'ob-prompt ob-glass ob-g' }, h('div', { class: 'ob-prompt-head' }, h('span', { class: 'ob-label-s' }, 'Your message'), copy), box);
+    const steps = piece('ol', 'ob-steps', ...PASTE[how].map((line) => h('li', {}, line)));
     const done = cta('Done', () => finale());
     let list = null;
     const paintLive = () => {
@@ -554,7 +469,7 @@ const SCENES = {
           list = null;
           for (const el of [live, prompt, steps]) el.classList.remove('arrived');
           live.replaceChildren(h('span', { class: 'ob-beacon' }), h('div', {}, h('b', {}, 'Waiting for your agent’s first check-in'),
-            h('small', {}, 'Its routine shows up here the moment it writes one. You can finish now too.')));
+            h('small', {}, 'Its routine shows up here the moment it writes one. You can finish now and it will be there later.')));
         }
         return;
       }
@@ -571,59 +486,15 @@ const SCENES = {
     };
     paintLive();
     const off = on('data', paintLive);
-    const el = h('section', {}, ...intro('Your agent', 'Hand it to your agent.', form === 'tools'
-      ? 'One prompt sets everything up. Paste it into a new chat with your agent.'
-      : 'One prompt sets everything up. It holds your agent key, so give it only to your agent.'),
+    const el = h('section', {}, ...intro('Your agent', 'Hand it over.', how === 'key'
+      ? 'One message sets everything up. It holds your agent’s key, so send it only to your agent.'
+      : 'One message sets everything up. Paste it into a new chat with your agent.'),
     prompt, steps, live, actions(done));
-    return { el, photo: pickFor(PICKS.hand), focus: copy.disabled ? box : copy, next: () => finale(), cleanup: () => { off(); retry(); } };
+    return { el, photo: pickFor(PICKS.hand), focus: copy.disabled ? box : copy, next: () => finale(), cleanup: () => { off(); clearInterval(asking); } };
   },
 };
 
-// ---------- small parts of the agent scene ----------
-async function probe() {
-  const { url, token } = bridgeConfig();
-  try {
-    const r = await fetch(`${url}/api/health`, { headers: token ? { Authorization: `Bearer ${token}` } : {}, signal: AbortSignal.timeout(2500) });
-    if (r.status === 401) return 'token';
-    return r.ok && (await r.json()).ok ? 'found' : 'missing';
-  } catch {
-    return 'missing';
-  }
-}
-
-// The bridge accepts a local address too, but only an agent on this computer reaches it there.
-const savedLine = (url) => (/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(url) ? 'Saved. This address works only for an agent on this computer.' : 'Saved. Your agent reaches this bridge there.');
-
-function command(text) {
-  const btn = h('button', { class: 'icon-btn', title: 'Copy', 'aria-label': `Copy ${text}` }, iconEl('copy'));
-  btn.addEventListener('click', () => navigator.clipboard.writeText(text).then(() => toast('Copied. Paste it into Terminal.'), () => toast("Couldn't copy. Try once more.")));
-  return h('div', { class: 'ob-cmd' }, h('code', {}, h('span', { 'aria-hidden': 'true' }, '$ '), text), btn);
-}
-
-function tokenField(recheck) {
-  const input = h('input', { class: 'ob-field', type: 'password', placeholder: 'Access token', 'aria-label': 'Access token', autocomplete: 'off', 'data-own-enter': '' });
-  input.value = settings.bridge.token;
-  const apply = () => { saveSettings({ bridge: { ...settings.bridge, token: input.value.trim() } }); recheck(); };
-  input.addEventListener('change', apply);
-  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); apply(); } });
-  setTimeout(() => input.isConnected && input.focus({ preventScroll: true }), 0);
-  return input;
-}
-
-function otherBridge(recheck) {
-  const addr = h('input', { class: 'ob-field', placeholder: 'http://localhost:7788', 'aria-label': 'Bridge address', spellcheck: 'false', 'data-own-enter': '' });
-  const token = h('input', { class: 'ob-field', type: 'password', placeholder: 'If it asks for one', 'aria-label': 'Access token', autocomplete: 'off', 'data-own-enter': '' });
-  addr.value = settings.bridge.url;
-  token.value = settings.bridge.token;
-  const apply = () => { saveSettings({ bridge: { ...settings.bridge, url: addr.value.trim() || 'http://localhost:7788', token: token.value.trim() } }); recheck(); };
-  for (const input of [addr, token]) {
-    input.addEventListener('change', apply);
-    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); apply(); } });
-  }
-  return h('div', { class: 'ob-custom', hidden: true }, h('label', {}, h('span', {}, 'Address'), addr), h('label', {}, h('span', {}, 'Access token'), token));
-}
-
-// ---------- small parts of the other scenes ----------
+// ---------- small parts of the scenes ----------
 // Every font at once, so each option can show the greeting in its own face.
 function loadFonts() {
   if (document.querySelector('link[data-ob-fonts]')) return;

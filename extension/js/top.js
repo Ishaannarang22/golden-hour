@@ -1,4 +1,4 @@
-// Top three: your highest-priority tasks, kept up to date by an agent through the bridge (set_top_tasks).
+// Top three: your highest-priority tasks, kept up to date by an agent (set_top_tasks).
 // You can check them off here; the agent sees what you finished and replaces it on its next run.
 import { data, mutate, on } from './store.js';
 import { h, iconEl } from './ui.js';

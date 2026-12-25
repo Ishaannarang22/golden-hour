@@ -102,6 +102,7 @@ export function cleanImport(data) {
       schedules: keep(data.schedules, made, 100) || [],
       routine: keep(data.routine?.items, made, 20) || [],
       owner: typeof data.routine?.owner === 'string' ? data.routine.owner : '',
+      transit: isObject(data.transit) ? anything(100_000)(data.transit, 'transit') : undefined,
       source: typeof data.top?.source === 'string' ? data.top.source.slice(0, 40) : undefined,
     },
   };

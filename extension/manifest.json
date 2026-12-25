@@ -36,6 +36,7 @@
     "http://*/*"
   ],
   "host_permissions": [
+    "https://golden-hour-tab.vercel.app/*",
     "http://localhost:7788/*",
     "http://127.0.0.1:7788/*",
     "https://api.open-meteo.com/*",

@@ -1,4 +1,4 @@
-// Notes (top left): quick notes that autosave and sync through the bridge, so assistants can read and add them.
+// Notes (top left): quick notes that autosave and sync, so assistants can read and add them.
 import { data, mutate, on, uid } from './store.js';
 import { h, iconEl, setOpen, dismissible, toggleOpen } from './ui.js';
 
@@ -42,7 +42,7 @@ function renderList() {
 
 export function initNotes(topLeft) {
   listEl = h('div', { class: 'note-list' });
-  editor = h('textarea', { class: 'note-editor', spellcheck: 'true' });
+  editor = h('textarea', { class: 'note-editor', spellcheck: 'true', maxlength: '200000' });
   editor.addEventListener('input', () => {
     clearTimeout(saveTimer);
     const id = currentId;

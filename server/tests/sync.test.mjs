@@ -280,6 +280,7 @@ test('someone who ran their own server brings what their agents made', async () 
     top: { items: [{ id: 'x', title: 'Send the brief', why: 'Due today', done: true }, { id: 'y', title: 'Call the bank', done: false }], source: 'claude' },
     cards: [{ id: 'plan', kind: 'text', title: 'Plan', text: 'Slow start', agent: 'Claude', owner: 'claude-code', evil: 1 }, { id: 'odd', kind: 'spaceship' }, { id: 'old', text: 'Gone', expiresAt: '2020-01-01T00:00:00Z' }],
     schedules: [{ id: 's1', name: 'Stretch', cron: '0 15 * * *', do: { type: 'message', text: 'Stretch' }, agent: 'Claude' }, { id: 's2', cron: 'nonsense', do: { type: 'message' } }],
+    transit: { title: 'Shuttle', stop: 'Library', source: 'Claude', departures: [{ id: 'd1', route: '4', headsign: 'Depot', at: new Date(Date.now() + 600_000).toISOString() }] },
     routine: { owner: 'Claude', items: [{ id: 'am', when: '30 7 * * 1-5', what: 'Morning update' }, { id: 'pm', when: '0 18 * * *', what: 'Wrap-up', enabled: false }, { id: 'bad', when: 'whenever', what: 'Never' }] },
   };
   await send(data);
@@ -287,6 +288,7 @@ test('someone who ran their own server brings what their agents made', async () 
   assert.deepEqual(state.top.items.map((t) => [t.title, t.done]), [['Send the brief', true], ['Call the bank', false]]);
   assert.deepEqual(state.cards.filter((c) => c.id !== 'old').map((c) => [c.id, c.agent, c.owner, c.evil]), [['plan', 'Claude', 'claude-code', undefined]]);
   assert.deepEqual(state.schedules.map((x) => [x.id, x.name]), [['s1', 'Stretch']]);
+  assert.deepEqual([state.transit.stop, state.transit.source, state.transit.departures.length], ['Library', 'Claude', 1]);
   assert.equal(state.routine.owner, 'Claude');
   assert.deepEqual(state.routine.items.map((it) => [it.id, it.enabled]), [['am', true], ['pm', false]]);
   const later = await send({ cards: [{ id: 'plan', text: 'Older words' }], routine: { owner: 'Other', items: [{ id: 'z', when: '0 9 * * *', what: 'Else' }] } });

@@ -101,15 +101,16 @@ export function importData(state, mode, data) {
   if (mode === 'merge') bringAgentWork(state, agents);
 }
 
-// The cards, schedules, routine and top three from someone's own server. What this account already has stays as it is,
+// The cards, schedules, routine, top three and bus times from someone's own server. What this account already has stays as it is,
 // and one that core won't take is left out.
 const CARD_KEYS = Object.keys(TOOLS.find((t) => t.name === 'put_card').inputSchema.properties.card.properties);
-function bringAgentWork(state, { top, source, cards, schedules, routine, owner }) {
+function bringAgentWork(state, { top, source, cards, schedules, routine, owner, transit }) {
   const each = (list, add) => { for (const x of list) try { add(x); } catch { /* not one we can keep */ } };
   if (!state.top.items.length && top.length) {
     ops.setTop(state, { tasks: top, source });
     top.forEach((t, i) => { if (t.done) ops.topDone(state, { id: state.top.items[i].id }); });
   }
+  if (!state.transit.departures.length) each(transit ? [transit] : [], (t) => ops.setDepartures(state, t, t.source));
   each(cards.filter((c) => !state.cards.some((x) => x.id === c.id)), (c) => canvas.putCard(state, Object.fromEntries(Object.entries(c).filter(([k]) => CARD_KEYS.includes(k))), text(c.owner || c.agent, 40)));
   each(schedules.filter((s) => !state.schedules.some((x) => x.id === s.id)), (s) => { canvas.addSchedule(state, s, text(s.agent, 40)).id = s.id; });
   if (state.routine.items.length || !routine.length) return;
