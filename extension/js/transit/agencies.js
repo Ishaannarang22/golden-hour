@@ -26,7 +26,7 @@ export const PRESETS = [
   { id: 'adelaide-metro', name: 'Adelaide Metro', place: 'Adelaide, Australia', type: 'gtfs', url: 'https://gtfs.adelaidemetro.com.au/v1/static/latest/google_transit.zip', realtime: 'https://gtfs.adelaidemetro.com.au/v1/realtime/trip_updates' },
   { id: 'metlink', name: 'Metlink', place: 'Wellington, New Zealand', type: 'gtfs', url: 'https://static.opendata.metlink.org.nz/v1/gtfs/full.zip' },
 ];
-export const AGENT = { id: 'agent', name: 'My AI agent', place: 'For any agency, even one with no public data', type: 'agent' };
+export const AGENT = { id: 'agent', name: 'My AI agent', place: 'It looks up the times for you', type: 'agent' };
 
 export const TYPES = ['infopoint', 'onebusaway', 'gtfs'];
 export const OWN_ID = /^my-[a-z0-9]{1,24}$/;   // agencies the person added

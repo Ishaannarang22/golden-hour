@@ -22,7 +22,7 @@ export function departure(d) {
   const ink = hex(d.textColor);
   const scheduled = d.scheduled ?? d.at;
   return {
-    key: d.key, at: d.at, scheduled, route: String(d.route || '').slice(0, 12), routeName: d.routeName || '', color,
+    key: d.key, at: d.at, scheduled, route: String(d.route || '').normalize('NFKC').slice(0, 12), routeName: d.routeName || '', color,
     // Feeds sometimes pair two colors nobody can read together.
     textColor: ink && contrast(color, ink) >= 2.5 ? ink : inkOn(color),
     headsign: d.headsign || d.routeName || String(d.route || ''), live: !!d.live, lateMin: d.live ? Math.round((d.at - scheduled) / 60_000) || 0 : 0, vehicle: d.vehicle || null,

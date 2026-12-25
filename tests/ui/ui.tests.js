@@ -37,6 +37,15 @@ function key(k, target) {
 }
 const isOpen = (el) => el && !el.hidden;
 const modules = (name) => w.eval(`import('/extension/js/${name}.js')`);
+// The bus panel on screen with this agency and stop, whatever an earlier test left.
+async function busPanel(agency = null, stop = null) {
+  const { settings, saveSettings } = await modules('store');
+  w.__ghFetch.length = 0;
+  Object.assign(settings.transit, { agency, stop, own: [], x: null, y: null, scale: 1, rows: null });
+  saveSettings({ show: { ...settings.show, transit: true } });
+  if ($('.transit .tr-pick.open')) click('.transit .tr-stop');
+  await until(() => !$('.transit').classList.contains('off') && $('.transit .tr-stop'), 'the bus panel');
+}
 // Agent cards and views, as the bridge sends them.
 const card = (id, extra) => {
   const at = new Date().toISOString();
@@ -694,16 +703,15 @@ export const TESTS = [
     localStorage.setItem('gh.settings', JSON.stringify(saved));
     localStorage.setItem('gh.cata', '{}');
     await load();
-    const { settings, saveSettings } = await modules('store');
+    const { settings } = await modules('store');
     await until(() => $$('.transit .tr-row:not(.tr-ghost)').length === 2 && $('.transit .tr-stop').textContent === 'Vairo Blvd at The Pointe', 'the same stop, live');
     const t = settings.transit;
     expect(t.agency === 'cata' && t.stop === '511' && t.x === 0.3 && t.y === 0.2 && t.scale === 1.2 && t.rows === 2, `kept: ${JSON.stringify(t)}`);
     expect($('.transit').classList.contains('placed') && !localStorage.getItem('gh.cata'), 'still where it was; the old cache is gone');
-    Object.assign(t, { agency: null, stop: null, x: null, y: null, scale: 1, rows: null });
-    saveSettings({ show: { ...settings.show, transit: true } });
   }],
 
   ['Bus times: choose an agency, Chrome\u2019s permission and saying no, stops near me', async () => {
+    await busPanel();
     const { settings } = await modules('store');
     const asked = [];
     let answer = false;
@@ -746,6 +754,7 @@ export const TESTS = [
   }],
 
   ['Bus times: add your own agency; a wrong key and a wrong link are explained; remove it', async () => {
+    await busPanel('cata', '511');
     const { settings } = await modules('store');
     let code = 401;
     const at = Date.now();
@@ -787,6 +796,7 @@ export const TESTS = [
   }],
 
   ['Bus times: loading, trouble and trying again; the last times stay when the agency goes quiet', async () => {
+    await busPanel();
     const { settings, saveSettings } = await modules('store');
     let mode = 'down';
     w.__ghFetch.push([/StopDepartures/, () => (mode === 'down' ? new w.Response('', { status: 503 }) : new w.Response('[{"RouteDirections":[{"RouteId":43,"Departures":[{"STA":"/Date(' + (Date.now() + 300_000) + ')/"}]}]}]'))]);
@@ -801,11 +811,11 @@ export const TESTS = [
     w.dispatchEvent(new w.Event('online'));
     await until(() => $('.transit .tr-foot').textContent.includes('Offline'), 'says so');
     expect($$('.transit .tr-row:not(.tr-ghost)').length === 1 && $('.transit .tr-foot').classList.contains('stale'), 'the last times stay');
-    w.__ghFetch.length = 0;
   }],
 
   ['Bus times from your agent: shown with their age, departed ones hidden, never as markup', async () => {
-    const { settings, saveSettings, data, replaceData } = await modules('store');
+    await busPanel('cata', '511');
+    const { settings, data, replaceData } = await modules('store');
     const send = (departures, updatedAt) => replaceData({ ...data, transit: { title: 'Maple City', stop: 'Main St', source: 'Friday', updatedAt, departures } });
     const iso = (min) => new Date(Date.now() + min * 60_000).toISOString();
     click('.transit .tr-stop');
@@ -824,8 +834,6 @@ export const TESTS = [
     send([{ id: 'gone', route: '10', headsign: 'Left', at: iso(-4) }], Date.now() - 3 * 3600_000);
     await until(() => byText('.transit .tr-say', 'Every bus Friday sent has left'), 'all gone');
     expect($('.transit .tr-foot').classList.contains('stale') && $('.transit .tr-foot').textContent.includes('3h ago'), 'marked old');
-    Object.assign(settings.transit, { agency: null, stop: null });
-    saveSettings({ show: { ...settings.show, transit: false } });
   }],
 
   ['Agent layout changes apply once, and the user can change them back', async () => {
@@ -1526,7 +1534,7 @@ export const TESTS = [
     await load();
     await until(() => $('.ob-s-agent'), 'the same scene after a reload');
     const { settings: kept } = await modules('store');
-    expect(kept.appearance.theme === 'light' && kept.appearance.font === 'modern' && kept.photos.region === 'pa' && kept.transit.stop === 511, 'choices survived the reload');
+    expect(kept.appearance.theme === 'light' && kept.appearance.font === 'modern' && kept.photos.region === 'pa' && kept.transit.stop === '511', 'choices survived the reload');
   }],
 
   ['Onboarding: a reload resumes the scene you were on; the dashboard stays out of reach', async () => {

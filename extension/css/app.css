@@ -1052,6 +1052,7 @@ body.theme-light .settings-body, body.theme-light .sheet-inner, body.theme-light
 .gp-title { grid-column: 1 / -1; justify-self: start; max-width: 100%; min-width: 0; font-family: var(--display); font-size: 20px; font-weight: 700; line-height: 1.2; }
 .tr-stop { display: inline-flex; align-items: center; gap: 7px; text-align: left; cursor: pointer; }
 .tr-stop .ico { width: 14px; height: 14px; flex: none; opacity: 0; transition: opacity var(--fast); }
+.tr-stop:focus-visible { outline: 1.5px solid color-mix(in srgb, currentColor 55%, transparent); outline-offset: 4px; border-radius: 6px; }
 .tr-stop:hover .ico, .tr-stop:focus-visible .ico, .tr-stop[aria-expanded='true'] .ico { opacity: 0.75; }
 /* Picking an agency or stop takes the place of the buses: it unfolds under the header */
 .tr-pick { display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows 420ms var(--ease), opacity var(--med) var(--ease); }
@@ -1083,8 +1084,7 @@ body.theme-light .settings-body, body.theme-light .sheet-inner, body.theme-light
 .tr-row.enter { opacity: 0; transform: translateY(10px); }
 .tr-row.leave { opacity: 0; transform: translateX(-14px); height: 0; border-color: transparent; }
 .tr-badge {
-  min-width: 38px; height: 30px; padding: 0 8px; border-radius: 9px;
-  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 38px; height: 30px; line-height: 30px; padding: 0 8px; border-radius: 9px; text-align: center; text-overflow: ellipsis;
   background: var(--route); color: var(--route-ink); font-weight: 700; font-size: 14px; letter-spacing: 0.02em;
   max-width: 84px; overflow: hidden; white-space: nowrap; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
 }
@@ -1105,7 +1105,7 @@ body.theme-light .settings-body, body.theme-light .sheet-inner, body.theme-light
 @keyframes tr-breathe { 0%, 100% { opacity: 0.9; } 50% { opacity: 0.45; } }
 .tr-mid { min-width: 0; }
 .tr-dest { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.tr-sub { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ink-soft); margin-top: 2px; font-variant-numeric: tabular-nums; }
+.tr-sub { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ink-soft); margin-top: 2px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .tr-live { display: none; width: 7px; height: 7px; border-radius: 50%; background: #7fe0a0; flex: none; animation: tr-pulse 1.6s ease-in-out infinite; }
 .tr-row.live .tr-live, .tr-foot .tr-live { display: inline-block; }
 .tr-eta { font-size: 21px; font-weight: 600; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
@@ -1174,6 +1174,7 @@ body:has(.card-stack .acard):has(.agenda:not(.placed):not(.off)) .card-stack { t
 .tp-field::placeholder { color: inherit; opacity: 0.55; }
 select.tp-field option { color: #1d1f1e; background: #fff; }
 .tp-results { display: grid; gap: 1px; max-height: 236px; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--edge) transparent; }
+.tp-results:has(> :nth-child(6)) { padding-bottom: 14px; mask-image: linear-gradient(#000 calc(100% - 24px), transparent); }
 .tp-line { display: flex; align-items: center; min-width: 0; }
 .tp-line .tp-row { flex: 1; }
 .tp-row { display: flex; align-items: center; gap: 10px; width: 100%; min-width: 0; padding: 8px 10px; border-radius: 10px; text-align: left; transition: background var(--fast); }
