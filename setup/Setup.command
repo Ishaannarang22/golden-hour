@@ -46,7 +46,7 @@ if ! launchctl print "gui/$(id -u)/com.goldenhour.bridge" >/dev/null 2>&1 && [ "
   stop "something else is already using port $PORT. Quit it and run this again."
 fi
 mkdir -p "$APP"
-for d in bridge extension; do ditto "$SRC/app/$d" "$APP/$d"; done
+for d in bridge core extension; do ditto "$SRC/app/$d" "$APP/$d"; done
 cp "$SRC/app/package.json" "$APP/package.json"
 "$NODE" "$APP/bridge/server.mjs" --install --public
 for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do [ "$(code "$LOCAL/api/health")" = 401 ] && break; sleep 1; done

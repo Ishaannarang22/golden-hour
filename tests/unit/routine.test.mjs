@@ -1,8 +1,8 @@
 // Wishes, routine and check-in, with explicit instants and zones so these pass on any machine and any day.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import * as canvas from '../../bridge/canvas.mjs';
-import { ensure, setWishes, setRoutine, pauseItem, deleteItem, checkIn, staleSince, updateStale, publicRoutine } from '../../bridge/routine.mjs';
+import * as canvas from '../../core/canvas.mjs';
+import { ensure, setWishes, setRoutine, pauseItem, deleteItem, checkIn, staleSince, updateStale, publicRoutine } from '../../core/routine.mjs';
 
 const T = (iso) => Date.parse(iso);
 const MIN = 60_000;

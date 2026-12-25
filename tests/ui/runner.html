@@ -16,8 +16,12 @@
   <pre id="results" data-b64=""></pre>
   <script type="module">
     import { TESTS } from './ui.tests.js';
+    // ?part=2/4 runs the second quarter. Every part starts with the first test (a clean setup) and ends with the last (no errors).
+    const [part, parts] = (new URLSearchParams(location.search).get('part') || '1/1').split('/').map(Number);
+    const middle = TESTS.slice(1, -1);
+    const at = (i) => Math.round((middle.length * i) / parts);
     const results = [];
-    for (const [name, fn] of TESTS) {
+    for (const [name, fn] of [TESTS[0], ...middle.slice(at(part - 1), at(part)), TESTS.at(-1)]) {
       const t0 = performance.now();
       let error = null;
       try { await fn(); } catch (e) { error = e.message || String(e); }
