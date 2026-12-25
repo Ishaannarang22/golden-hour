@@ -11,6 +11,9 @@ import { FONTS } from './appearance.js';
 import { enter as startFocus } from './focus.js';
 import { cataStops } from './transit.js';
 import { resetPlacement } from './panel.js';
+import { AGENDA_SIZES, agendaView } from './agenda.js';
+import { COLORS, calendarState } from './events.js';
+import { addCalendar } from './calview.js';
 import { matchStops } from './cata.js';
 import { getAgentPrompt, setPublicUrl, getPublicUrl, isConnected } from './bridge.js';
 import { tailscaleHelper } from './tailscale.js';
@@ -168,12 +171,15 @@ const SECTIONS = {
   calendar: () => [
     ...head('Calendar', 'Private iCal links from Google, Outlook or iCloud.'),
     card('Calendars', ...settings.calendar.sources.map((s, i) => h('div', { class: 'row' },
-      h('div', {}, h('div', { class: 'row-title' }, s.name), h('div', { class: 'row-desc' }, `${s.url.slice(0, 48)}…`)),
+      h('div', {}, h('div', { class: 'row-title' }, s.name), h('div', { class: 'row-desc' }, calendarState().failed.includes(s.name)
+        ? 'Did not load. Copy the link from your calendar again, then add it here.' : `${s.url.slice(0, 40)}…`)),
+      calendarColors(s),
       h('button', { class: 'icon-btn', title: 'Remove', onclick: () => { settings.calendar.sources.splice(i, 1); saveSettings(); emit('calendar-sources'); render(); } }, iconEl('trash')))),
-    addCalendar()),
+    calendarForm()),
     card('Calendar panel',
-      toggle('show.agenda', 'Show calendar panel', 'Your next events in a glass panel.'),
-      seg('agenda.scale', 'Size', [[0.85, 'Small'], [1, 'Medium'], [1.3, 'Large']], "Or drag the panel's bottom-right corner"),
+      toggle('show.agenda', 'Show calendar panel', 'Your day in a glass panel.'),
+      agendaSize(),
+      seg('agenda.scale', 'Text size', [[0.85, 'Small'], [1, 'Medium'], [1.3, 'Large']]),
       h('div', { class: 'row' },
         h('div', {}, h('div', { class: 'row-title' }, 'Position'), h('div', { class: 'row-desc' }, 'Drag the top of the panel to move it')),
         h('button', { class: 'btn', onclick: () => { resetPlacement('agenda'); render(); } }, 'Reset'))),
@@ -659,16 +665,31 @@ function customQuotes() {
     }, 'Add quote'));
 }
 
-function addCalendar() {
-  const n = h('input', { class: 'field', placeholder: 'Name' });
-  const u = h('input', { class: 'field', placeholder: 'https://calendar.google.com/calendar/ical/…/basic.ics' });
+// One dot per color; picking one repaints every view.
+function calendarColors(s) {
+  return h('div', { class: 'cal-colors', role: 'group', 'aria-label': `Color of ${s.name}` }, ...COLORS.map((c, i) => h('button', {
+    class: s.color === c ? 'on' : '', style: { '--cal': c }, 'aria-label': `Color ${i + 1}`, 'aria-pressed': String(s.color === c),
+    onclick: () => { s.color = c; saveSettings(); emit('events'); render(); },
+  })));
+}
+// Sizes that each show something else. A size dragged by hand lights the one it amounts to.
+function agendaSize() {
+  const { w, h: tall } = settings.agenda;
+  const now = agendaView(w || 320, tall || (w >= 500 ? 520 : null));
+  return h('div', { class: 'row' }, h('div', {}, h('div', { class: 'row-title' }, 'Shows'), h('div', { class: 'row-desc cal-hint' }, "Or drag the panel's corner: more room shows more")),
+    h('div', { class: 'seg cal-shows' }, ...AGENDA_SIZES.map(([id, label, size]) => h('button', {
+      class: id === now ? 'on' : '', onclick: () => { Object.assign(settings.agenda, size); saveSettings(); render(); },
+    }, label))));
+}
+
+function calendarForm() {
+  const n = h('input', { class: 'field', placeholder: 'Name', 'aria-label': 'Calendar name' });
+  const u = h('input', { class: 'field', placeholder: 'https://calendar.google.com/calendar/ical/…/basic.ics', 'aria-label': 'Secret iCal address' });
   return h('div', { class: 'stack' }, n, u, h('button', {
     class: 'btn primary',
     onclick: () => {
       if (!u.value.trim()) return;
-      settings.calendar.sources.push({ name: n.value.trim() || 'Calendar', url: u.value.trim() });
-      saveSettings();
-      emit('calendar-sources');
+      addCalendar(n.value, u.value);
       render();
     },
   }, 'Add calendar'));
@@ -724,6 +745,7 @@ export function initSettings() {
   panel.append(nav, body, h('button', { class: 'icon-btn settings-close', title: 'Close', onclick: () => setOpen(panel, false) }, iconEl('close')));
   panel.classList.add('pop');
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !panel.hidden) setOpen(panel, false); });
+  on('events', () => { if (section === 'calendar' && !panel.hidden && !body.contains(document.activeElement)) render(); });   // a calendar loaded or failed
   on('data', () => { if (live.routine?.isConnected) { live.routine.update(); live.day?.sync(); } });
   document.addEventListener('pointerdown', (e) => {
     if (!panel.hidden && !panel.contains(e.target) && !e.target.closest('.settings-btn')) setOpen(panel, false);
