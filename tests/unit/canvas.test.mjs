@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { nextCron, parseCron, putCard, removeCard, addEvent, takeEvents, ensure, addSchedule, runDue, pruneExpired, setTimeZone, isTimeZone, localDate, wallTime, showView, endView, settleView, KEEPABLE } from '../../bridge/canvas.mjs';
+import { putCard, removeCard, addEvent, takeEvents, ensure, addSchedule, runDue, pruneExpired, setTimeZone, showView, endView, settleView, KEEPABLE } from '../../core/canvas.mjs';
+import { nextCron, parseCron, isTimeZone, localDate, wallTime } from '../../core/time.mjs';
 
 const at = (y, m, d, h, mi) => new Date(y, m - 1, d, h, mi);
 

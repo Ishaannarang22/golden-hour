@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { agentPrompt } from '../../bridge/prompt.mjs';
+import { agentPrompt } from '../../core/prompt.mjs';
 
 const BASE = 'https://mini.example.ts.net';
 const KEY = 'test-agent-key-123';
