@@ -1506,6 +1506,8 @@ body.theme-light .ob-glass .ob-prompt-text { scrollbar-color: rgba(0, 0, 0, 0.3)
   .ob-label { margin: 18px 0 10px; }
   .ob-actions { margin-top: 22px; }
   .ob-tile { padding-block: 9px; }
+  .ob-font { padding-block: 9px 8px; }
+  .ob-font-sample { font-size: 15.5px; }
   .ob-chips, .ob-prompt { margin-top: 20px; }
   .ob-panel { padding-block: 16px; gap: 10px; }
   .ob-prompt.arrived .ob-prompt-text { max-height: 74px; }

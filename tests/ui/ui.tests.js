@@ -6,13 +6,18 @@ let frame;
 let w;
 let d;
 
+// The clock here is Chrome's virtual one, which can run far ahead while another process still works on a lock or a message
+// between tabs. So once the time is up, it goes on for a few real round trips to the lock manager before it gives up.
 async function until(fn, what, timeout = 4000) {
   const t0 = Date.now();
-  for (;;) {
+  for (let late = 0; ;) {
     let v;
     try { v = fn(); } catch { v = false; }
     if (v) return v;
-    if (Date.now() - t0 > timeout) throw new Error(`Timed out waiting for: ${what}`);
+    if (Date.now() - t0 > timeout) {
+      if (late++ === 20) throw new Error(`Timed out waiting for: ${what}`);
+      await navigator.locks.query();
+    }
     await sleep(40);
   }
 }
@@ -2161,8 +2166,10 @@ export const TESTS = [
     const { settings } = await modules('store');
     const c = await atScene('screen', 1, { signedIn: false }, {}, { name: 'Alexandra Montgomery-Whitfield', show: { ...settings.show, transit: false } });
     await fits('Your screen');
+    const { getHours } = w.Date.prototype;
+    w.Date.prototype.getHours = () => 14;   // "Good afternoon" is the longest, whatever the time is now
     click('.ob-cta');
-    await scene('look');
+    await scene('look').finally(() => { w.Date.prototype.getHours = getHours; });
     await fits('Make it yours');
     const box = (el) => el.getBoundingClientRect();
     for (const el of $$('.ob-font-sample')) {

@@ -147,7 +147,8 @@ test('client: an agent’s work arrives: tasks, commands, layout and bus times',
   await until(() => tab.cloud.connected());
   const { key } = await tab.cloud.api('POST', '/v1/agents', { name: 'Helper', level: 'full' });
   await s.tool(key, 'add_tasks', { tasks: [{ title: 'From my agent' }] });
-  await s.tool(key, 'start_focus', { minutes: 20 });
+  // Commands go to tabs the server has heard from, which takes the first request after signing in.
+  await until(async () => /^Sent to 1/.test((await s.tool(key, 'start_focus', { minutes: 20 })).body.result), 'the tab to be known');
   await s.tool(key, 'customize', { changes: { clock24: true } });
   await s.tool(key, 'set_departures', { stop: 'Library', departures: [{ route: '4', headsign: 'Depot', at: new Date(Date.now() + 600_000).toISOString() }] });
   tab.cloud.syncNow();
