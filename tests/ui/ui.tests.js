@@ -255,7 +255,10 @@ export const TESTS = [
   ['Top three: waits for an agent, shows the tasks, checks off', async () => {
     const { data, replaceData, on } = await modules('store');
     click('.below-switch [data-mode="top"]');
-    await until(() => byText('.below.top-mode .pill-btn', 'Connect ChatGPT'), 'offers to connect');
+    (await until(() => byText('.below.top-mode .pill-btn', 'Connect your agent'), 'offers to connect')).click();
+    await until(() => $('.settings-body h2')?.textContent === 'Agents', 'where agents are connected');
+    click('.settings-close');
+    await until(() => !$('#settings.open'), 'settings closed');
     replaceData({ ...data, top: { at: Date.now() - 12 * 60_000, source: 'chatgpt', items: [{ id: 't1', title: 'Submit the lab', why: 'Due 11:59 PM', done: false }, { id: 't2', title: 'Reply to Sam', why: '', done: false }, { id: 't3', title: 'Book flights', why: '', done: false }] } });
     await until(() => $$('.top-row').length === 3 && $('.top-why').textContent === 'Due 11:59 PM', 'three tasks');
     expect($('.top-when').textContent === 'ChatGPT · updated 12 min ago', `freshness, got ${$('.top-when').textContent}`);

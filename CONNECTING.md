@@ -1,4 +1,6 @@
-# Connecting your agents to Golden Hour
+# Connecting agents through the local bridge
+
+**You most likely don't need this.** Sign in to Golden Hour in Settings > Account, then connect your agent in Settings > Agents. There is nothing to run. This page is for people who still use the older way, a small server on their own computer. It will be removed. To move over, sign in and choose "Bring them over" in Settings > Account while the bridge is running, then connect your agent again.
 
 Golden Hour is a canvas your agents can write to. They place cards (text, lists, stats, charts, tables, boards, or their own HTML UI), take the whole screen for a while with a view, ask you questions with buttons, add tasks, set your main goal, and schedule things. Your main agent can also keep a routine from your own words about your day and check in on a timer. You see it all on every new tab.
 
@@ -16,9 +18,7 @@ Everything goes through the **bridge** (`bridge/server.mjs`), a small Node serve
 node bridge/server.mjs
 ```
 
-It prints an access token and stores data in `~/.golden-hour/`. In Golden Hour, open Settings > Connections and paste the token (not needed on the same Mac, but harmless).
-
-The first-run setup does this part for you: its "Bring your agent" step looks for the bridge, shows the one command to start it if it isn't running, and turns sync on once it is found.
+It prints an access token and stores data in `~/.golden-hour/`. A dashboard that already used the bridge finds it by itself, and has its address and token in Settings > Local bridge. The page the bridge serves at `http://localhost:7788` always uses it.
 
 Any agent should start by reading the guide: `GET http://127.0.0.1:7788/api/guide` (or the `get_guide` tool). It explains every tool, card format, and the design system, so the agent can build UI that matches the dashboard.
 
@@ -29,9 +29,9 @@ The easiest way to connect your main agent is the prompt the bridge writes for y
 There are two forms, by how the agent connects:
 
 - **Tools**: for ChatGPT, Claude or another app on this computer, or a connector (section C). Paste it into a new chat. It starts with how to connect, filled in with this bridge's address, port and the exact path to `server.mjs`: a `claude mcp add` and a `codex mcp add` command, the JSON for Claude Desktop, the ChatGPT app or Cursor, the MCP URL, and a `curl` example for an agent that can only run commands. An agent that already has the tools skips it. When the bridge is in public mode, the ways in that need no token are left out.
-- **Commands**: for a Dot or another agent in the cloud with a shell (section E). It holds ready-to-run `curl` commands with your public address and the agent key, so give it only to your agent. It needs a public address first: with Tailscale on this computer, the setup and Settings > Agents find the address and turn it on in one click.
+- **Commands**: for a Dot or another agent in the cloud with a shell (section E). It holds ready-to-run `curl` commands with your public address and the agent key, so give it only to your agent. It needs a public address first: with Tailscale on this computer, Settings > Local bridge finds the address and turns it on in one click.
 
-Copy it in the last step of the first-run setup or in Settings > Agents, or ask the bridge for it: `GET /api/agent-prompt?form=tools|commands` (token only, from the extension or the bridge's own pages). For the commands form, `node bridge/server.mjs --dot https://<your public address>` also prints it.
+Copy it in Settings > Local bridge, or ask the bridge for it: `GET /api/agent-prompt?form=tools|commands` (token only, from the extension or the bridge's own pages). For the commands form, `node bridge/server.mjs --dot https://<your public address>` also prints it.
 
 Your day and the routine show in Settings > Agents, where you can edit your day and pause or delete any routine item. Your pauses and deletions stick when the agent writes the routine again (a deleted item can come back only after you change your day). One agent keeps the routine: whoever last called `set_routine`. If another one takes over, the dashboard tells you.
 
@@ -109,7 +109,7 @@ The ChatGPT desktop app runs the bridge as a local MCP server, and its schedules
    codex mcp add golden-hour -- node "$PWD/bridge/server.mjs" --stdio
    ```
 
-3. In Golden Hour, turn on Settings > Connections, then pick Top three in Settings > General > Below the center.
+3. In Golden Hour, turn on Settings > Local bridge, then pick Top three in Settings > General > Below the center.
 4. In the ChatGPT chat that knows your work, paste:
 
    ```
@@ -138,7 +138,7 @@ A ChatGPT Dot runs in the cloud, so the bridge needs a public HTTPS address on a
 
 **One file for another Mac:** `npm run mac-setup` builds `dist/golden-hour-mac-setup.zip`. Send it over (AirDrop works), unzip it and run `Setup.command`. It installs the bridge in public mode, asks before turning on the public address, and walks through the extension, the Dot prompt and the status page. The steps by hand:
 
-**In the dashboard, one click:** with [Tailscale](https://tailscale.com/download) installed and signed in on the Mac that runs the bridge, choose Commands in the setup's "Bring your agent" step (or Copy prompt for a cloud agent in Settings > Agents). Golden Hour shows the Tailscale address and a "Turn on public address" button. It turns on Funnel for the bridge, switches the bridge to require the token (the dashboard keeps it, so it stays connected), checks the address reaches this bridge and saves it. If your tailnet hasn't allowed Funnel yet, it links to the page to allow it. The bridge does this through `GET` and `POST /api/public-setup`, which only Golden Hour itself may call.
+**In the dashboard, one click:** with [Tailscale](https://tailscale.com/download) installed and signed in on the Mac that runs the bridge, choose Copy prompt for a cloud agent in Settings > Local bridge. Golden Hour shows the Tailscale address and a "Turn on public address" button. It turns on Funnel for the bridge, switches the bridge to require the token (the dashboard keeps it, so it stays connected), checks the address reaches this bridge and saves it. If your tailnet hasn't allowed Funnel yet, it links to the page to allow it. The bridge does this through `GET` and `POST /api/public-setup`, which only Golden Hour itself may call.
 
 On that Mac, with Node and [Tailscale](https://tailscale.com/download) installed, by hand:
 
@@ -154,8 +154,8 @@ On that Mac, with Node and [Tailscale](https://tailscale.com/download) installed
    tailscale funnel --bg 7788
    ```
 
-3. In Golden Hour, put the token from `~/.golden-hour/config.json` in Settings > Connections and turn the bridge on (the setup asks for it too). On that Mac keep the default URL; elsewhere use the public address. If you want the top three under the greeting, pick it in Settings > General > Below the center.
-4. Copy the prompt, with the key already in its commands, and paste it into your Dot. In Golden Hour: the setup's "Bring your agent" step (choose Commands and save the public address) then "Hand it to your agent", or Settings > Agents > Copy prompt for "A Dot or another cloud agent", where the saved public address shows under the row with Change to replace it. Or from the command line, which also saves the address:
+3. In Golden Hour, put the token from `~/.golden-hour/config.json` in Settings > Local bridge and turn the bridge on. On that Mac keep the default URL; elsewhere use the public address. If you want the top three under the greeting, pick it in Settings > General > Below the center.
+4. Copy the prompt, with the key already in its commands, and paste it into your Dot. In Golden Hour: Settings > Local bridge > Copy prompt for "A Dot or another cloud agent", where the saved public address shows under the row with Change to replace it. Or from the command line, which also saves the address:
 
    ```bash
    node bridge/server.mjs --dot https://<your-mac>.<your-tailnet>.ts.net | pbcopy
@@ -186,7 +186,7 @@ docker build -t golden-hour .
 docker run -p 7788:7788 -v golden-hour-data:/data golden-hour
 ```
 
-On Fly.io, Railway, Render or a small VPS: deploy this Dockerfile with a persistent volume mounted at `/data`, put HTTPS in front, and read the token from the logs (or `/data/config.json`). Then, in Golden Hour, set Settings > Connections > Bridge URL to `https://<host>` and paste the token. Your new tab, your agents and your phone all talk to the same place.
+On Fly.io, Railway, Render or a small VPS: deploy this Dockerfile with a persistent volume mounted at `/data`, put HTTPS in front, and read the token from the logs (or `/data/config.json`). Then, in Golden Hour, set the address in Settings > Local bridge to `https://<host>` and paste the token. Your new tab, your agents and your phone all talk to the same place.
 
 Notes:
 - Scheduled items run wherever the bridge runs. Hosted, they fire even when your Mac is off. Times follow your time zone, which the dashboard reports to the bridge, so a bridge on a UTC server still means your 7:30.

@@ -32,7 +32,7 @@ function render() {
     shown = key;
     root.replaceChildren(...(items.length
       ? [h('div', { class: 'top-card' }, h('div', { class: 'goal-label' }, 'Top three'), h('ol', { class: 'top-list' }, ...items.map(rowEl)), h('div', { class: 'top-when' }))]
-      : [h('button', { class: 'pill-btn', onclick: () => openSettings('connections') }, iconEl('links'), 'Connect ChatGPT'),
+      : [h('button', { class: 'pill-btn', onclick: () => openSettings('agents') }, iconEl('spark'), 'Connect your agent'),
         h('div', { class: 'below-hint' }, 'Your top three tasks show here once an agent sets them')]));
   }
   const when = root.querySelector('.top-when');

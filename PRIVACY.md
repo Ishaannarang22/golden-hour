@@ -2,15 +2,29 @@
 
 Last updated: December 25, 2026
 
-Golden Hour is a new-tab page for Chrome. It has no accounts, no analytics, no ads and no tracking. The developer does not run a server that receives your data.
+Golden Hour is a new-tab page for Chrome. It works without an account, and then the developer receives nothing you type or set. If you choose to sign in, your dashboard is kept on Golden Hour's server so your AI agents and your other browsers can reach it. There are no ads, and nothing is sold.
 
-## What stays on your device
+## Without an account
 
-Everything you type or set (your name, main goal, tasks, notes, quotes, mantras, links, settings, focus history, uploaded photos) is stored in your browser: in the extension's local storage and IndexedDB, with a copy in Chrome's extension storage as a backup. It never leaves your computer unless you turn on one of the connections below.
+Everything you type or set (your name, main goal, tasks, notes, quotes, mantras, links, settings, focus history, uploaded photos) is stored in your browser: in the extension's local storage and IndexedDB, with a copy in Chrome's extension storage as a backup. It doesn't go to the developer unless you sign in. No usage is counted either.
+
+## When you sign in
+
+Signing in is your choice, in setup or in Settings > Account. The first time, what is already in this browser is added to your account. The [privacy page](https://golden-hour-tab.vercel.app/privacy) says what the server does in full. In short:
+
+- **Kept on the server:** your email address, your name if you give one, and your time zone; your tasks, goal, notes, wishes, routine, focus time, widgets, and the cards, views, schedules and bus times your agents make; the names of your agents and browsers.
+- **Sent while a tab is open:** whether a tab is open, the focus timer, the sound and photo that are on, your screen settings, and upcoming events from calendars you connected (title, time, place, meeting link and which calendar), so your agents can plan around them.
+- **Stays in this browser:** private calendar links, blocked sites, bookmarks, uploaded photos, your quotes and mantras, saved links, Spotify sign-in, your location, and transit agencies you added with their keys. If your browser may not read a calendar link itself, the server reads it for you once and keeps neither the link nor the calendar file.
+- **Usage counts:** which features get used, such as "a focus session was started", with a random number and never what you write, your name or your email. They start only after you sign in, go through PostHog, and stop when you turn them off in Settings > Account or when your browser sends Do Not Track or Global Privacy Control.
+- **Emails:** a sign-in code and one welcome email. The morning summary and weekly recap are off until you turn them on.
+- **Who handles it:** Vercel runs the server, Neon keeps the database and sign-in, and Resend delivers emails, only to do that work.
+- **Leaving:** Settings > Account can download everything, sign out, or delete your account, which removes your data from the server. What is in your browser stays there.
+
+Your sign-in is kept in the extension's own storage, apart from your dashboard, and is never part of a backup you export.
 
 ## Services the page talks to
 
-To show its content, Golden Hour requests data from these services. None of them receive your tasks, notes or name.
+To show its content, Golden Hour requests data from these services, with or without an account. None of them receive your tasks, notes or name.
 
 | Service | Why | What is sent |
 | --- | --- | --- |
@@ -25,8 +39,8 @@ Location is used to look up local weather, and to list stops close to you when y
 
 ## Optional connections you control
 
-- **Golden Hour bridge.** Off by default. If you run the bridge (`bridge/server.mjs`) and turn on Settings > Connections, your tasks, goal, notes, focus history and agent cards sync with that bridge. It runs on your own computer, or on a server you choose to host. AI agents you connect to it can read and change those items. The developer never receives this data.
-- **AI agents.** Agents only reach Golden Hour through a bridge you run and the access token it gives you. Agent-made cards run in a sandboxed frame that cannot read your data.
+- **AI agents.** Agents reach your dashboard only after you sign in and connect them. You choose how much each may do: look only, show things, or full help. You can change that or disconnect it at any time in Settings > Agents. What an agent reads goes to the company that runs it, under that company's own terms. Cards an agent makes run in a sandboxed frame that cannot read your data or your sign-in.
+- **The older local bridge.** People who ran Golden Hour's own small server (`bridge/server.mjs`) can keep using it until they sign in, and bring everything over to their account in one step. It runs on a computer or server they chose, and the developer never receives that data.
 
 ## Permissions
 
@@ -35,15 +49,13 @@ The extension asks for some permissions only when you turn on the feature that n
 ## Your setup and other services
 
 - The services listed above, Spotify, your calendar provider and any AI agent you connect are run by others under their own terms and privacy policies. The developer does not control them and is not responsible for how they handle your data.
-- A bridge runs on a computer or server you choose. You are responsible for keeping it and its access token safe, and for what the agents you connect to it do.
+- You are responsible for the agents you connect and what you let them do, and for keeping their keys safe.
 - Golden Hour is provided as is, without warranty of any kind. To the extent the law allows, the developer is not liable for lost data or for any harm from using the extension. Export a backup from Settings > Data if your data matters to you.
 - Golden Hour is not directed at children under 13 and does not knowingly collect data from them.
 
 ## Changes to this policy
 
-This policy describes what Golden Hour does today. Before any update changes what data the extension collects, where it is sent or how it is used, this policy will be updated first, and the date above will change with it. If a change means the developer would receive your data, the extension will ask for your consent before it starts.
-
-Golden Hour may later offer an optional hosted service, run by the developer, that agents can connect to instead of a bridge you run yourself. That service will have its own terms and privacy policy, and only people who sign up for it will use it. Nothing in this extension sends data to it unless you sign up and connect.
+This policy describes what Golden Hour does today. Before any update changes what data is collected, where it is sent or how it is used, this policy will be updated first, and the date above will change with it. The developer receives your dashboard only if you sign in, and never before.
 
 ## Contact
 
