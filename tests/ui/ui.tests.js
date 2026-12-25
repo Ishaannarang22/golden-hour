@@ -209,6 +209,7 @@ async function load() {
   await new Promise((r) => frame.addEventListener('load', r, { once: true }));
   w = frame.contentWindow;
   d = frame.contentDocument;
+  w.dispatchEvent(new w.Event('resize'));   // the frame can start out at another size, and a page that draws no frames isn't told
 }
 // Reloads the dashboard in place, as the reload button does (a fresh frame from load() is a new visit, not a reload).
 async function reload() {
@@ -2275,7 +2276,8 @@ export const TESTS = [
     await load();
     await until(() => $('.panel[data-id="pan"]'), 'the panel after a reload', 8000);
     settle();
-    expect(Math.abs(rect('.panel[data-id="pan"]').left - put.left) < 3 && !c.state.spots.pan, 'still there, not sent yet');
+    await until(() => { settle(); return Math.abs(rect('.panel[data-id="pan"]').left - put.left) < 3; }, 'still there');
+    expect(!c.state.spots.pan, 'not sent yet');
     c.push({ cards: [{ ...c.state.cards[0], text: 'New words', updatedAt: new Date().toISOString() }] });   // an agent, meanwhile
     c.set({ up: true });
     await until(() => c.state.spots.pan, 'it follows', 20_000);
