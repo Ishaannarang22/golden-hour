@@ -13,7 +13,7 @@ A calm new-tab dashboard for Chrome, built around vivid photography of Californi
 | Bottom center | Quote of the day (a focus mantra during focus mode) |
 | Bottom right | Tasks with Today, Inbox and Done |
 | Left (optional) | Bus times: the next departures from your stop, live, for almost any transit agency. Move and resize it anywhere, and make it taller to see more |
-| Right (optional) | Calendar: your next events by day, with Join links. Move and resize it anywhere |
+| Right (optional) | Calendar: the next event, your day or your week, depending on how big you make it, with Join buttons. Move and resize it anywhere |
 | Right middle | Cards your agent puts up, three at a time |
 | Whole screen (for a while) | A view your agent shows, like a morning update alone on screen, with "Back to my dashboard" at the top |
 
@@ -168,7 +168,7 @@ Settings, Calendar: paste a private iCal link.
 - Google Calendar: open settings for a calendar, then copy "Secret address in iCal format".
 - Outlook: Settings, Calendar, Shared calendars, Publish a calendar, then copy the ICS link.
 
-Turn on the calendar panel in Settings, Calendar to keep your next five events on the dashboard in a frosted glass panel on the right. Drag the top to move it and the corner to resize it.
+Turn on the calendar panel in Settings, Calendar to keep your day on the dashboard in a frosted glass panel. Drag the top to move it and the corner to resize it. It shows more as it grows: the next event with a countdown, today as a list with your free time, a day on a timeline, then several days or the week. Click the date to pick another day from a month, and an event for its place, notes and links. Each calendar has a color you can change in Settings.
 
 Recurring events, time zones, exceptions and moved meetings are handled, and meeting links show a Join button.
 
@@ -197,7 +197,10 @@ extension/            Chrome extension (also served by the bridge at http://loca
   js/soundsui.js      Sounds panel, Spotify tab and now-playing pill
   js/spotify.js       Spotify sign-in (PKCE) and Web API
   js/weather.js       Open-Meteo weather
-  js/calendar.js      upcoming events
+  js/calendar.js      next-event tile and calendar popover
+  js/events.js        the one source of calendar events
+  js/dayplan.js       calendar arithmetic: gaps, overlaps, days
+  js/calview.js       the pieces every calendar view is made of
   js/ics.js           iCal parser (shared with the bridge)
   js/settings.js      settings panel, including Agents (your day, the routine, the prompt)
   js/appearance.js    themes, fonts, comfort options
@@ -255,7 +258,7 @@ No dependencies to install. You need Node 18+ and Google Chrome.
 npm test
 ```
 
-Unit tests cover agent cards, tables and boards, views, events, cron schedules in your time zone (including DST nights), the routine and check-ins, the agent prompt, the iCal parser, every transit reader (timetables, live updates and an agent's own times), and the bridge over HTTP and MCP (including its security checks and the agent key). One test plays a whole agent day against a real bridge: your day, the first check-in, the routine, items coming due, cards and a view, you ending the view, and the agent hearing it. The UI suite opens the dashboard in headless Chrome and clicks through every control: the onboarding (forward and back, a reload in the middle, with and without a bridge), clock menu, greeting, goal, the area under the greeting, Links, Tasks and the Today board, focus mode, Sounds, Notes, widgets, Focus Stats, weather, calendar, photo controls and peek, quotes, every settings section including Agents, keyboard shortcuts, agent cards, tables and boards, every view entering and leaving, Balance mode and bus times. A pretend bridge in `tests/ui/stubs.js` stands in for the real one. To watch it run, start `node tests/ui/serve.mjs` and open the printed URL. Both suites run on GitHub for every push and pull request.
+Unit tests cover agent cards, tables and boards, views, events, cron schedules in your time zone (including DST nights), the routine and check-ins, the agent prompt, the iCal parser, the calendar arithmetic, every transit reader (timetables, live updates and an agent's own times), and the bridge over HTTP and MCP (including its security checks and the agent key). One test plays a whole agent day against a real bridge: your day, the first check-in, the routine, items coming due, cards and a view, you ending the view, and the agent hearing it. The UI suite opens the dashboard in headless Chrome and clicks through every control: the onboarding (forward and back, a reload in the middle, with and without a bridge), clock menu, greeting, goal, the area under the greeting, Links, Tasks and the Today board, focus mode, Sounds, Notes, widgets, Focus Stats, weather, calendar, photo controls and peek, quotes, every settings section including Agents, keyboard shortcuts, agent cards, tables and boards, every view entering and leaving, Balance mode and bus times. A pretend bridge in `tests/ui/stubs.js` stands in for the real one. To watch it run, start `node tests/ui/serve.mjs` and open the printed URL. Both suites run on GitHub for every push and pull request.
 
 ## Publish to the Chrome Web Store
 

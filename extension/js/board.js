@@ -3,9 +3,22 @@ import { data, on } from './store.js';
 import { h, iconEl, setOpen, isPanelOpen } from './ui.js';
 import { updateTask, addTask } from './tasks.js';
 import { currentGoal } from './goal.js';
-import { upcomingEvents } from './calendar.js';
+import { calendarState } from './events.js';
+import { dayList, daySummary, onMinute, paint, tick } from './calview.js';
+import { dayStart } from './dayplan.js';
 
 let root;
+const opened = new Set();   // events with their details open
+const eventsEl = h('ol', { class: 'board-events ev-list cal' });
+
+function drawEvents() {
+  if (root.hidden) return;
+  const now = Date.now();
+  eventsEl.hidden = !calendarState().connected;
+  const today = dayStart(now);
+  paint(eventsEl, [h('li', { class: 'ev-none' }, daySummary(today, now)), ...dayList(today, now, { opened, redraw: drawEvents })]);
+  tick();
+}
 
 function render() {
   if (root.hidden) return;
@@ -13,9 +26,6 @@ function render() {
   const open = tasks.filter((t) => !t.done);
   const done = tasks.filter((t) => t.done);
   const goal = currentGoal();
-  const now = Date.now();
-  const endOfDay = new Date().setHours(23, 59, 59, 999);
-  const events = upcomingEvents().filter((e) => !e.allDay && e.end > now && e.start < endOfDay).slice(0, 4);
   const input = h('input', { class: 'board-add', placeholder: 'Add a task for today' });
   input.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && input.value.trim()) { addTask(input.value.trim()); input.value = ''; }
@@ -30,11 +40,11 @@ function render() {
         ...open.map((t) => item(t)),
         ...done.map((t) => item(t))),
       input,
-      events.length ? h('div', { class: 'board-events' }, ...events.map((e) =>
-        h('div', {}, h('span', { class: 'time' }, new Date(e.start).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })), e.title))) : '',
+      eventsEl,
       h('div', { class: 'board-count' }, tasks.length ? `${done.length} of ${tasks.length} done` : 'Nothing planned yet'),
     ),
   );
+  drawEvents();
 }
 
 function item(t) {
@@ -51,7 +61,8 @@ export function toggleBoard(open = !isPanelOpen(root)) {
 export function initBoard() {
   root = document.getElementById('board');
   on('data', render);
-  on('events', render);
+  on('events', drawEvents);
+  onMinute(drawEvents);
   document.addEventListener('keydown', (e) => {
     if (e.target.closest('input, textarea, [contenteditable="true"]') || e.metaKey || e.ctrlKey || e.altKey) return;
     if (e.key.toLowerCase() === 't') toggleBoard();

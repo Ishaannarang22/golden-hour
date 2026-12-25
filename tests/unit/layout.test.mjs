@@ -54,3 +54,11 @@ test('layout: the name can change but never to blank', () => {
     assert.match(errors[0], /name: text of 1 to 40 characters, not blank/);
   }
 });
+
+test('layout: the calendar panel takes a width and height in pixels, or null for its own', () => {
+  assert.deepEqual(checkChanges({ 'agenda.w': 760, 'agenda.h': null }).ok, { 'agenda.w': 760, 'agenda.h': null });
+  const { ok, errors } = checkChanges({ 'agenda.w': 20, 'agenda.h': 300.5 });
+  assert.deepEqual(ok, {});
+  assert.match(errors.join('|'), /agenda\.w: a whole number from 230 to 1100, or null for the panel's own size/);
+  assert.equal(errors.length, 2);
+});

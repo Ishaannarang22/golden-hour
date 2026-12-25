@@ -38,7 +38,7 @@ export const DEFAULT_SETTINGS = {
     stashes: [],
   },
   weather: { units: 'f', place: null },   // place: {name, lat, lon} or null for auto
-  calendar: { sources: [] },               // [{name, url}]
+  calendar: { sources: [] },               // [{name, url, color}]
   bridge: { url: 'http://localhost:7788', token: '', enabled: false },
   agents: { allowHtml: true, hidden: [] },
   links: [
@@ -54,7 +54,7 @@ export const DEFAULT_SETTINGS = {
   linksOpts: { newTab: false, stayOpen: false, bookmarksBar: false, iconsOnly: false, topSitesFolder: true, bookmarksManager: false },
   focusExtras: { showTasks: true, topTaskInCenter: false, countUp: false, showLinks: true, showCalendar: true, showWidgets: false },
   search: { engine: 'google' },
-  agenda: { x: null, y: null, scale: 1 },   // spot (0-1) and size of the calendar panel
+  agenda: { x: null, y: null, scale: 1, w: null, h: null },   // spot (0-1), text size, and width and height in px (null: its own size) of the calendar panel
   // agency: an id from transit/agencies.js, one of `own` (agencies the person added, with any key), or 'agent'. stop: that
   // agency's stop id. Then the spot (0-1) and size of the panel.
   transit: { agency: null, stop: null, own: [], x: null, y: null, scale: 1 },
