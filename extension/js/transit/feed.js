@@ -3,7 +3,7 @@
 // otherwise the zip is fetched once, up to a cap. Lists are read as a stream, row by row, so even a big city's
 // timetable never sits in memory. Runs in a worker (gtfsworker.js) in the page; the bridge can call it too.
 import { readTripUpdates } from './protobuf.js';
-import { TransitError, get, departure, splitStopName, hex } from './times.js';
+import { TransitError, capped, get, departure, splitStopName, hex } from './times.js';
 
 const MAX_ZIP = 80e6;          // most we download when the server only sends the whole zip
 const MAX_LIST = 60e6;         // most we download of one list inside it
@@ -12,9 +12,16 @@ const DAY = 86_400;
 
 // ---------- the zip ----------
 // Opens a zip: { files: Map(name -> entry), tag, read(name, onProgress) -> stream of its bytes, unpacked }.
-export async function openZip(url, headers = {}) {
-  const r = await get(url, { headers: { ...headers, Range: `bytes=-${TAIL}` }, timeout: 120_000 }).catch((e) => {
-    if (e.detail === 'HTTP 416') return get(url, { headers, timeout: 120_000 });   // a zip smaller than that
+// A caller with less room than a browser sets its own maxZip and maxList, and a signal that ends all of it.
+export async function openZip(url, headers = {}, { maxZip = MAX_ZIP, maxList = MAX_LIST, signal } = {}) {
+  const ask = (more) => get(url, { headers: { ...headers, ...more }, timeout: 120_000, ...(signal && { signal }) });
+  const openWhole = async (r) => {
+    const blob = await capped(r, maxZip, 'blob');
+    const tail = new Uint8Array(await blob.slice(-TAIL).arrayBuffer());
+    return contents(tail, blob.size, async (from, to) => blob.slice(from, to).stream(), tag, maxList);
+  };
+  const r = await ask({ Range: `bytes=-${TAIL}` }).catch((e) => {
+    if (e.detail === 'HTTP 416') return ask();   // a zip smaller than that
     throw e;
   });
   const tag = r.headers.get('etag') || r.headers.get('last-modified') || '';
@@ -26,32 +33,18 @@ export async function openZip(url, headers = {}) {
     size = total;
     tail = new Uint8Array(await r.arrayBuffer());
     part = async (from, to) => {
-      const p = await get(url, { headers: { ...headers, Range: `bytes=${from}-${to - 1}` }, timeout: 120_000 });
+      const p = await ask({ Range: `bytes=${from}-${to - 1}` });
       if (p.status !== 206) { p.body?.cancel(); throw new TransitError('reach', 'no ranges'); }
       return p.body;
     };
-  } else {
-    if (r.status === 206 || Number(r.headers.get('content-length')) > MAX_ZIP) {
-      r.body?.cancel();
-      if (r.status !== 206) throw new TransitError('big');
-      return openWhole(await get(url, { headers, timeout: 120_000 }), tag);
-    }
-    return openWhole(r, tag);
-  }
-  return contents(tail, size, part, tag);
-}
-async function openWhole(r, tag) {
-  if (Number(r.headers.get('content-length')) > MAX_ZIP) { r.body?.cancel(); throw new TransitError('big'); }
-  let got = 0;
-  const capped = r.body.pipeThrough(new TransformStream({
-    transform(chunk, out) { got += chunk.length; if (got > MAX_ZIP) out.error(new TransitError('big')); else out.enqueue(chunk); },
-  }));
-  const blob = await new Response(capped).blob().catch((e) => { throw got > MAX_ZIP ? new TransitError('big') : new TransitError('reach', e.message); });
-  const tail = new Uint8Array(await blob.slice(-TAIL).arrayBuffer());
-  return contents(tail, blob.size, async (from, to) => blob.slice(from, to).stream(), tag);
+  } else if (r.status === 206) {   // a part of unknown size is no use
+    r.body?.cancel();
+    return openWhole(await ask());
+  } else return openWhole(r);
+  return contents(tail, size, part, tag, maxList);
 }
 
-async function contents(tail, size, part, tag) {
+async function contents(tail, size, part, tag, maxList) {
   const view = new DataView(tail.buffer, tail.byteOffset, tail.byteLength);
   let end = tail.length - 22;
   while (end >= 0 && view.getUint32(end, true) !== 0x06054b50) end--;
@@ -77,7 +70,7 @@ async function contents(tail, size, part, tag) {
     async read(name, onProgress) {
       const f = files.get(name);
       if (!f) return null;
-      if (f.packed > MAX_LIST) throw new TransitError('big');
+      if (f.packed > maxList) throw new TransitError('big');
       // The file's own header (30 bytes, its name, and an extra part whose length only it knows) comes first.
       const from = await part(f.at, Math.min(size, f.at + 30 + f.nameLen + 65_535 + f.packed));
       const bytes = from.pipeThrough(unwrap(f.packed, onProgress));

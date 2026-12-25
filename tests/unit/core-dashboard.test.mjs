@@ -47,7 +47,7 @@ test('publicState leaves out what stays with the server', () => {
   s.top.finished.push({ title: 'Done', at: 1 });
   s.calendarSources.push({ name: 'Work', url: 'https://example.com/secret.ics' });
   const p = publicState(s);
-  assert.deepEqual(Object.keys(p).sort(), ['cards', 'focusLog', 'focusSessions', 'goal', 'notes', 'routine', 'schedules', 'tasks', 'timeZone', 'top', 'updatedAt', 'view', 'widgets', 'wishes']);
+  assert.deepEqual(Object.keys(p).sort(), ['cards', 'focusLog', 'focusSessions', 'goal', 'notes', 'routine', 'schedules', 'tasks', 'timeZone', 'top', 'transit', 'updatedAt', 'view', 'widgets', 'wishes']);
   assert.deepEqual(p.top, { items: [], at: 0, source: '' });
   assert.deepEqual(p.routine, { owner: '', items: [], lastCheckIn: 0, staleSince: 0 });
   assert.doesNotMatch(JSON.stringify(p), /secret/);

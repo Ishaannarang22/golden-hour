@@ -7,7 +7,8 @@ import * as ip from '../../extension/js/transit/infopoint.js';
 import * as oba from '../../extension/js/transit/onebusaway.js';
 import { providerFor } from '../../extension/js/transit/provider.js';
 import { checkTransit, agentProvider, NO_TRANSIT, MAX_DEPARTURES } from '../../extension/js/transit/agent.js';
-import { findBusStops } from '../../bridge/busstops.mjs';
+import { createStopSearch } from '../../extension/js/transit/findstops.js';
+import { makeZip, mapleCity } from '../fixtures/transit.js';
 
 const now = Date.UTC(2026, 11, 2, 0, 30);
 const min = 60_000;
@@ -233,13 +234,53 @@ test('agent provider: the same shape as any other, with how old it is', async ()
   assert.equal((await p.stop()).stop.name, 'Main St');
 });
 
-// ---------- the bridge's stop search ----------
-test('find_bus_stops: through the agency\'s provider, or a clear answer', async () => {
-  await withFetch([[/catabus\.com.*GetAllStops/, [{ StopId: 511, Name: 'Vairo Blvd at The Pointe Inbound' }]]], async () => {
-    assert.deepEqual(await findBusStops({ agency: 'cata', query: 'vairo' }), { agency: 'cata', stops: [{ stop: '511', name: 'Vairo Blvd at The Pointe', direction: 'Inbound' }] });
-    assert.match(await findBusStops({ agency: 'cata', query: 'zzz' }), /No CATA stops match "zzz"/);
+// ---------- the stop search the bridge and the server share ----------
+test('find_bus_stops: from the shipped agencies only, or a clear answer', async () => {
+  await withFetch([[/catabus\.com.*GetAllStops/, [{ StopId: 511, Name: 'Vairo Blvd at The Pointe Inbound' }]]], async (asked) => {
+    const find = createStopSearch();
+    assert.deepEqual(await find({ agency: 'cata', query: 'vairo' }), { agency: 'cata', stops: [{ stop: '511', name: 'Vairo Blvd at The Pointe', direction: 'Inbound' }] });
+    assert.match(await find({ agency: 'cata', query: 'zzz' }), /No CATA stops match "zzz"/);
+    assert.equal(asked.length, 1, 'the list is read once');
+    assert.match(await find({ query: 'x' }), /hasn't chosen.*mbta \(MBTA, Boston/);
+    assert.match(await find({ agency: 'my-abc', query: 'x' }), /stay in their browser/);
+    assert.match(await find({ agency: 'agent', query: 'x' }), /set_departures/);
+    for (const agency of ['https://evil.example/gtfs.zip', '__proto__', { url: 'https://evil.example' }]) assert.match(await find({ agency, query: 'x' }), /no agency with that id/);
+    assert.equal(asked.length, 1, 'nothing else was ever asked');
   });
-  assert.match(await findBusStops({ agency: null, query: 'x' }), /hasn't chosen.*mbta \(MBTA, Boston/);
-  assert.match(await findBusStops({ agency: 'my-abc', query: 'x' }), /stay in their browser/);
-  assert.match(await findBusStops({ agency: 'agent', query: 'x' }), /departures you send yourself/);
+});
+
+test('find_bus_stops: calls at once share a read, a failure rests a minute, and a kept list outlives the process', async () => {
+  const kept = new Map();
+  const cache = { get: async (k) => kept.get(k), set: async (k, v) => { kept.set(k, v); } };
+  const zip = await makeZip(mapleCity([]));
+  await withFetch([[/cdn\.mbta\.com/, () => new Response(zip)]], async (asked) => {
+    const find = createStopSearch({ cache });
+    const [a, b] = await Promise.all(['main eastbound', 'harbor'].map((query) => find({ agency: 'mbta', query })));
+    assert.deepEqual([a.stops, b.stops[0].stop, asked.length], [[{ stop: 'main-e', name: 'Main St, at 5th', direction: 'Eastbound' }], 'station', 1]);
+    assert.doesNotMatch(JSON.stringify([...kept.values()]), /lat|lon/, 'only what a search needs is kept');
+    await createStopSearch({ cache })({ agency: 'mbta', query: 'main' });
+    assert.equal(asked.length, 1, 'from the cache');
+    const broken = { get: async () => { throw new Error('down'); }, set: async () => { throw new Error('down'); } };
+    assert.equal((await createStopSearch({ cache: broken })({ agency: 'mbta', query: 'main' })).stops.length, 2, 'a cache that is down is no trouble');
+  });
+  await withFetch([[/./, () => new Response('no', { status: 503 })]], async (asked) => {
+    const find = createStopSearch();
+    for (let i = 0; i < 3; i++) assert.match(await find({ agency: 'mbta', query: 'main' }), /Couldn't search MBTA stops: The agency isn.t answering/);
+    assert.equal(asked.length, 1);
+  });
+});
+
+test('find_bus_stops: too much data or too long a wait ends in words, not a crash', async () => {
+  const zip = await makeZip(mapleCity([]));
+  const endless = () => new Response(new ReadableStream({ pull(c) { c.enqueue(new Uint8Array(100_000)); } }));   // no content-length
+  const read = async (answer, limits, agency = 'mbta') => withFetch([[/./, answer]], () => createStopSearch(limits)({ agency, query: 'main' }));
+  assert.match(await read(endless, { maxZip: 1e6 }), /too big to read/);
+  assert.match(await read(() => new Response(zip, { headers: { 'content-length': '90000000' } }), { maxZip: 40e6 }), /too big to read/);
+  assert.match(await read(() => new Response(zip), { maxList: 20 }), /too big to read/);
+  assert.match(await read(endless, { maxList: 1e6 }, 'cata'), /too big to read/);
+  assert.match(await read(() => new Response('<html>'), {}, 'cata'), /isn.t the kind of data/);
+  const real = globalThis.fetch;
+  globalThis.fetch = (url, { signal }) => new Promise((resolve, reject) => { signal.addEventListener('abort', () => reject(signal.reason)); });
+  const stay = setInterval(() => {}, 1000);   // the time limit's own timer doesn't keep Node running
+  try { assert.match(await createStopSearch({ timeout: 30 })({ agency: 'mbta', query: 'main' }), /isn.t answering/); } finally { globalThis.fetch = real; clearInterval(stay); }
 });

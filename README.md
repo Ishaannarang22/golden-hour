@@ -89,11 +89,11 @@ You manage all of it in Settings > Agents: hide an agent's cards, turn off HTML 
 
 ### Tools
 
-`check_in`, `set_routine`, `get_guide`, `put_card`, `remove_card`, `list_cards`, `show_view`, `clear_view`, `get_events`, `schedule`, `list_schedules`, `cancel_schedule`, `get_dashboard`, `list_tasks`, `add_tasks`, `update_task`, `complete_task`, `delete_task`, `clear_completed`, `set_main_goal`, `complete_main_goal`, `set_top_tasks`, `get_calendar`, `start_focus`, `stop_focus`, `play_sound`, `stop_sound`, `play_spotify`, `stop_spotify`, `set_metric`, `add_countdown`, `add_note`, `list_notes`, `next_photo`, `show_message`, `show_today_board`, `get_layout`, `customize`, `find_bus_stops`
+`check_in`, `set_routine`, `get_guide`, `put_card`, `remove_card`, `list_cards`, `show_view`, `clear_view`, `get_events`, `schedule`, `list_schedules`, `cancel_schedule`, `get_dashboard`, `list_tasks`, `add_tasks`, `update_task`, `complete_task`, `delete_task`, `clear_completed`, `set_main_goal`, `complete_main_goal`, `set_top_tasks`, `get_calendar`, `start_focus`, `stop_focus`, `play_sound`, `stop_sound`, `play_spotify`, `stop_spotify`, `set_metric`, `add_countdown`, `add_note`, `list_notes`, `next_photo`, `show_message`, `show_today_board`, `get_layout`, `customize`, `find_bus_stops`, `set_departures`
 
 ### The agent key
 
-A cloud agent uses its own key instead of the bridge token, as a Bearer header on `POST /api/tools/<name>` only. It can keep your screen: `get_guide`, `get_dashboard`, `check_in`, `set_routine`, `put_card`, `remove_card`, `list_cards`, `get_events`, `show_view`, `clear_view`, `set_top_tasks`, `get_layout`, `customize`, `find_bus_stops`, `list_tasks`, `add_tasks`, `update_task`, `complete_task`, `set_main_goal`, `set_metric`, `add_countdown`, `get_calendar` and `show_message`. It can't read notes, delete tasks, schedule, control focus, sounds or Spotify, read raw state or fetch the prompt, and it doesn't work over MCP. If it leaks, delete `agentKey` from `~/.golden-hour/config.json`, restart the bridge and copy the prompt again.
+A cloud agent uses its own key instead of the bridge token, as a Bearer header on `POST /api/tools/<name>` only. It can keep your screen: `get_guide`, `get_dashboard`, `check_in`, `set_routine`, `put_card`, `remove_card`, `list_cards`, `get_events`, `show_view`, `clear_view`, `set_top_tasks`, `get_layout`, `customize`, `find_bus_stops`, `set_departures`, `list_tasks`, `add_tasks`, `update_task`, `complete_task`, `set_main_goal`, `set_metric`, `add_countdown`, `get_calendar` and `show_message`. It can't read notes, delete tasks, schedule, control focus, sounds or Spotify, read raw state or fetch the prompt, and it doesn't work over MCP. If it leaks, delete `agentKey` from `~/.golden-hour/config.json`, restart the bridge and copy the prompt again.
 
 ### Claude Desktop, Claude Code, Friday (stdio)
 
@@ -229,7 +229,6 @@ core/                 the dashboard logic, with no HTTP, files or accounts, so a
   prompt.mjs          the prompt that hands your screen to your agent
   time.mjs, ids.mjs   time zones and cron, short ids
 bridge/server.mjs     runs core on your computer: REST, live updates, MCP, storage. No dependencies
-bridge/busstops.mjs   stop search for agents, at the person's agency
 bridge/status.html    status page at /status
 bridge/AGENT_GUIDE.md what agents read: tools, card formats, views, the routine, design system
 server/               the hosted server: sync, agent tools, sign-in, website, emails (see server/README.md)

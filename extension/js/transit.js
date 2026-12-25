@@ -203,8 +203,7 @@ function render() {
       reconcile(list, now);
       noteEl.hidden = list.length >= n;
     } else if (agency.id !== 'agent') message('none', () => say('No more buses from this stop for now.'));
-    else if (reply.list.length) message('gone', () => say(`Every bus ${reply.source} sent has left. Ask it for new times.`));
-    else message('empty', () => say(reply.at ? 'No buses coming up, says your agent.' : 'Nothing from your agent yet. Ask it to send your bus times.'));
+    else message(reply.at ? 'gone' : 'empty', () => say(reply.at ? `Every bus ${reply.source} sent has left. Ask it for new times.` : 'Nothing from your agent yet. Ask it to send your bus times.'));
   }
 }
 

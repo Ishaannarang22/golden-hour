@@ -319,7 +319,8 @@ Bus events: "listens" means `on(...)`, "emits" means `emit(...)`. `mutate` in `s
 | `transit/infopoint.js`, `transit/onebusaway.js` | Availtec InfoPoint (stops and routes kept a week by `transit/cache.js`) and OneBusAway (with a key) | `infopoint`, `onebusaway` | `transit/times.js` | none | none |
 | `transit/gtfs.js` | Any GTFS timetable, with GTFS-Realtime trip updates when there are some. Hands the work to a module worker (`gtfsworker.js`, which runs `gtfsreader.js`); in Node it runs in place | `gtfs` | `transit/gtfsreader.js` | none | none |
 | `transit/feed.js`, `transit/protobuf.js` | Reads a zip in parts, its lists row by row, one stop's timetable, and lays live updates over it; a tiny protobuf reader | `openZip`, `buildTimetable`, `board`, `readTripUpdates` | `transit/times.js` | none | none |
-| `transit/agent.js` | `data.transit`: its shape, its check (`checkTransit`, pure, for the bridge too) and the provider that shows it | `checkTransit`, `agentProvider`, `NO_TRANSIT` | `transit/times.js` | none | none |
+| `transit/agent.js` | `data.transit`: its shape, its check (`checkTransit`, pure, used by `core/` for `set_departures`), what dashboards get (`stillToCome`) and the provider that shows it | `checkTransit`, `agentProvider`, `NO_TRANSIT` | `transit/times.js` | none | none |
+| `transit/findstops.js` | Stop search for the bridge and the hosted server (`ctx.stops`), over `PRESETS` only, with limits on time and size and an optional cache. The page doesn't use it | `createStopSearch` | `transit/` (`agencies`, `feed`, `infopoint`, `times`) | none | none |
 | `transit/picker.js`, `transit/access.js` | Choosing an agency (list, your own, your agent) and a stop (by name or near you), used by the panel, Settings and onboarding; Chrome's permission for one agency's address | `stopPicker`, `allow`, `currentAgency`, `currentProvider`, `setTransit`; `canRead`, `askToRead`, `giveBack` | `store.js`, `ui.js`, `transit/` | `settings` | `settings` |
 | `layout.js` | What agents may change (`LAYOUT` allowlist) and pure helpers, shared with the bridge | `LAYOUT`, `checkChanges`, `describe`, `applyChanges`, `currentLayout` | none | none | none |
 | `top.js` | Top three tasks set by an agent | `buildTop` | `store.js`, `ui.js`, `settings.js` | `data` | `data`, `op` |
@@ -397,7 +398,7 @@ GTFS reading, step by step: `openZip` asks for the end of the zip (its table of 
 | `timeZone` | the person's IANA zone as the bridge knows it (`''` until a dashboard reports one) | bridge (from presence) |
 | `wishes` | `{ text, updatedAt }`: what the person wants from their screen, up to 2,000 characters | onboarding scene 5, Settings > Agents (op `wishes.set`), bridge |
 | `routine` | `{ owner, items: [{ id, when, what, enabled, createdAt, handedAt }], lastCheckIn, staleSince }`: the routine the agent keeps. The person's paused and deleted ids stay on the bridge | bridge (`set_routine`, `check_in`); client pauses (op `routine.pause`) and deletes (op `routine.delete`) |
-| `transit` | `{ title, stop, departures: [{ id, route, headsign, at, scheduled?, live?, color? }], updatedAt, source }`: departures the agent sends for the bus panel (`at` and `scheduled` ISO with a zone, `color` `#rrggbb`, `updatedAt` ms). Shape and check: `checkTransit` in `extension/js/transit/agent.js` | an agent, through the bridge (no tool fills it yet) |
+| `transit` | `{ title, stop, departures: [{ id, route, headsign, at, scheduled?, live?, color? }], updatedAt, source }`: departures the agent sends for the bus panel (`at` and `scheduled` ISO with a zone, `color` `#rrggbb`, `updatedAt` ms). Shape and check: `checkTransit` in `extension/js/transit/agent.js` | an agent (`set_departures`); departures that have left are not sent to dashboards |
 | `updatedAt` | ms timestamp, stamped by `mutate` | `store.js`, bridge `commit` |
 
 ### All `localStorage` keys
@@ -531,7 +532,7 @@ Env: `PORT` or `GOLDEN_HOUR_PORT` (7788), `GOLDEN_HOUR_HOST` (127.0.0.1; Docker 
 
 ### Core (`core/`)
 
-Everything about a dashboard that isn't a transport. No Node modules, files or environment variables, and nothing about a person is kept in a module: each call gets that person's `state` (a plain object) or a `ctx` holding it. The extension never imports it, since it is packaged alone; core imports `layout.js` (and through it `transit/agencies.js`) from `extension/js`. It makes no requests of its own.
+Everything about a dashboard that isn't a transport. No Node modules, files or environment variables, and nothing about a person is kept in a module: each call gets that person's `state` (a plain object) or a `ctx` holding it. The extension never imports it, since it is packaged alone; core imports `layout.js` (and through it `transit/agencies.js`) and `transit/agent.js` from `extension/js`. It makes no requests of its own.
 
 | File | Contents |
 | --- | --- |
@@ -555,7 +556,7 @@ The dashboard reports the person's zone with presence; the bridge saves it as `s
 4. Agent key (`usesAgentKey`): `Authorization: Bearer <agentKey>`, never with an `Origin` header and never from `?token=`. It is checked first on `/api/` and works only for `POST /api/tools/<name>` with a tool in `AGENT_TOOLS`; anything else is 403. It does not work on `/mcp`. Calls with it show as "Your agent" unless `X-Agent` names one, and set `agentAt` for the status page.
 5. Prompt origin rule (`ownOrigin`): `GET /api/agent-prompt`, `PUT /api/public-url` and `/api/public-setup` also need no `Origin`, the extension's, or the bridge's own (same host), so another page on localhost can't get the prompt (it holds the agent key) or change the address. The agent key is refused there (403).
 
-`AGENT_TOOLS` (the agent key list): `get_guide`, `get_dashboard`, `check_in`, `set_routine`, `put_card`, `remove_card`, `list_cards`, `get_events`, `show_view`, `clear_view`, `set_top_tasks`, `get_layout`, `customize`, `find_bus_stops`, `list_tasks`, `add_tasks`, `update_task`, `complete_task`, `set_main_goal`, `set_metric`, `add_countdown`, `get_calendar`, `show_message`. Not: notes, deleting tasks, `clear_completed`, schedules, focus, sounds, Spotify, photos, raw state, the prompt or anything outside `/api/tools`.
+`AGENT_TOOLS` (the agent key list): `get_guide`, `get_dashboard`, `check_in`, `set_routine`, `put_card`, `remove_card`, `list_cards`, `get_events`, `show_view`, `clear_view`, `set_top_tasks`, `get_layout`, `customize`, `find_bus_stops`, `set_departures`, `list_tasks`, `add_tasks`, `update_task`, `complete_task`, `set_main_goal`, `set_metric`, `add_countdown`, `get_calendar`, `show_message`. Not: notes, deleting tasks, `clear_completed`, schedules, focus, sounds, Spotify, photos, raw state, the prompt or anything outside `/api/tools`.
 
 Public address probe (`PUT /api/public-url`, `reachesThisBridge`): the address must look like `https://host[:port]` (or `http://localhost` / `127.0.0.1`). The bridge fetches `<address>/api/health?probe=<one-time value>` with no credentials and no redirects (4 s). Only a health request carrying a pending probe value gets `{ ok, instance }` without auth (`takeProbe`), and `INSTANCE` is random per process start, so a matching instance proves the address reaches this same bridge. If the probe arrived looking like a trusted local request, the address would let anyone in without the token, so it is refused until the bridge runs with `--public` (unless the address itself is a local name).
 
@@ -646,7 +647,8 @@ Each has a name, `title`, description, `inputSchema` and `annotations` (`READ` o
 | `show_today_board` | Command `board` |
 | `get_layout` | `LAYOUT` with a description of what each key accepts, plus the last layout a dashboard reported |
 | `customize` | Append to `state.layout` and broadcast SSE `layout` (see section 8); 400 if nothing in `changes` is allowed |
-| `find_bus_stops` | Asks the host through `ctx.stops` for the agency given, or the one the last dashboard reported. The bridge answers with `findBusStops` in `bridge/busstops.mjs`, through that agency's provider. For an agency the person added (only their browser knows its address) or none, it answers with what to do instead |
+| `find_bus_stops` | Asks the host through `ctx.stops` for the agency given, or the one the last dashboard reported. The bridge and the server both answer with `createStopSearch` in `extension/js/transit/findstops.js`, which reads only agencies from `PRESETS`. For an agency the person added (only their browser knows its address) or none, it answers with what to do instead |
+| `set_departures` | Check with `checkTransit`, drop what has left, keep it as `state.transit` (`ops.setDepartures`); an empty list clears it, and a call with nothing usable changes nothing |
 
 Agent identity (`caller(clientName)` in `core/tools.mjs`): `sourceFor(clientName)` maps to `chatgpt`, `claude`, `friday` or `ai` (task `source`, shown as a label in Tasks). `displayAgent` gives the card sender name, the view's agent and the routine's owner. Over HTTP the name comes from `X-Agent` (or `body.agent`), else "Your agent" with the agent key, else "Agent".
 

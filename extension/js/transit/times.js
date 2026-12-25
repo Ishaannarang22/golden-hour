@@ -116,7 +116,14 @@ export async function get(url, { timeout = 8000, missing = 'format', ...init } =
   if (r.ok) return r;
   throw new TransitError({ 401: 'key', 403: 'key', 429: 'busy', 404: missing }[r.status] || 'reach', `HTTP ${r.status}`);
 }
-export async function getJSON(url, opts) {
-  const r = await get(url, opts);
-  try { return await r.json(); } catch { throw new TransitError('format'); }
+// Reads a reply as 'json' or 'blob', but no further than `max` bytes.
+export async function capped(r, max, as) {
+  const big = new TransitError('big');
+  if (Number(r.headers.get('content-length')) > max) { r.body?.cancel(); throw big; }
+  let got = 0;
+  const body = r.body.pipeThrough(new TransformStream({
+    transform(chunk, out) { got += chunk.length; if (got > max) out.error(big); else out.enqueue(chunk); },
+  }));
+  return new Response(body)[as]().catch((e) => { throw got > max ? big : new TransitError(e instanceof SyntaxError ? 'format' : 'reach', e.message); });
 }
+export const getJSON = async (url, { max = 60e6, ...opts } = {}) => capped(await get(url, opts), max, 'json');

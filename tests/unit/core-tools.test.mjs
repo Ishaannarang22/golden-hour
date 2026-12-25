@@ -112,6 +112,34 @@ test('find_bus_stops asks the host, for the agency given or the one the person h
   assert.match(await callTool('find_bus_stops', { query: 'main' }, host()), /can't be searched from here/, 'a host without a stop search');
 });
 
+test('set_departures: checked, stamped with who and when, and sent to dashboards without the ones that left', async () => {
+  const ctx = host({ client: 'Friday' });
+  const at = (min) => new Date(Date.now() + min * 60_000).toISOString();
+  const before = publicState(ctx.state).transit;
+  assert.deepEqual(before, { title: '', stop: '', departures: [], updatedAt: 0, source: '' });
+  const said = await callTool('set_departures', { title: 'Maple City', stop: 'Main St', source: 'Someone else', updatedAt: 5, departures: [
+    { id: 'b', route: 10, headsign: 'Harbor', at: at(20), color: '#0066cc' }, { id: 'a', route: '10', headsign: 'Depot', at: at(5), scheduled: at(3), live: true },
+    { id: 'gone', route: '10', at: at(-9) }, { id: 'bad', route: '10', at: 'soon' },
+  ] }, ctx);
+  assert.match(said, /^Saved 2 departures\. The bus panel may not be showing them: .*Skipped: departure 4: at must be an ISO time/);
+  const { transit } = publicState(ctx.state);
+  assert.deepEqual([transit.title, transit.stop, transit.source, transit.departures.map((d) => d.id)], ['Maple City', 'Main St', 'Friday', ['a', 'b']]);
+  assert.ok(Date.now() - transit.updatedAt < 5000 && ctx.commits === 1);
+
+  // Nothing usable changes nothing, an empty list clears.
+  for (const [args, why] of [[{}, /departures must be an array/], [{ departures: 'soon' }, /must be an array/], [{ departures: [{ at: 'soon' }] }, /ISO time/], [{ departures: [{ route: '1', at: at(-5) }] }, /already left/]]) await assert.rejects(callTool('set_departures', args, ctx), why);
+  assert.deepEqual([publicState(ctx.state).transit.departures.length, ctx.commits], [2, 1]);
+  ctx.state.transit.departures[0].at = at(-1);
+  assert.deepEqual(publicState(ctx.state).transit.departures.map((d) => d.id), ['b'], 'one that has left since is not sent again');
+  assert.equal(await callTool('set_departures', { departures: [] }, ctx), 'Cleared the departures you sent.');
+  assert.deepEqual(publicState(ctx.state).transit, before);
+
+  const showing = host({ presence: { at: 1, layout: { at: 1, values: { 'show.transit': true, 'transit.agency': 'agent' } } } });
+  assert.equal(await callTool('set_departures', { departures: [{ route: '1', at: at(5) }] }, showing), 'Saved 1 departure.');
+  const many = Array.from({ length: 80 }, (_, i) => ({ id: i, route: '1', at: at(i + 1) }));
+  assert.match(await callTool('set_departures', { departures: many }, showing), /Saved 60 departures\. Skipped: only the first 60/);
+});
+
 test('get_calendar: none connected, then only what has not ended', async () => {
   assert.match(await callTool('get_calendar', {}, host()), /^No calendar is connected/);
   const now = Date.now();

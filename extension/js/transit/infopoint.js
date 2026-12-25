@@ -37,9 +37,11 @@ export function departuresFrom(reply, routes = {}, vehicles = []) {
   return out;
 }
 
+export const allStops = async (agency, opts) => stopList(await getJSON(`${agency.url}/Stops/GetAllStops`, opts));
+
 export function infopoint(agency) {
   const read = (path, missing) => getJSON(agency.url + path, { missing });
-  const stops = saved(agency, 'stops', async () => stopList(await read('/Stops/GetAllStops')));
+  const stops = saved(agency, 'stops', () => allStops(agency));
   const routes = saved(agency, 'routes', async () => routeIndex(await read('/Routes/GetVisibleRoutes')));
   let vehicles = [];
   return {

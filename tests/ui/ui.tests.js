@@ -836,6 +836,21 @@ export const TESTS = [
     expect($('.transit .tr-foot').classList.contains('stale') && $('.transit .tr-foot').textContent.includes('3h ago'), 'marked old');
   }],
 
+  ['Bus times from your agent arrive with everything else it sends, and an empty list clears them', async () => {
+    const bridge = await withBridge();
+    await busPanel('agent');
+    const at = new Date(Date.now() + 9 * 60_000).toISOString();
+    const state = { title: 'Maple City', stop: 'Main St', source: 'Friday', updatedAt: Date.now(), departures: [{ id: 'a', route: '10', headsign: 'Harbor', at }] };
+    bridge.push({ transit: state });
+    await until(() => $('.transit .tr-row:not(.leave, .tr-ghost) .tr-dest')?.textContent === 'Harbor' && $('.transit .tr-foot').textContent.includes('From Friday'), 'the times it sent');
+    const { settings, saveSettings, data } = await modules('store');
+    expect(data.transit.stop === 'Main St', 'kept with the rest of the synced data');
+    bridge.push({ transit: { title: '', stop: '', source: '', updatedAt: 0, departures: [] } });
+    await until(() => byText('.transit .tr-say', 'Nothing from your agent yet') && !$('.transit .tr-row:not(.leave, .tr-ghost)'), 'cleared');
+    saveSettings({ show: { ...settings.show, transit: false } });
+    bridge.stop();
+  }],
+
   ['Agent layout changes apply once, and the user can change them back', async () => {
     const { settings, saveSettings } = await modules('store');
     const { applyLayout } = await modules('bridge');

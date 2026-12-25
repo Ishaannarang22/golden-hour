@@ -81,10 +81,11 @@ export const TOOLS = [
   { name: 'get_layout', title: 'See the screen settings', description: "See what you can change on the user's screen with customize, and how it is set now: which pieces show, where the glass panels sit, the look and the clock.", inputSchema: NONE, annotations: READ },
   { name: 'customize', title: 'Change the screen', description: "Change the user's screen. Send only the settings to change, by name from get_layout, e.g. {\"show.agenda\": true, \"appearance.theme\": \"light\"}. Every dashboard applies it, now if open, otherwise the next time it opens. The user can change it back in Settings.", inputSchema: { type: 'object', properties: { changes: { type: 'object', description: 'Setting name to new value' } }, required: ['changes'] }, annotations: { ...WRITE, idempotentHint: true } },
   { name: 'find_bus_stops', title: 'Find bus stops', description: "Find stops by street or place name at the user's transit agency, to set transit.agency and transit.stop with customize.", inputSchema: { type: 'object', properties: { query: str('Street or place, e.g. "Main and 5th"'), agency: str('Agency id from transit.agency in get_layout. Default: the one the user chose') }, required: ['query'] }, annotations: { ...READ, openWorldHint: true } },
+  { name: 'set_departures', title: 'Send bus times', description: 'Send the next departures from the user\'s stop, for an agency Golden Hour can\'t read itself. They show in the bus panel when its agency is "My AI agent" (transit.agency "agent"). Only send times you looked up from the agency or a live source, never guesses. Each call replaces the last one, departures leave the panel as they pass, and an empty list clears it. The panel shows how old they are, so send new ones before the last has left.', inputSchema: { type: 'object', properties: { title: str('Agency or line, a few words'), stop: str('Name of the stop'), departures: { type: 'array', maxItems: 60, description: 'Up to 60, soonest first', items: { type: 'object', properties: { id: str('Stable id for this departure, e.g. its trip number'), route: str('Route number or short name, up to 12 characters'), headsign: str('Where it goes'), at: str('When it leaves, ISO with a zone: 2027-01-05T08:15:00-05:00'), scheduled: str('The timetable time, if at is a live estimate. Shows how late it is'), live: { type: 'boolean', description: 'true if at comes from live tracking' }, color: str('Route color, #rrggbb') }, required: ['at'] } } }, required: ['departures'] }, annotations: { ...WRITE, idempotentHint: true } },
 ];
 
 // Everything a cloud agent needs to keep the screen; never notes, deleting, schedules, focus, sound or Spotify.
-export const AGENT_TOOLS = new Set(['get_guide', 'get_dashboard', 'check_in', 'set_routine', 'put_card', 'remove_card', 'list_cards', 'get_events', 'show_view', 'clear_view', 'set_top_tasks', 'get_layout', 'customize', 'find_bus_stops', 'list_tasks', 'add_tasks', 'update_task', 'complete_task', 'set_main_goal', 'set_metric', 'add_countdown', 'get_calendar', 'show_message']);
+export const AGENT_TOOLS = new Set(['get_guide', 'get_dashboard', 'check_in', 'set_routine', 'put_card', 'remove_card', 'list_cards', 'get_events', 'show_view', 'clear_view', 'set_top_tasks', 'get_layout', 'customize', 'find_bus_stops', 'set_departures', 'list_tasks', 'add_tasks', 'update_task', 'complete_task', 'set_main_goal', 'set_metric', 'add_countdown', 'get_calendar', 'show_message']);
 
 // ---------------------------------------------------------------- who is calling
 export function displayAgent(clientName = '') {
@@ -225,6 +226,15 @@ export async function callTool(name, args, ctx) {
       const chosen = seen ? seen['transit.agency'] : state.layout.findLast((e) => e.changes['transit.agency'])?.changes['transit.agency'];
       const found = await ctx.stops({ agency: a.agency || chosen || undefined, query: String(a.query || '') });
       return typeof found === 'string' ? found : text(found);
+    }
+    case 'set_departures': {
+      const errors = ops.setDepartures(state, a, agent);
+      await commit(ctx);
+      const n = state.transit.departures.length;
+      if (!n) return 'Cleared the departures you sent.';
+      const seen = (await ctx.presence())?.layout?.values;
+      const shown = seen?.['show.transit'] && seen['transit.agency'] === 'agent';
+      return `Saved ${n} departure${n === 1 ? '' : 's'}.${shown ? '' : ' The bus panel may not be showing them: it needs show.transit true and transit.agency "agent" (customize), or the user can turn on Bus times and pick "My AI agent" in Settings > Bus.'}${errors.length ? ` Skipped: ${errors.join('; ')}.` : ''}`;
     }
     default: throw new Error(`Unknown tool ${name}`);
   }

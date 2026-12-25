@@ -17,7 +17,7 @@ const cleanEvent = (e) => {
   return [{ title: text(e.title, 300), start, end, allDay: !!e.allDay, location: text(e.location, 300), link: /^https:\/\//.test(link) ? link : '', calendar: text(e.calendar, 100) }];
 };
 
-export function createDashboards({ db, config }) {
+export function createDashboards({ db, config, stops }) {
   // What core asks of its host, for one person. `now.dirty` notes a change; the caller stores it once at the end.
   function host(q, userId, state, now) {
     let tabs;
@@ -196,7 +196,8 @@ export function createDashboards({ db, config }) {
       return reply(userId, await answer(userId, { rev: null, seq: null, tab: '' }), { rev: null, seq: null });
     },
 
-    // Runs one tool for an agent. Reading takes no lock, unless something is due first.
+    // Runs one tool for an agent. Reading takes no lock, unless something is due first. Only reading gets ctx.stops, which
+    // asks an agency's own server, so that never happens with a row locked or a connection held.
     async callTool(agent, name, args) {
       const tool = core.allowedTool(name, args, { level: agent.level, origin: config.origin });
       const who = { agent: agent.agent_name, source: core.sourceFor(agent.agent_name) };
@@ -206,7 +207,7 @@ export function createDashboards({ db, config }) {
       if (d?.due) await change(agent.id, null, { grows: false });
       const { rows: [row] } = await db.query('select state from dashboards where user_id = $1', [agent.id]);
       if (!row) throw new HttpError(401, 'This account no longer exists.');
-      return core.callTool(name, args, { ...host(db, agent.id, core.ensure(row.state), {}), ...who });
+      return core.callTool(name, args, { ...host(db, agent.id, core.ensure(row.state), {}), stops, ...who });
     },
   };
 }

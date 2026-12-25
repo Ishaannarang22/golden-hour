@@ -2,7 +2,7 @@
 //   data.transit = { title, stop, departures: [{ id, route, headsign, at, scheduled?, live?, color? }], updatedAt, source }
 // title: the agency or line in a few words. stop: the stop's name. at and scheduled: ISO times with a zone. color: "#rrggbb".
 // updatedAt: epoch ms, when the agent sent them. source: the agent's name.
-// Pure: no DOM, so the bridge can check what an agent sends with the same function.
+// An agent sends them with set_departures (core/tools.mjs). Pure: no DOM, so core/ checks them with the same function.
 import { departure, hex } from './times.js';
 
 export const MAX_DEPARTURES = 60;
@@ -47,6 +47,9 @@ export function checkTransit(input, { now = Date.now(), source = '' } = {}) {
   const updatedAt = Number.isFinite(stamp) && stamp > 0 ? Math.min(stamp, now) : now;
   return { value: { title: text(input.title, 60), stop: text(input.stop, 80), departures, updatedAt, source: text(input.source, 40) || text(source, 40) }, errors };
 }
+
+// What dashboards get: departures that have left are dropped (the same half minute of grace as the panel's own list).
+export const stillToCome = (transit, now = Date.now()) => ({ ...transit, departures: transit.departures.filter((d) => Date.parse(d.at) >= now - 30_000) });
 
 // The same interface as every other provider, over whatever is in data.transit right now.
 export function agentProvider(read) {

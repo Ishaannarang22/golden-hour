@@ -22,20 +22,21 @@ import * as canvas from './canvas.mjs';
 import * as routine from './routine.mjs';
 import { uid } from './ids.mjs';
 import { isTimeZone, localDate } from './time.mjs';
+import { NO_TRANSIT, checkTransit, stillToCome } from '../extension/js/transit/agent.js';
 
 // ---------------------------------------------------------------- state
 export const createState = () => ensure({});
 
 // Takes a saved state from any earlier version and fills in what it lacks.
 export function ensure(saved) {
-  const state = Object.assign({ tasks: [], goal: { text: '', date: '', done: false }, focusLog: {}, focusSessions: {}, widgets: { clocks: [], countdowns: [], metrics: [] }, notes: [], top: { items: [], at: 0, source: '', finished: [] }, layout: [], updatedAt: 0, calendarSources: [] }, saved);
+  const state = Object.assign({ tasks: [], goal: { text: '', date: '', done: false }, focusLog: {}, focusSessions: {}, widgets: { clocks: [], countdowns: [], metrics: [] }, notes: [], top: { items: [], at: 0, source: '', finished: [] }, layout: [], updatedAt: 0, calendarSources: [], transit: { ...NO_TRANSIT, departures: [] } }, saved);
   canvas.ensure(state);
   routine.ensure(state);
   return state;
 }
 
 // What dashboards receive. Events, calendar links, the finished history and the person's routine choices stay behind.
-export const publicState = (state) => ({ tasks: state.tasks, goal: state.goal, top: { items: state.top.items, at: state.top.at, source: state.top.source }, focusLog: state.focusLog, focusSessions: state.focusSessions, widgets: state.widgets, notes: state.notes, cards: state.cards, schedules: state.schedules, timeZone: state.timeZone, view: state.view, wishes: state.wishes, routine: routine.publicRoutine(state), updatedAt: state.updatedAt });
+export const publicState = (state) => ({ tasks: state.tasks, goal: state.goal, top: { items: state.top.items, at: state.top.at, source: state.top.source }, focusLog: state.focusLog, focusSessions: state.focusSessions, widgets: state.widgets, notes: state.notes, cards: state.cards, schedules: state.schedules, timeZone: state.timeZone, view: state.view, wishes: state.wishes, routine: routine.publicRoutine(state), transit: stillToCome(state.transit), updatedAt: state.updatedAt });
 
 // The host's zone counts only until a dashboard has reported the person's own.
 export function useZone(state, timeZone) {
@@ -118,6 +119,16 @@ export const ops = {
       }),
     };
     return state.top.items;
+  },
+  // Replace the departures an agent keeps for the bus panel. Nothing changes unless at least one can be shown;
+  // an empty list clears them. Gives back what was left out, in words.
+  setDepartures(state, input, source) {
+    const { value, errors } = checkTransit({ ...input, source, updatedAt: undefined });
+    if (!value) throw new Error(errors.join('; '));
+    const next = stillToCome(value);
+    if (input.departures.length && !next.departures.length) throw new Error(errors.join('; ') || 'Every departure you sent has already left');
+    state.transit = next.departures.length ? next : { ...NO_TRANSIT, departures: [] };
+    return errors;
   },
   topDone(state, { id, done = true }) {
     const t = state.top.items.find((x) => x.id === id);
