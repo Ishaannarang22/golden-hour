@@ -19,7 +19,8 @@ const read = (key, otherwise) => { try { return JSON.parse(localStorage.getItem(
 const save = (key, v) => { try { localStorage.setItem(key, JSON.stringify(v)); } catch { /* storage is full */ } };
 
 let stackEl;
-let sheet;
+let sheet;      // the rows
+let glass;      // what they scroll in
 let head;
 let more;
 let all = false;        // every card, not only the first few
@@ -121,7 +122,7 @@ function clearAll() {
 
 // ---------- drawing ----------
 // Fades at the bottom while there is more to scroll to.
-const edge = () => stackEl.classList.toggle('more', stackEl.scrollTop + stackEl.clientHeight < stackEl.scrollHeight - 4);
+const edge = () => [stackEl, glass].forEach((el) => el.classList.toggle('more', el.scrollTop + el.clientHeight < el.scrollHeight - 4));
 const text = (el, s) => { if (el.textContent !== s) el.textContent = s; };
 export function renderUpdates(cards, atOnce) {
   const list = [...cards].sort((a, b) => (RANK[a.priority] ?? 1) - (RANK[b.priority] ?? 1) || new Date(b.updatedAt) - new Date(a.updatedAt));
@@ -154,8 +155,8 @@ export function renderUpdates(cards, atOnce) {
   glide(() => {
     if (past) { els.clear(); sheet.replaceChildren(...(back ? pastRows() : [h('p', { class: 'up-none' }, 'Nothing earlier. Updates you dismiss are kept here.')])); }
     else { sheet.querySelectorAll('.past, .up-none').forEach((el) => el.remove()); setChildren(sheet, [...quiet.map(make), (rest.length || (all && list.length > SHOWN)) && more], off); }
-    sheet.hidden = !sheet.children.length;
-    setChildren(stackEl, [head, ...(past ? [] : urgent.map(make)), sheet], off);
+    glass.hidden = !sheet.children.length;
+    setChildren(stackEl, [head, ...(past ? [] : urgent.map(make)), glass], off);
     if (!first && !atOnce && !past) for (const c of shown) if (!known.has(c.id)) arrive(els.get(c.id).el);
   });
   for (const k of [...els.keys()]) if (!shown.some((c) => c.id === k)) els.delete(k);   // one that left and comes back starts anew
@@ -174,8 +175,9 @@ export function initUpdates(app) {
   head.clear = h('button', { onclick: () => { if (past) { save(PAST, []); past = false; emit('data', data); } else clearAll(); } }, 'Clear');
   head.append(head.count, head.back, head.clear);
   more = h('button', { class: 'up-more', onclick: () => { all = !all; emit('data', data); } });
-  sheet = h('div', { class: 'up-sheet', hidden: true });
-  stackEl = h('aside', { class: 'card-stack', 'aria-label': 'Updates', hidden: true, onscroll: edge }, head, sheet);
+  sheet = h('div');
+  glass = h('div', { class: 'up-sheet', hidden: true, onscroll: edge }, sheet);
+  stackEl = h('aside', { class: 'card-stack', 'aria-label': 'Updates', hidden: true, onscroll: edge }, head, glass);
   app.append(stackEl);
   const seen = new ResizeObserver(edge);
   seen.observe(stackEl);

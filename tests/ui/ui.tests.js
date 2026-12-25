@@ -865,6 +865,17 @@ export const TESTS = [
     await sleep(600);   // longer than a card takes to leave
     expect($$('.card-stack .acard:not(.leaving)').length === 10, 'all of them, also one that had just left');
     expect(rect('.card-stack').bottom <= 900 && rect('.card-stack').top >= 0, 'still on screen');
+    $('.card-stack').getAnimations({ subtree: true }).forEach((a) => a.finish());   // all at their full height
+    frame.style.height = '500px';
+    try {
+      const glass = $('.up-sheet');
+      const scrollTo = (y) => { glass.scrollTop = y; glass.dispatchEvent(new w.Event('scroll')); };   // this page draws no frames, so it sends none itself
+      scrollTo(0);
+      expect(glass.classList.contains('more') && !$('.card-stack').classList.contains('more'), 'the rows fade inside the glass, not the glass itself');
+      expect(rect('.up-sheet').bottom <= rect('.card-stack').bottom + 1, 'which keeps its bottom edge');
+      scrollTo(glass.scrollHeight);
+      expect(!glass.classList.contains('more'), 'nothing fades at the end');
+    } finally { frame.style.height = '900px'; }
     click(more);
     await clearCards();
   }],

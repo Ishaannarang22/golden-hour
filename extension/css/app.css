@@ -649,7 +649,7 @@ a.row.link .ico { width: 16px; height: 16px; opacity: 0.7; }
 body.with-bookmarks #app { top: 30px; }
 
 /* ---------- Appearance ---------- */
-body.theme-light { --panel: rgba(250, 248, 244, 0.9); --line: rgba(0, 0, 0, 0.1); }
+body.theme-light { --panel: rgba(250, 248, 244, 0.9); --panel-solid: #faf8f4; --line: rgba(0, 0, 0, 0.1); }
 body.theme-light .pop, body.theme-light .settings { color: #1d1f1e; --ink-soft: rgba(0, 0, 0, 0.7); --ink-faint: rgba(0, 0, 0, 0.5); }
 body.theme-light .settings { background: rgba(250, 248, 244, 0.94); }
 body.theme-light .pop .field, body.theme-light .settings .field { background: rgba(0, 0, 0, 0.04); }
@@ -712,7 +712,7 @@ body.theme-light :is(.acard, .up-sheet, .ac-pill) { --accent-sage: #2f6b45; --ac
 /* A long greeting wraps between the updates and their mirror image instead of running under them */
 @media (min-width: 901px) { body:not(.view-on, .focus-mode):has(.card-stack:not([hidden], .view-hide)) .greeting { max-width: calc(100vw - 780px); font-size: clamp(30px, 3.5vw, 60px); text-wrap: balance; } }
 .card-stack.more { mask-image: linear-gradient(to top, transparent, #000 70px); }
-.card-stack > * { flex: none; }
+.card-stack > :not(.up-sheet) { flex: none; }
 .up-head { display: none; align-items: baseline; gap: 14px; padding: 0 6px; font-size: 12.5px; text-shadow: var(--shadow-text); }
 .many .up-head { display: flex; }
 .up-head button { color: var(--ink-soft); transition: color var(--fast), opacity var(--fast); }
@@ -721,9 +721,12 @@ body.theme-light :is(.acard, .up-sheet, .ac-pill) { --accent-sage: #2f6b45; --ac
 .up-head button:not(.up-count) { opacity: 0; }
 .card-stack:is(:hover, :focus-within) .up-head button { opacity: 1; }
 .up-sheet {
-  background: var(--panel); border: 1px solid var(--line); border-radius: 20px; padding: 5px 0; overflow: hidden; animation: rise var(--slow) var(--ease);
+  background: var(--panel); border: 1px solid var(--line); border-radius: 20px; padding: 5px 0; overflow: auto; scrollbar-width: none; animation: rise var(--slow) var(--ease);
   backdrop-filter: blur(24px) saturate(1.25); -webkit-backdrop-filter: blur(24px) saturate(1.25); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 18px 44px rgba(0, 0, 0, 0.2);
 }
+/* The rows scroll inside the glass, which keeps its edge and hides them softly at the bottom */
+.up-sheet:has(.up:nth-child(3)) { min-height: 130px; }
+.up-sheet.more::after { content: ''; position: sticky; z-index: 2; bottom: -5px; display: block; height: 56px; margin-top: -56px; background: linear-gradient(to top, var(--panel-solid), transparent); pointer-events: none; }
 .up { padding: 11px 16px; }
 .up header { margin: 0; }
 .up-sheet .up { background: none; border: 0; border-radius: 0; backdrop-filter: none; -webkit-backdrop-filter: none; animation: none; }
