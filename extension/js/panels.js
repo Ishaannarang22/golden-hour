@@ -3,6 +3,7 @@
 // spot is kept on the bridge and wins over the agent's. place.js keeps them on screen and off the clock.
 import { data, mutate, on } from './store.js';
 import { h } from './ui.js';
+import { drag } from './panel.js';
 import { keyed, setChildren, cardEl } from './cards.js';
 import { isLive, nameOf, noRoom } from './frames.js';
 import { MARGIN, sizeOf, spotOf, boxOf, arrange, covers } from './place.js';
@@ -30,7 +31,7 @@ function panelEl(card, host) {
   el.classList.toggle('fixed', box.h != null);
   el.append(
     h('button', { class: 'pn-move', title: 'Drag to move. Double-click to put it back.', 'aria-label': `Move ${nameOf(card)}: arrow keys move it, with Shift they change its size` }),
-    h('div', { class: 'pn-size', title: 'Drag to resize', 'aria-hidden': 'true' }));
+    h('div', { class: 'gp-resize', title: 'Drag to resize', 'aria-hidden': 'true' }));
   return el;
 }
 
@@ -86,51 +87,35 @@ export function renderPanels(list) {
 function keep(id, box) {
   mutate((d) => { d.spots = { ...d.spots }; if (box) d.spots[id] = box; else delete d.spots[id]; }, { type: 'card.place', cardId: id, box });
 }
-function settle(id, r, sized) {
-  const box = { ...data.spots?.[id], ...(sized && { w: r.w, h: r.h }), ...boxOf(r, win()) };
+function settle(id, r, tall, sized) {
+  const box = { ...data.spots?.[id], ...(sized && { w: r.w, ...(r.h && { h: r.h }) }), ...boxOf({ ...r, h: tall }, win()) };
   // Put over the clock on purpose: then it stays there.
-  box.over = covers({ left: r.left, top: r.top, right: r.left + r.w, bottom: r.top + r.h }, middle()) || undefined;
+  box.over = covers({ left: r.left, top: r.top, right: r.left + r.w, bottom: r.top + tall }, middle()) || undefined;
   delete box.at;
   keep(id, box);
 }
 const within = (v, lo, hi) => Math.min(Math.max(v, lo), Math.max(lo, hi));
 function start(e, el, sizing) {
   if (e.button !== 0) return;
-  e.preventDefault();
   const { id } = el.dataset;
   const r = el.getBoundingClientRect();
-  const at = { left: r.left, top: r.top, w: r.width, h: r.height };
-  let moved = false;
+  const at = { left: r.left, top: r.top, w: r.width, h: el.classList.contains('fixed') ? r.height : null };   // no height: it fits its content
   held = id;
-  document.body.classList.add('moving-panel');   // frames would swallow the pointer
-  el.classList.add('held');
-  const move = (ev) => {
-    const [dx, dy] = [ev.clientX - e.clientX, ev.clientY - e.clientY];
-    if (!moved && Math.hypot(dx, dy) < 4) return;
-    moved = true;
+  drag(e, el, el, (dx, dy) => {
     if (sizing) {
       at.w = within(r.width + dx, 200, innerWidth - MARGIN - r.left);
-      at.h = within(r.height + dy, 80, innerHeight - MARGIN - r.top);
-      el.classList.add('fixed');
-      Object.assign(el.style, { width: `${at.w}px`, height: `${at.h}px` });
+      if (at.h || Math.abs(dy) > 8) at.h = within(r.height + dy, 80, innerHeight - MARGIN - r.top);
+      el.classList.toggle('fixed', !!at.h);
+      Object.assign(el.style, { width: `${at.w}px`, height: at.h ? `${at.h}px` : '' });
     } else {
       at.left = within(r.left + dx, MARGIN, innerWidth - MARGIN - r.width);
       at.top = within(r.top + dy, MARGIN, innerHeight - MARGIN - r.height);
       Object.assign(el.style, { left: `${at.left}px`, top: `${at.top}px` });
     }
-  };
-  const up = () => {
-    removeEventListener('pointermove', move);
-    removeEventListener('pointerup', up);
-    removeEventListener('pointercancel', up);
-    document.body.classList.remove('moving-panel');
-    el.classList.remove('held');
+  }, (moved) => {
     held = '';
-    if (moved) settle(id, at, sizing); else soon();
-  };
-  addEventListener('pointermove', move);
-  addEventListener('pointerup', up);
-  addEventListener('pointercancel', up);
+    if (moved) settle(id, at, el.offsetHeight, sizing); else soon();
+  });
 }
 
 export function initPanels(app, render) {
@@ -139,7 +124,7 @@ export function initPanels(app, render) {
   app.append(root);
   root.addEventListener('pointerdown', (e) => {
     const el = e.target.closest('.panel');
-    if (e.target.closest('.pn-size')) start(e, el, true);
+    if (e.target.closest('.gp-resize')) start(e, el, true);
     else if (e.target.closest('.pn-move') || (e.target.closest('header') && !e.target.closest('button'))) start(e, el, false);
   });
   root.addEventListener('dblclick', (e) => { if (e.target.closest('.pn-move, header') && !e.target.closest('.ac-x')) keep(e.target.closest('.panel').dataset.id, null); });
@@ -152,7 +137,7 @@ export function initPanels(app, render) {
     const [dx, dy] = by.map((n) => n * 24);
     const at = e.shiftKey ? { left: r.left, top: r.top, w: within(r.width + dx, 200, innerWidth - MARGIN - r.left), h: within(r.height + dy, 80, innerHeight - MARGIN - r.top) }
       : { left: within(r.left + dx, MARGIN, innerWidth - MARGIN - r.width), top: within(r.top + dy, MARGIN, innerHeight - MARGIN - r.height), w: r.width, h: r.height };
-    settle(el.dataset.id, at, e.shiftKey);
+    settle(el.dataset.id, at, at.h, e.shiftKey);
     root.querySelector(`[data-id="${CSS.escape(el.dataset.id)}"] .pn-move`)?.focus();
   });
   addEventListener('resize', soon);
