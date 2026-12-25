@@ -41,16 +41,17 @@ If the new tools only show up after a restart, ${shell ? 'use the commands for t
 `;
 }
 
-// `tools` lists every tool the agent key may call, for the commands form. `local` fills the tools form's Connect part.
-export function agentPrompt({ form, base = '', agentKey = '', tools = [], local = null }) {
+// `tools` lists every tool the agent key may call, for the commands form, which are called at `base` + `path` + name.
+// `local` fills the tools form's Connect part.
+export function agentPrompt({ form, base = '', path = '/api/tools/', agentKey = '', tools = [], local = null }) {
   if (!FORMS.includes(form)) throw new Error('form must be tools or commands');
   const commands = form === 'commands';
   if (commands && (!/^https?:\/\/\S+$/.test(base) || !agentKey)) throw new Error('The commands form needs the public address and the agent key');
-  const call = (name, body) => `curl -sS -X POST ${base}/api/tools/${name} -H ${shell(`Authorization: Bearer ${agentKey}`)} -H 'Content-Type: application/json' -d ${shell(JSON.stringify(body))}`;
+  const call = (name, body) => `curl -sS -X POST ${base}${path}${name} -H ${shell(`Authorization: Bearer ${agentKey}`)} -H 'Content-Type: application/json' -d ${shell(JSON.stringify(body))}`;
   const reach = commands
     ? `You reach it with these commands from your shell. Each one calls the Golden Hour tool it names. Change the JSON after -d to what you want to send (get_guide explains every field), keep it valid, and write any ' inside it as '\\'' for the shell.
 
-${COMMANDS.map(([what, name, body]) => `${what} (${name}):\n${call(name, body)}`).join('\n\n')}
+${COMMANDS.filter(([, name]) => !tools.length || tools.includes(name)).map(([what, name, body]) => `${what} (${name}):\n${call(name, body)}`).join('\n\n')}
 
 ${others(tools)}`
     : local ? `${connect(local)}Below, "call" means use the golden-hour tool of that name${local.shell ? ' (or its command)' : ''}.` : 'You reach it through the golden-hour tools you are connected to.';
