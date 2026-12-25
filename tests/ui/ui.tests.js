@@ -896,6 +896,130 @@ export const TESTS = [
     }
   }],
 
+  ['Small windows: whatever is under the greeting stays clear of the bus times, the calendar and the updates', async () => {
+    await clearCards();
+    await busPanel('cata', '511');
+    const store = await modules('store');
+    const { settings, saveSettings, replaceData } = store;
+    const was = structuredClone({ show: settings.show, below: settings.below, agenda: settings.agenda, calendar: settings.calendar, transit: settings.transit });
+    const goal = { text: 'Finish the first chapter of the long book', date: store.today(), done: false };
+    const top = { items: ['Review the launch plan', 'Finish the first chapter', 'Reply to the editor'].map((title, i) => ({ id: `t${i}`, title, why: i ? '' : 'Due Friday' })), at: Date.now(), source: 'claude' };
+    const UNDER = { goal: '.goal-row', top: '.top-card', search: '.big-search, .quick-links', events: '.events-mode .nu, .events-mode .below-hint' };
+    const seen = (sel) => $$(sel).filter((el) => el.getClientRects().length && getComputedStyle(el).opacity !== '0');
+    const check = (where, middle, sides) => {
+      for (const m of middle) {
+        const els = seen(m);
+        expect(els.length, `${where}: ${m} is there`);
+        for (const el of els) for (const s of sides) {
+          const all = d.createRange();   // text too wide for its box counts
+          all.selectNodeContents(el);
+          const [a, b] = [m === '#clock' ? all.getBoundingClientRect() : el.getBoundingClientRect(), rect(s)];
+          expect(b.width, `${where}: ${s} is there`);
+          expect(!overlaps(a, b), `${where}: ${m} (${Math.round(a.left)} to ${Math.round(a.right)}) runs under ${s} (${Math.round(b.left)} to ${Math.round(b.right)})`);
+        }
+      }
+    };
+    try {
+      for (const [size, w0, h0] of [['a day', null, null], ['a week', 756, 520]]) {
+        settings.agenda = { ...settings.agenda, x: null, y: null, scale: 1, w: w0, h: h0 };
+        saveSettings({ show: { transit: true, agenda: true, goal: true, greeting: true }, below: { launchpad: true, launchpadSource: 'links' }, calendar: { sources: [{ name: 'Test', url: 'https://calendar.google.com/calendar/ical/test/basic.ics', color: '#9cc3e6' }] } });
+        replaceData({ ...store.data, goal, top, cards: [card('s'), card('u')] });
+        await until(() => $('.card-stack .acard') && $('.agenda .ev, .agenda .tl-ev'), 'updates and events');
+        for (const width of [901, 1000, 1100, 1101, 1200, 1280]) {
+          frame.style.width = `${width}px`;
+          w.dispatchEvent(new w.Event('resize'));   // this page draws no frames, so it sends none itself
+          for (const mode of Object.keys(UNDER)) {
+            saveSettings({ below: { mode } });
+            await sleep(20);
+            d.getAnimations().filter((x) => x.effect?.getTiming().iterations !== Infinity).forEach((x) => x.finish());   // risen into place
+            check(`${mode} at ${width} with ${size}`, ['#clock', '#greeting', '.launchpad', ...UNDER[mode].split(', ').filter((s) => seen(s).length || !s.includes('hint'))], ['.transit', '.agenda', '.card-stack']);
+          }
+        }
+      }
+      // With one side taken, a small window gives the middle the rest of its width.
+      saveSettings({ show: { transit: false, agenda: false }, below: { mode: 'top' } });
+      frame.style.width = '1000px';
+      await sleep(20);
+      check('updates only', ['.top-card'], ['.card-stack']);
+      expect(rect('.top-card').width === 560, `and the top three keeps its size, got ${rect('.top-card').width}`);
+    } finally {
+      frame.style.width = '1440px';
+      w.dispatchEvent(new w.Event('resize'));
+      settings.agenda = was.agenda;
+      settings.calendar = was.calendar;
+      Object.assign(settings.transit, { ...was.transit, agency: null, stop: null });
+      saveSettings({ show: was.show, below: was.below });
+      replaceData({ ...store.data, goal: { text: '', date: '', done: false }, top: { items: [], at: 0, source: '' } });
+      await clearCards();
+    }
+  }],
+
+  ['Bookmarks and top sites: icons are asked for together with them, and a site without one shows its letter', async () => {
+    const { settings, saveSettings } = await modules('store');
+    const was = structuredClone({ linksOpts: settings.linksOpts, below: settings.below });
+    const sites = [{ title: 'Example', url: 'https://www.example.com/a' }, { title: 'Maps', url: 'https://maps.test/' }];
+    const asked = [];
+    let granted = ['bookmarks', 'topSites'];   // from before icons came from Chrome
+    let answer = false;
+    const quiet = { addListener() {} };
+    Object.assign(w.chrome, {
+      runtime: { ...w.chrome.runtime, id: 'test', getURL: (p) => `/missing${p}` },   // no icons: as without the permission
+      permissions: { contains: async ({ permissions }) => permissions.every((p) => granted.includes(p)), request: async ({ permissions }) => { asked.push(permissions.join()); if (answer) granted = [...granted, ...permissions]; return answer; } },
+      bookmarks: { onChanged: quiet, onCreated: quiet, onRemoved: quiet, getTree: async () => [{ children: [{ id: '1', children: [sites[0], { title: 'Trips', children: [sites[1]] }] }] }] },
+      topSites: { get: async () => sites },
+    });
+    const letters = (sel) => $$(`${sel} .site-letter`).map((el) => el.textContent).join('');
+    const whole = (sel) => !$$(`${sel} img`).some((img) => img.complete && !img.naturalWidth);
+    try {
+      (await modules('bookmarks')).initBookmarks();
+      saveSettings({ linksOpts: { bookmarksBar: true, topSitesFolder: true }, below: { launchpad: true, launchpadSource: 'top' } });
+      await until(() => letters('.bookmarks-bar') === 'emem' && whole('.bookmarks-bar'), 'a letter for each bookmark and top site');
+      await until(() => letters('.launchpad') === 'em' && whole('.launchpad'), 'and on the Launchpad');
+      expect(rect('.launchpad .site-letter').width === 36, 'as large as an icon');
+      expect(!asked.length, 'nothing is asked until it is turned on');
+      const flip = async (id, title, name) => {
+        const s = await section(id, title);
+        const input = $(`input[aria-label="${name}"]`, s?.querySelector ? s : d);
+        if (input.checked) { click(input); await sleep(20); }
+        click(input);
+        await sleep(40);
+        return input;
+      };
+      const bar = await flip('links', 'Links & Bookmarks', 'Show bookmarks bar');
+      expect(asked.join('|') === 'bookmarks,favicon', `both at once, got ${asked.join('|')}`);
+      expect(bar.checked && settings.linksOpts.bookmarksBar, 'without the icons the bar still shows');
+      answer = true;
+      await flip('links', 'Links & Bookmarks', 'Top sites folder');
+      expect(asked.at(-1) === 'topSites,favicon' && granted.includes('favicon'), 'the same for top sites');
+      granted = [];
+      answer = false;
+      const no = await flip('links', 'Links & Bookmarks', 'Show bookmarks bar');
+      expect(!no.checked && !settings.linksOpts.bookmarksBar, 'without the bookmarks themselves it stays off');
+    } finally {
+      saveSettings(was);
+      await load();
+      await until(() => $('.scene'), 'the dashboard again');
+    }
+  }],
+
+  ['Focus: the photo dims by its middle tones, and low performance does without the blending', async () => {
+    const { settings, saveSettings } = await modules('store');
+    const focus = await modules('focus');
+    const over = (sel) => w.getComputedStyle($(sel), '::after');
+    try {
+      focus.enter({ minutes: 25, intent: 'Write' });
+      await until(() => d.body.classList.contains('focus-mode'), 'focus');
+      settle();
+      expect(over('#bg').mixBlendMode === 'soft-light' && over('#bg').display === 'block' && over('#scrim').backgroundImage.includes('radial-gradient'), 'deeper tones, and a shade behind the timer');
+      saveSettings({ appearance: { ...settings.appearance, lowPerformance: true } });
+      expect(over('#bg').display === 'none' && over('#scrim').backgroundImage.includes('radial-gradient'), 'only the shade');
+    } finally {
+      saveSettings({ appearance: { ...settings.appearance, lowPerformance: false } });
+      focus.exit();
+      await until(() => !d.body.classList.contains('focus-mode'), 'out of focus');
+    }
+  }],
+
   ['Updates: urgent first, the newest open, the rest in a line each, and many fold into a summary', async () => {
     await clearCards();
     const store = await modules('store');

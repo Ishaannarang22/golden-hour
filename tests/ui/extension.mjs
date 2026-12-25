@@ -193,6 +193,24 @@ export async function runExtensionTests(CHROME) {
         expect(has.search === 'function' && has.offscreen && !has.bookmarks && !has.top, `got ${JSON.stringify(has)}`);
       }],
 
+      ['Extension: bookmarks granted before icons came from Chrome show a letter, never a broken image', async () => {
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gh-icons-'));
+        try {
+          fs.cpSync(EXT, dir, { recursive: true });
+          const file = path.join(dir, 'manifest.json');
+          const manifest = JSON.parse(fs.readFileSync(file, 'utf8'));
+          manifest.permissions.push('bookmarks', 'topSites');   // held already; the icons still have to be asked for
+          manifest.optional_permissions = ['favicon', 'tabs'];
+          fs.writeFileSync(file, JSON.stringify(manifest));
+          const { id } = await send('Extensions.loadUnpacked', { path: dir });
+          const c = await open(`chrome-extension://${id}/index.html`);
+          await c.eval(`chrome.bookmarks.create({ parentId: '1', title: 'Example', url: 'https://www.example.com/' })
+            .then(() => import('./js/store.js')).then((s) => s.saveSettings({ linksOpts: { ...s.settings.linksOpts, bookmarksBar: true } }))`);
+          await until(() => c.eval(`document.querySelector('.bookmarks-bar a.bm .site-letter')?.textContent === 'e' && !document.querySelector('.bookmarks-bar img')`), 'the letter in the bar');
+          await send('Target.closeTarget', { targetId: c.targetId });
+        } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+      }],
+
       ['Extension: signing in through Chrome’s own window, one tab asking for all, and signing out', () => signInTest({ send, open, until, expect, EXT })],
     ];
     const tabs = {};

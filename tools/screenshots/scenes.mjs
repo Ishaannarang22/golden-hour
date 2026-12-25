@@ -1,3 +1,5 @@
+import { PHOTOS } from '../../extension/js/photos.js';
+
 // The scenes of the store images. `storage`, `answers` and `then` run in the page, so each stands on its own.
 const pinned = (photo, more = {}) => ({
   name: 'Sam', clock24: false, mantras: { enabled: false }, weather: { units: 'f', place: { name: 'San Francisco', lat: 37.77, lon: -122.42 } },
@@ -103,16 +105,16 @@ export const SCENES = [
   },
   {
     name: 'focus', file: 'screenshot-4-focus', at: '2026-10-08T06:38:00-07:00',
-    storage: storage(pinned('okavango-delta-sunrise-april-2025-jpg', { show: { weather: false, calendar: false } }), { goal: goal('Finish the first chapter'), tasks: [task('a', 'Edit the opening page'), task('b', 'Send it to the editor')], focusLog }),
+    storage: storage(pinned('bodie-hills-26720476210-jpg', { show: { weather: false, calendar: false } }), { goal: goal('Finish the first chapter'), tasks: [task('a', 'Edit the opening page'), task('b', 'Send it to the editor')], focusLog }),
     then: `async () => { const f = await import('/extension/js/focus.js'); f.enter({ minutes: 25, intent: 'Finish the first chapter' }); await new Promise((r) => setTimeout(r, 600)); }`,
   },
   {
     name: 'connect', file: 'screenshot-5-connect', at: '2026-10-08T18:31:00-07:00',
-    storage: storage(pinned(null, { onboarding: { done: false, started: true, step: 4, agent: '' }, photos: { where: ['south-america'], motion: false } })),
+    storage: storage(pinned(null, { onboarding: { done: false, started: true, step: 4, agent: '' }, photos: { hidden: PHOTOS.map((p) => p.id).filter((id) => id !== 'diego-jimenez-2017-05-14-unsplash-jpg'), motion: false } })),
     then: `() => { window.__ghCloud.start({ signedIn: true, name: 'Sam' }); setTimeout(() => location.reload()); }`,
     last: `() => document.querySelector('[data-agent="claude"]').click()`,
   },
-  // The promo tiles: a photo, the name and, on the wide one, the dashboard as the first two images show it.
+  // The promo tiles: a photo, the name and, on the wide one, the picture of the agents' designs.
   { name: 'promo', file: 'promo-440x280', size: [440, 280], page: '/tools/screenshots/promo.html' },
   { name: 'marquee', file: 'promo-1400x560', size: [1400, 560], page: '/tools/screenshots/promo.html?wide' },
 ];

@@ -5,7 +5,7 @@ import { calendarState } from './events.js';
 import { nextUp, onMinute, paint, troubles } from './calview.js';
 import { openSettings } from './settings.js';
 import { buildTop } from './top.js';
-import { favicon, searchWeb } from './links.js';
+import { siteIcon, searchWeb } from './links.js';
 import { ownIcon } from './bookmarks.js';
 
 const MODES = [['goal', 'flag', 'Your #1 goal'], ['top', 'tasks', 'Top three'], ['search', 'search', 'Search & Links'], ['events', 'calendar', 'Next events']];
@@ -21,7 +21,7 @@ function buildSearch() {
   const input = h('input', { class: 'big-search', placeholder: 'Search the web', 'aria-label': 'Search' });
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter') searchWeb(input.value); });
   const links = h('div', { class: 'quick-links' }, ...settings.links.slice(0, 8).map((l) =>
-    h('a', { href: l.url, title: l.title, class: 'ql', target: settings.linksOpts.newTab ? '_blank' : '_self' }, h('img', { src: favicon(l.url), alt: '' }), h('span', {}, l.title))));
+    h('a', { href: l.url, title: l.title, class: 'ql', target: settings.linksOpts.newTab ? '_blank' : '_self' }, siteIcon(l.url), h('span', {}, l.title))));
   searchEl.replaceChildren(input, links);
 }
 
@@ -49,12 +49,12 @@ async function buildLaunchpad() {
   launchpad.hidden = !settings.below.launchpad;
   if (launchpad.hidden) return;
   let sites = settings.links;
-  let icon = favicon;
+  let icon;
   if (settings.below.launchpadSource !== 'links' && typeof chrome !== 'undefined' && chrome.topSites) {
     try { sites = (await chrome.topSites.get()).slice(0, 8); icon = ownIcon; } catch { /* fall back to Links */ }
   }
   launchpad.replaceChildren(...sites.slice(0, 8).map((s) =>
-    h('a', { class: 'lp', href: s.url, title: s.title }, h('img', { src: icon(s.url), alt: '' }), h('span', {}, s.title))));
+    h('a', { class: 'lp', href: s.url, title: s.title }, siteIcon(s.url, icon), h('span', {}, s.title))));
 }
 
 export function initBelow() {

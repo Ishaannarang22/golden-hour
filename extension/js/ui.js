@@ -132,7 +132,7 @@ export function toggleOpen(el) { setOpen(el, !isPanelOpen(el)); }
 export async function ensurePermission(...permissions) {
   if (typeof chrome === 'undefined' || !chrome.permissions) return true;
   if (await chrome.permissions.contains({ permissions })) return true;
-  return chrome.permissions.request({ permissions }).catch(() => false);
+  return (await chrome.permissions.request({ permissions }).catch(() => false)) || chrome.permissions.contains({ permissions: permissions.slice(0, 1) });
 }
 
 export function escapeHtml(s) {

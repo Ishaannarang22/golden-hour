@@ -242,7 +242,5 @@ body.theme-light .cal-colors .on { box-shadow: 0 0 0 2px #f4f2ee, 0 0 0 4px curr
 /* Clear of the agent's cards under it, and never wider than the room a view leaves */
 body:has(.card-stack .acard) .agenda:not(.placed) .gp-card { max-height: calc((66vh - 196px) / var(--zoom, 1)); }
 body.view-on .agenda:not(.placed) .gp-card { max-width: 320px; }
-/* A week in its usual spot: the middle of the page moves over */
-body.cal-aside:not(.downtime, .view-on, .focus-mode.focus-hide-calendar) .region.center { margin-right: var(--cal-room); }
-body.cal-aside:not(.downtime, .view-on, .focus-mode) .clock { font-size: min(calc((100vw - var(--cal-room)) * 0.33), 15vw, 210px); }
-body.cal-aside .region.center :is(.goal-input, .top-card, .below) { max-width: calc(100vw - var(--cal-room) - 64px); }
+/* A week in its usual spot: the middle of the page moves over (agenda.js) */
+body.cal-aside:not(.downtime, .view-on, .focus-hide-calendar) { --left: var(--bus-room); --right: var(--cal-room); }

@@ -82,8 +82,21 @@ const step = (dir) => () => {
 };
 
 // ---------- drawing ----------
+// A wide panel in its usual spot takes the right side of the page, and the middle moves over for it. Without room for
+// that, next to the bus times if they are there, the panel is as narrow as the others (app.css).
+function moveAside() {
+  const { x, w, scale } = settings.agenda;
+  const room = w * (scale || 1) + 14;
+  const bus = settings.show.transit && settings.transit.x == null ? 332 : 0;
+  const aside = x == null && w >= WIDE && innerWidth - 52 - room - bus >= 428;
+  document.body.classList.toggle('cal-aside', aside);
+  if (!aside) return;
+  document.body.style.setProperty('--cal-room', `${room}px`);
+  document.body.style.setProperty('--bus-room', `${bus}px`);
+}
 function draw() {
   if (!settings.show.agenda) { document.body.classList.remove('cal-aside'); return; }
+  moveAside();
   const now = Date.now();
   const { connected, loadedAt } = calendarState();
   const view = connected ? agendaView() : 'connect';
@@ -119,11 +132,6 @@ function draw() {
   titleEl.firstChild.textContent = title;
   paint(sumEl, [h('span', {}, sum), mark && joinNow(now)].filter((x) => x && x.textContent));
   navEl.firstChild.hidden = day == null;
-  // A wide panel in its usual spot takes the right side of the page, and the middle moves over for it if it still fits.
-  const room = panel.offsetWidth + 26;
-  const aside = view === 'week' && settings.agenda.x == null && innerWidth - room >= 480;
-  document.body.classList.toggle('cal-aside', aside);
-  if (aside) document.body.style.setProperty('--cal-room', `${room}px`);
   if (nodes) {
     const at = bodyEl.querySelector('.tl-scroll')?.scrollTop;
     const changed = paint(bodyEl, [...(connected ? troubles(openSettings) : []), ...nodes]);
@@ -173,5 +181,6 @@ export function initAgenda() {
   on('events', () => { draw(); tick(); if (overKey === 'date') month.render(); });
   on('settings', () => queueMicrotask(draw));   // once the panel has its new size
   onMinute(draw);
+  addEventListener('resize', draw);
   draw();
 }

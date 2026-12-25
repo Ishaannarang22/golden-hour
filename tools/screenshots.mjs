@@ -4,6 +4,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { PHOTOS } from '../extension/js/photos.js';
 import { devtools } from '../tests/ui/extension.mjs';
 import { serve } from '../tests/ui/serve.mjs';
 import { SCENES } from './screenshots/scenes.mjs';
@@ -24,6 +25,14 @@ const prepare = (scene) => `(() => {
   localStorage.clear();
   for (const [k, v] of Object.entries((${scene.storage || '() => ({})'})())) localStorage.setItem(k, JSON.stringify(v));
 })()`;
+
+// Only photos nobody has to be credited for, read from what the page really shows.
+const FREE = ['CC0', 'Public domain'];
+const shown = `[...document.querySelectorAll('.bg-layer.show, .ob-photo.show, body')].map((el) => getComputedStyle(el).backgroundImage).filter((x) => x.startsWith('url'))`;
+function checkPhotos(name, urls) {
+  const photos = urls.map((u) => PHOTOS.find((p) => [p.src, p.preview].some((x) => u.includes(x.split('?')[0].split('/').slice(-3, -1).join('/')))));
+  if (!photos.length || photos.some((p) => !FREE.includes(p?.license))) throw new Error(`${name}: store images need CC0 or public domain photos, got ${photos.map((p) => (p ? `${p.id} (${p.license})` : 'an unknown one')).join(', ') || 'none'}`);
+}
 
 const server = await serve(0);
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'gh-shot-'));
@@ -50,6 +59,7 @@ try {
     if (scene.then) await run(`(${scene.then})()`);
     await sleep(scene.wait || 5000);
     if (scene.last) { await run(`(${scene.last})()`); await sleep(2500); }
+    checkPhotos(scene.name, await run(shown));
     const { data } = await send('Page.captureScreenshot', { format: 'png' }, sessionId);
     const out = path.resolve('store', `${scene.file}.png`);
     fs.writeFileSync(out, Buffer.from(data, 'base64'));
