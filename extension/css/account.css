@@ -120,6 +120,8 @@ body.theme-light .cn-error { color: #b3261e; }
 body.theme-light .ob-say .cn-error { color: #ffcbc4; }
 body.theme-light .cn-beacon { background: #c48c28; }
 body.theme-light .cn-beacon::after { border-color: #c48c28; }
+body.theme-light .ac-state:is([data-kind='wait'], [data-kind='warn']) .ac-dot { background: #c48c28; }
+body.theme-light .ac-dot, body.theme-light .ob-live.arrived .ob-beacon { background: #2f9a5b; }
 body.theme-light .ob-btn.strong { background: #1d1f1e; color: #fff; }
 body.theme-light :is(.cn-row, .cn-copy, .cn-move, .cn-steps, .ac-you, .ac-rest) .btn:not(.primary, .danger) { background: rgba(0, 0, 0, 0.07); }
 
