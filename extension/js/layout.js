@@ -2,6 +2,7 @@
 // Shared by core/ (to check an agent's request) and the dashboard (to check it again before applying it).
 // Anything private or risky stays out: the bridge token, calendar links, Spotify, the site blocker list, custom UI cards.
 // Pure: no DOM, so core/ can import it.
+import { PRESETS, OWN_ID, migrateTransit } from './transit/agencies.js';
 
 const bool = (about) => ({ type: 'boolean', about });
 const pick = (values, about) => ({ type: 'enum', values, about });
@@ -11,7 +12,7 @@ const spot = (about) => ({ type: 'spot', about });   // 0 to 1 across or down th
 const SHOW = {
   links: 'Links menu (top left)', focusButton: 'Focus button', search: 'Search box', weather: 'Weather', focusStat: 'Minutes focused today',
   greeting: 'Greeting', goal: 'Area under the greeting', quote: 'Quote', todo: 'Tasks button', calendar: 'Next event (top right)',
-  sounds: 'Sounds button', notes: 'Notes button', widgets: 'Clocks, countdowns and metrics', transit: 'Bus times panel (CATA, State College)',
+  sounds: 'Sounds button', notes: 'Notes button', widgets: 'Clocks, countdowns and metrics', transit: 'Bus times panel',
   agenda: 'Calendar panel',
 };
 
@@ -39,7 +40,9 @@ export const LAYOUT = {
   'agenda.x': spot('Calendar panel: left edge'),
   'agenda.y': spot('Calendar panel: top edge'),
   'agenda.scale': num(0.75, 1.6, 'Calendar panel size'),
-  'transit.stop': { type: 'integer', min: 1, max: 999999, about: 'Bus stop id. Find one with find_bus_stops' },
+  // Only which agency and stop. Adding an agency, its address and its key stay with the person, in Settings > Bus.
+  'transit.agency': { type: 'agency', about: 'Transit agency for the bus panel. "agent" shows departures you send yourself' },
+  'transit.stop': { type: 'stop', about: 'Stop id at that agency. Find one with find_bus_stops' },
   'transit.x': spot('Bus panel: left edge'),
   'transit.y': spot('Bus panel: top edge'),
   'transit.scale': num(0.75, 1.6, 'Bus panel size'),
@@ -63,6 +66,8 @@ function fits(spec, v) {
     case 'string': return typeof v === 'string' && v.length <= spec.max && VISIBLE.test(v);
     case 'number': return typeof v === 'number' && v >= spec.min && v <= spec.max;
     case 'integer': return Number.isInteger(v) && v >= spec.min && v <= spec.max;
+    case 'agency': return v === 'agent' || PRESETS.some((a) => a.id === v) || (typeof v === 'string' && OWN_ID.test(v));
+    case 'stop': return Number.isInteger(v) ? v > 0 : typeof v === 'string' && v.length <= 100 && VISIBLE.test(v);   // a number is a CATA stop, from before other agencies
     case 'spot': return v === null || (typeof v === 'number' && v >= 0 && v <= 1);
     default: return false;
   }
@@ -86,6 +91,8 @@ export function describe(spec) {
   switch (spec.type) {
     case 'enum': return `one of ${spec.values.join(', ')}`;
     case 'number': case 'integer': return `${spec.type === 'integer' ? 'a whole number' : 'a number'} from ${spec.min} to ${spec.max}`;
+    case 'agency': return `one of agent, ${PRESETS.map((a) => a.id).join(', ')}, or an agency the person added (my-...)`;
+    case 'stop': return 'a stop id, as text';
     case 'spot': return 'a number from 0 to 1, or null for the default spot';
     case 'string': return `text of 1 to ${spec.max} characters, not blank`;
     default: return 'true or false';
@@ -94,11 +101,16 @@ export function describe(spec) {
 
 const get = (obj, key) => key.split('.').reduce((o, k) => o?.[k], obj);
 export function applyChanges(settings, changes) {
+  const was = settings.transit?.agency;
   for (const [key, v] of Object.entries(changes)) {
     const parts = key.split('.');
     const last = parts.pop();
     const parent = parts.reduce((o, k) => (o[k] ??= {}), settings);
     parent[last] = v;
   }
+  const t = settings.transit;
+  if (!t) return;
+  if (t.agency !== was && !('transit.stop' in changes)) t.stop = null;   // the old stop belongs to the old agency
+  migrateTransit(t);
 }
 export const currentLayout = (settings) => Object.fromEntries(Object.keys(LAYOUT).map((k) => [k, get(settings, k) ?? null]));

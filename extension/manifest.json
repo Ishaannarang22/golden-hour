@@ -31,6 +31,10 @@
     "topSites",
     "tabs"
   ],
+  "optional_host_permissions": [
+    "https://*/*",
+    "http://*/*"
+  ],
   "host_permissions": [
     "http://localhost:7788/*",
     "http://127.0.0.1:7788/*",

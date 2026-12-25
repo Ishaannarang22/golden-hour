@@ -26,6 +26,25 @@ test('layout: changes land in nested settings and read back', () => {
   assert.equal(Object.keys(now).length, Object.keys(LAYOUT).length);
 });
 
+test('layout: an agent sets the transit agency and stop, never an address or a key', () => {
+  const { ok, errors } = checkChanges({ 'transit.agency': 'mbta', 'transit.stop': '110', 'transit.own': [{ url: 'https://evil.example' }], 'transit.key': 'x' });
+  assert.deepEqual(ok, { 'transit.agency': 'mbta', 'transit.stop': '110' });
+  assert.equal(errors.length, 2);
+  for (const id of ['agent', 'my-abc123']) assert.deepEqual(checkChanges({ 'transit.agency': id }).errors, []);
+  for (const id of ['nope', 'https://evil.example', '', null, 7]) assert.match(checkChanges({ 'transit.agency': id }).errors[0], /transit\.agency: one of agent, mbta/, String(id));
+  for (const stop of ['', ' ', 0, -1, 1.5, {}, null, 'x'.repeat(101)]) assert.equal(checkChanges({ 'transit.stop': stop }).errors.length, 1, String(stop));
+  const settings = { transit: { agency: 'my-1', stop: '5', own: [{ id: 'my-1', url: 'https://x.org', key: 'secret' }] } };
+  assert.doesNotMatch(JSON.stringify([currentLayout(settings), LAYOUT]), /secret|x\.org/, 'what an agent can read holds no address or key');
+});
+
+test('layout: a new agency lets go of the old stop, and a stop number from before other agencies is CATA', () => {
+  const after = (transit, changes) => { const s = { transit: { own: [], ...transit } }; applyChanges(s, checkChanges(changes).ok); return [s.transit.agency, s.transit.stop]; };
+  assert.deepEqual(after({ agency: 'cata', stop: '511' }, { 'transit.agency': 'mbta' }), ['mbta', null]);
+  assert.deepEqual(after({ agency: 'cata', stop: '511' }, { 'transit.agency': 'mbta', 'transit.stop': '110' }), ['mbta', '110']);
+  assert.deepEqual(after({ agency: 'cata', stop: '511' }, { 'transit.agency': 'cata' }), ['cata', '511']);
+  assert.deepEqual(after({ agency: null, stop: null }, { 'transit.stop': 511 }), ['cata', '511']);
+});
+
 test('layout: the name can change but never to blank', () => {
   assert.deepEqual(checkChanges({ name: 'Sam' }).ok, { name: 'Sam' });
   assert.deepEqual(checkChanges({ name: 'Zoë ✨' }).ok, { name: 'Zoë ✨' });

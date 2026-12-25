@@ -26,7 +26,7 @@ WHAT YOU GET
 - Focus mode: a ring timer with breaks, focus stats, mantras, a site blocker and tab stash
 - Soundscapes made in your browser (rain, ocean, forest, campfire, white noise and more), or your own Spotify playlists
 - Weather, your calendar (Google, Outlook, iCloud), world clocks, countdowns, metrics and notes
-- Glass panels you can move and resize: your next events, and live CATA bus times in State College
+- Glass panels you can move and resize: your next events, and the next buses from your stop, for transit agencies around the world
 - Make it yours: light or dark theme, 8 font styles, your own photos, quotes and mantras
 - Balance mode hides work features outside your work hours
 
@@ -48,7 +48,7 @@ Golden Hour replaces the new tab page with a calm personal dashboard (clock, dai
 | --- | --- |
 | New tab override | The extension's single purpose is a new tab dashboard. |
 | `storage` | Back up the user's settings and tasks in extension storage so they survive cleared site data. |
-| `geolocation` | Show local weather. Users can type a city instead. |
+| `geolocation` | Show local weather, and list transit stops nearby when the user clicks Near me. Users can type a city or stop name instead. |
 | `alarms` | End the focus site blocker when the timer finishes, even if the new tab is closed. |
 | `notifications` | Tell the user a focus session or break has ended while they are in another tab. |
 | `identity` | Sign in to Spotify with Chrome's secure sign-in window (OAuth with PKCE) when the user chooses to. |
@@ -57,6 +57,7 @@ Golden Hour replaces the new tab page with a calm personal dashboard (clock, dai
 | `tabs` (optional) | Stash open tabs during focus mode and restore them later, only when the user clicks Stash. |
 | `offscreen` | Play the soundscapes the user starts (rain, ocean and the like, made on the fly with Web Audio) in an offscreen document, so they keep playing when the new tab reloads. It only plays audio, and closes when the sound stops or the tab that started it closes. |
 | `declarativeNetRequest` | Block sites the user lists, only during focus sessions they start and only when they turn the blocker on. Rules are removed when the session ends. |
+| Optional hosts: `https://*/*`, `http://*/*` | Read bus times from the transit agency the user picks or adds. Agencies publish their timetables on their own sites, so the address can't be known in advance. Nothing is granted at install: Chrome asks for that one agency's address when the user picks it, never for all sites. |
 | Host: `localhost:7788`, `127.0.0.1:7788` | Talk to the optional bridge the user runs on their own computer. |
 | Host: `api.open-meteo.com`, `geocoding-api.open-meteo.com` | Weather and city search. |
 | Host: `calendar.google.com`, `outlook.office365.com`, `outlook.live.com`, `*.icloud.com` | Read the private calendar links the user adds. |
@@ -68,7 +69,7 @@ No remotely hosted code. All extension scripts ship in the package. Cards create
 
 ## Data usage disclosures (Privacy practices tab)
 
-- Collects: **Location** (approximate, only to fetch weather; sent to Open-Meteo, not to the developer). Nothing else is collected by the developer.
+- Collects: **Location** (approximate, to fetch weather and, only when the user clicks Near me, to list transit stops; sent to Open-Meteo or the user's transit agency, not to the developer). Nothing else is collected by the developer.
 - Not sold, not used for unrelated purposes, not used for creditworthiness.
 - Privacy policy URL: https://gist.github.com/Ishaannarang22/60ef565f4714fb3bcf8701eb0a73251b (a public copy of `PRIVACY.md`; update the gist whenever the policy changes).
 

@@ -24,7 +24,7 @@ async function realDatabase(url) {
   return { ...db, async close() { await db.close(); await admin.exec(`drop database ${name} with (force)`); await admin.close(); } };
 }
 
-export async function start({ env = {}, keys = true, readCalendar } = {}) {
+export async function start({ env = {}, keys = true, readCalendar, stops } = {}) {
   const db = process.env.TEST_DATABASE_URL ? await realDatabase(process.env.TEST_DATABASE_URL) : pgliteDb(new PGlite());
   await migrate(db);
   const config = readConfig({
@@ -33,7 +33,7 @@ export async function start({ env = {}, keys = true, readCalendar } = {}) {
   });
   const neon = await fakeNeon({ mcpUrl: config.mcpUrl, origin: ORIGIN });
   const waiting = [];
-  const app = createApp({ db, config, fetch: neon.fetch, later: (p) => waiting.push(p), readCalendar });
+  const app = createApp({ db, config, fetch: neon.fetch, later: (p) => waiting.push(p), readCalendar, stops });
   let address = 1;
 
   async function call(method, path, { token, origin, cookie, body, headers = {}, ip, raw } = {}) {
