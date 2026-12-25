@@ -2,7 +2,7 @@
   "name": "golden-hour",
   "version": "1.0.0",
   "private": true,
-  "description": "A calm California new tab for Chrome, with a bridge your AI agents can use.",
+  "description": "A calm new tab for Chrome with photos from around the world, which your own AI agents can fill.",
   "type": "module",
   "scripts": {
     "test": "node --test 'tests/unit/*.test.mjs' && node tests/ui/run.mjs",

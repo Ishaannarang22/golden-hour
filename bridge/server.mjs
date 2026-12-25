@@ -3,7 +3,7 @@
 //
 //   node bridge/server.mjs            REST + MCP over HTTP on http://localhost:7788
 //   node bridge/server.mjs --tunnel   also opens a public HTTPS URL via cloudflared (for ChatGPT)
-//   node bridge/server.mjs --stdio    MCP over stdio (for the ChatGPT app, Claude Desktop, Claude Code, Friday)
+//   node bridge/server.mjs --stdio    MCP over stdio (for the ChatGPT app, Claude Desktop, Claude Code)
 //   node bridge/server.mjs --install  keep the bridge running in the background on this Mac (--uninstall to stop)
 //                                     add --public when it has a public address: every request then needs the token
 //   node bridge/server.mjs --dot URL  print the prompt that hands your screen to a cloud agent (your Dot) at that public address

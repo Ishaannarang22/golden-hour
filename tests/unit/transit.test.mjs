@@ -193,7 +193,7 @@ test('errors read as plain sentences and never show the address or key', async (
 const iso = (m) => new Date(now + m * min).toISOString();
 test('agent departures: tidied, sorted, and what is wrong is said', () => {
   const { value, errors } = checkTransit({
-    title: 'Maple City', stop: ' Main  St ', source: 'Friday', extra: '<b>', departures: [
+    title: 'Maple City', stop: ' Main  St ', source: 'Dot', extra: '<b>', departures: [
       { id: 'b', route: 10, headsign: 'Harbor', at: iso(20), scheduled: iso(18), live: true, color: 'FF6600' },
       { id: 'a', route: '10', headsign: 'Depot', at: '2026-12-01T19:35:00-05:00' },
       { id: 'a', route: '11', headsign: 'Twice', at: iso(30) },
@@ -204,7 +204,7 @@ test('agent departures: tidied, sorted, and what is wrong is said', () => {
       null,
     ],
   }, { now });
-  assert.deepEqual(value, { title: 'Maple City', stop: 'Main St', source: 'Friday', updatedAt: now, departures: [
+  assert.deepEqual(value, { title: 'Maple City', stop: 'Main St', source: 'Dot', updatedAt: now, departures: [
     { id: 'a', route: '10', headsign: 'Depot', at: iso(5) },
     { id: 'b', route: '10', headsign: 'Harbor', at: iso(20), scheduled: iso(18), live: true, color: '#ff6600' },
     { id: `13:Bad color:${now + 40 * min}`, route: '13', headsign: 'Bad color', at: iso(40) },
@@ -216,7 +216,7 @@ test('agent departures: tidied, sorted, and what is wrong is said', () => {
 
 test('agent departures: nothing usable, an empty list, limits and who sent it', () => {
   for (const bad of [null, 'x', [], {}, { departures: 'soon' }]) assert.equal(checkTransit(bad).value, null);
-  assert.deepEqual(checkTransit({ departures: [] }, { now, source: 'Friday' }), { value: { title: '', stop: '', departures: [], updatedAt: now, source: 'Friday' }, errors: [] });
+  assert.deepEqual(checkTransit({ departures: [] }, { now, source: 'Dot' }), { value: { title: '', stop: '', departures: [], updatedAt: now, source: 'Dot' }, errors: [] });
   const many = checkTransit({ departures: Array.from({ length: 99 }, (_, i) => ({ id: i, route: '1', at: iso(i) })) }, { now });
   assert.equal(many.value.departures.length, MAX_DEPARTURES);
   assert.equal(checkTransit({ departures: [], updatedAt: now + 9e9 }, { now }).value.updatedAt, now, 'never from the future');
@@ -227,9 +227,9 @@ test('agent provider: the same shape as any other, with how old it is', async ()
   let data = { transit: NO_TRANSIT };
   const p = agentProvider(() => data.transit);
   assert.deepEqual((await p.departures()).at, 0, 'nothing sent yet');
-  data = { transit: { stop: 'Main St', source: 'Friday', updatedAt: at - 5 * min, departures: [{ id: 'x', route: '10', headsign: 'Harbor', at: new Date(at + 9 * min).toISOString(), scheduled: new Date(at + 5 * min).toISOString(), live: true }] } };
+  data = { transit: { stop: 'Main St', source: 'Dot', updatedAt: at - 5 * min, departures: [{ id: 'x', route: '10', headsign: 'Harbor', at: new Date(at + 9 * min).toISOString(), scheduled: new Date(at + 5 * min).toISOString(), live: true }] } };
   const r = await p.departures();
-  assert.deepEqual([r.at, r.source, r.live, r.list[0].lateMin], [at - 5 * min, 'Friday', true, 4]);
+  assert.deepEqual([r.at, r.source, r.live, r.list[0].lateMin], [at - 5 * min, 'Dot', true, 4]);
   assert.deepEqual(Object.keys(r.list[0]).sort(), SHAPE);
   assert.equal((await p.stop()).stop.name, 'Main St');
 });

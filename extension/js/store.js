@@ -1,12 +1,18 @@
 // Settings (local to this browser) and dashboard data (tasks, focus), with a tiny event bus.
 import { migrateTransit } from './transit/agencies.js';
 import { NO_TRANSIT } from './transit/agent.js';
+import { migratePhotos } from './photochoice.js';
 
 const PREFIX = 'gh.';
 
+// Units and the clock start the way this browser's language writes them.
+const language = globalThis.navigator?.language || 'en-US';
+const fahrenheit = ['US', 'BS', 'BZ', 'FM', 'KY', 'LR', 'MH', 'PW'].includes(new Intl.Locale(language).maximize().region);
+const clock24 = !new Intl.DateTimeFormat(language, { hour: 'numeric' }).resolvedOptions().hour12;
+
 export const DEFAULT_SETTINGS = {
   name: '',
-  clock24: false,
+  clock24,
   showSeconds: false,
   showAmPm: false,
   clockStyle: 'digital',         // 'digital' | 'percent' | 'analog'
@@ -19,8 +25,8 @@ export const DEFAULT_SETTINGS = {
   },
   photos: {
     frequency: 'daily',            // 'tab' | 'hourly' | 'daily'
-    region: 'both',                // 'both' | 'ca' (California) | 'pa' (Pennsylvania)
-    off: [],                       // places switched off in Settings > Photos
+    where: [],                     // parts of the world (ids in photochoice.js); empty is all of them
+    what: [],                      // kinds of scene, the same way
     favoritesOnly: false,
     favorites: [],
     hidden: [],
@@ -37,7 +43,7 @@ export const DEFAULT_SETTINGS = {
     mantras: true,
     stashes: [],
   },
-  weather: { units: 'f', place: null },   // place: {name, lat, lon} or null for auto
+  weather: { units: fahrenheit ? 'f' : 'c', place: null },   // place: {name, lat, lon} or null for auto
   calendar: { sources: [] },               // [{name, url, color}]
   bridge: { url: 'http://localhost:7788', token: '', enabled: false },
   agents: { allowHtml: true, hidden: [] },
@@ -127,12 +133,8 @@ function merge(base, extra) {
 }
 
 export const settings = merge(DEFAULT_SETTINGS, read('settings', {}));
-// Older versions stored the places that were on; store the ones that are off so new places start on.
-if (Array.isArray(settings.photos.categories)) {
-  const was = settings.photos.categories;
-  settings.photos.off = ['parks', 'waterfalls', 'greenery', 'goldengate', 'sf', 'wine', 'coast', 'lakes', 'socal', 'desert', 'mine'].filter((id) => !was.includes(id));
-  delete settings.photos.categories;
-}
+// Photos used to come from one or two states: that choice keeps working.
+migratePhotos(settings.photos);
 // Before other agencies existed only a CATA stop number was saved: that stop keeps working.
 migrateTransit(settings.transit);
 localStorage.removeItem('gh.cata');

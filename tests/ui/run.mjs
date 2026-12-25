@@ -30,7 +30,7 @@ async function runPart(n, again = false) {
   const url = `http://127.0.0.1:${server.address().port}/tests/ui/runner.html?part=${n}/${parts}`;
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'gh-chrome-'));
   const chrome = spawn(CHROME, ['--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', `--user-data-dir=${profile}`,
-    '--autoplay-policy=no-user-gesture-required', '--window-size=1440,900', '--virtual-time-budget=300000',
+    '--autoplay-policy=no-user-gesture-required', '--window-size=1440,900', '--virtual-time-budget=300000', '--accept-lang=en-US',
     ...(process.env.CI ? ['--no-sandbox'] : []),   // CI runners block Chrome's sandbox
     '--dump-dom', url], { stdio: ['ignore', 'pipe', 'ignore'] });
   let html = '';

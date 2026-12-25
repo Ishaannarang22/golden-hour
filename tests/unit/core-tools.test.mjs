@@ -34,7 +34,7 @@ test('every listed tool is handled', async () => {
 });
 
 test('who is calling', () => {
-  assert.deepEqual(['openai-mcp', 'codex-mcp-client', 'claude-ai', 'Friday', 'curl'].map(sourceFor), ['chatgpt', 'chatgpt', 'claude', 'friday', 'ai']);
+  assert.deepEqual(['openai-mcp', 'codex-mcp-client', 'claude-ai', 'Dot', 'curl'].map(sourceFor), ['chatgpt', 'chatgpt', 'claude', 'ai', 'ai']);
   assert.deepEqual(['openai-mcp', 'claude-ai', 'Dot', ''].map(displayAgent), ['ChatGPT', 'Claude', 'Dot', 'Agent']);
   assert.deepEqual(caller('claude-ai'), { agent: 'Claude', source: 'claude' });
 });
@@ -79,7 +79,7 @@ test('cards and views say whether they are on screen, in the person\'s time', as
   assert.equal(await callTool('clear_view', {}, c), 'No view is showing.');
   c.tabs = 0;
   assert.match(await callTool('put_card', { card: { id: 'a' } }, c), /^Updated .* No tab is open; the user will see it on their next new tab\.$/);
-  await callTool('put_card', { card: { id: 'b', agent: 'Tester' } }, { ...c, agent: 'Friday' });
+  await callTool('put_card', { card: { id: 'b', agent: 'Tester' } }, { ...c, agent: 'Dot' });
   assert.deepEqual(JSON.parse(await callTool('list_cards', { mine: true }, c)).map((x) => x.id), ['a'], 'mine goes by who put it, not the name it shows');
 });
 
@@ -113,7 +113,7 @@ test('find_bus_stops asks the host, for the agency given or the one the person h
 });
 
 test('set_departures: checked, stamped with who and when, and sent to dashboards without the ones that left', async () => {
-  const ctx = host({ client: 'Friday' });
+  const ctx = host({ client: 'Dot' });
   const at = (min) => new Date(Date.now() + min * 60_000).toISOString();
   const before = publicState(ctx.state).transit;
   assert.deepEqual(before, { title: '', stop: '', departures: [], updatedAt: 0, source: '' });
@@ -123,7 +123,7 @@ test('set_departures: checked, stamped with who and when, and sent to dashboards
   ] }, ctx);
   assert.match(said, /^Saved 2 departures\. The bus panel may not be showing them: .*Skipped: departure 4: at must be an ISO time/);
   const { transit } = publicState(ctx.state);
-  assert.deepEqual([transit.title, transit.stop, transit.source, transit.departures.map((d) => d.id)], ['Maple City', 'Main St', 'Friday', ['a', 'b']]);
+  assert.deepEqual([transit.title, transit.stop, transit.source, transit.departures.map((d) => d.id)], ['Maple City', 'Main St', 'Dot', ['a', 'b']]);
   assert.ok(Date.now() - transit.updatedAt < 5000 && ctx.commits === 1);
 
   // Nothing usable changes nothing, an empty list clears.

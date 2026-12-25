@@ -38,14 +38,16 @@ function visible() {
   return data.tasks.filter((t) => t.list === view && !t.done);
 }
 
-const SOURCE_LABEL = { chatgpt: 'ChatGPT', claude: 'Claude', friday: 'Friday', ai: 'AI' };
+// Who added a task. Any other agent, also one saved by an older version, is just AI.
+const sourceLabel = (source) => (!source || source === 'you' ? '' : { chatgpt: 'ChatGPT', claude: 'Claude' }[source] || 'AI');
 
 function row(t) {
   const check = h('button', { class: `check ${t.done ? 'on' : ''}`, 'aria-label': 'Toggle done' }, iconEl('check'));
   const text = h('span', { class: 't' }, t.title);
+  const from = sourceLabel(t.source);
   const el = h('div', { class: `task ${t.done ? 'done' : ''}`, draggable: view !== 'done' ? 'true' : false, 'data-id': t.id },
     check, text,
-    SOURCE_LABEL[t.source] && h('span', { class: 'src', title: `Added by ${SOURCE_LABEL[t.source]}` }, SOURCE_LABEL[t.source]),
+    from && h('span', { class: 'src', title: `Added by ${from}` }, from),
     h('button', { class: 'icon-btn x', title: 'Delete', onclick: () => leave(el, () => deleteTask(t.id)) }, iconEl('close')),
   );
   check.addEventListener('click', () => {

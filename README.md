@@ -1,6 +1,6 @@
 # Golden Hour
 
-A calm new-tab dashboard for Chrome, built around vivid photography of California and Pennsylvania (pick one state or both). Big Playfair Display clock, a daily main goal, tasks, a focus timer with soundscapes, weather and your calendar. It works on its own, with no account. Sign in and ChatGPT, Claude or any other agent can read and update it, and your own agent can keep it useful through your day: a morning update when you start, your work board during the day, a wrap-up in the evening. The dashboard never thinks for itself; your agent decides what it shows and when.
+A calm new-tab dashboard for Chrome, built around vivid photos from around the world. Big Playfair Display clock, a daily main goal, tasks, a focus timer with soundscapes, weather and your calendar. It works on its own, with no account. Sign in and ChatGPT, Claude or any other agent can read and update it, and your own agent can keep it useful through your day: a morning update when you start, your work board during the day, a wrap-up in the evening. The dashboard never thinks for itself; your agent decides what it shows and when.
 
 ## What's on the screen
 
@@ -54,7 +54,9 @@ It counts down to the second, marks what is tracked live and how late it is, and
 
 ## Photos
 
-102 high-resolution photos from Wikimedia Commons, 63 from California and 39 from Pennsylvania. Pick one state or both in Settings > Photos. California: Yosemite, Big Sur, Point Reyes, the Lost Coast, Tahoe, Mono Lake, Shasta, Death Valley, Joshua Tree, Carrizo Plain, the Golden Gate, San Francisco, Malibu and Los Angeles. Pennsylvania: Pine Creek Gorge, Ricketts Glen, Loyalsock, the Delaware Water Gap, the Poconos, Longwood Gardens, Valley Forge, Penns Valley, Philadelphia and Pittsburgh. They were picked for beauty: golden or blue hour light, atmosphere and clean composition, from about 2,000 candidates, then checked at full size for softness and noise. The build tool refuses anything under 3840 x 2100, and panoramas or portrait shots that would be cropped and stretched to fill the screen. Each photo shows its location, photographer and license. To change the set, edit the `CALIFORNIA` or `PENNSYLVANIA` list in `tools/build_photos.py` and run it again.
+248 high-resolution photos from Wikimedia Commons, from every inhabited continent: Mount Fuji, Ha Long Bay and the Li River, the Sahara, Madagascar and the Drakensberg, the Dolomites, Tuscany and Lofoten, Patagonia, Uyuni and Rio de Janeiro, Milford Sound, Uluru and Sydney, Yosemite, Big Sur and the Grand Canyon, and many more. In Settings > Photos, pick the parts of the world and the kinds of scene you like: mountains, lakes and rivers, waterfalls, forests, coasts and islands, deserts, countryside, cities and landmarks, or your own photos. Pick nothing and you get everything.
+
+They were picked for beauty: strong light, atmosphere and clean composition, calm enough to sit behind a clock. The build tool refuses anything under 3840 x 2100, panoramas and portrait shots that would be cropped or stretched to fill the screen, licenses other than Creative Commons and public domain, and photos with no photographer to credit. Each photo shows its place, photographer and license, and loads from Wikimedia one at a time. To change the set, edit the lists in `tools/build_photos.py`, one per part of the world, and run it again.
 
 ## Connecting AI assistants
 
@@ -84,7 +86,7 @@ All of that comes from one starting message, which setup and Settings > Agents c
 - **Views**: your agent can take the whole screen for a while. `single` is one large card alone on screen, like a morning update. `columns` is 2 to 4 cards side by side, like a work board next to your top three. `normal` is your usual dashboard with only some pieces kept. `full` gives one card the whole screen, and `grid` arranges up to 8 the way your agent draws it. The dashboard drifts out and the cards rise in. A "Back to my dashboard" pill is always at the top, and every view ends by itself within 12 hours.
 - **Your screen itself**, with `customize`: show or hide any piece, move the glass panels, set the transit agency and stop, and change the theme, font, clock and photos. Ask in your own words, like "show my calendar on the right and hide the quote". Connections, tokens and other private settings stay out of its reach.
 
-You manage all of it in Settings > Agents: hide an agent's cards, turn off custom interfaces, delete designs, look back at earlier updates, remove cards and cancel schedules. Tasks added by an assistant carry a small label (ChatGPT, Claude, Friday) so you can tell where they came from.
+You manage all of it in Settings > Agents: hide an agent's cards, turn off custom interfaces, delete designs, look back at earlier updates, remove cards and cancel schedules. Tasks added by an assistant carry a small label (ChatGPT, Claude, or AI for any other) so you can tell where they came from.
 
 ### Tools
 
@@ -126,6 +128,7 @@ extension/            Chrome extension (also served by the bridge at http://loca
   js/ui.js            DOM helper, icons, toasts, popovers
   js/onboarding.js    first-run setup
   js/photos.js        the photo list (generated by tools/build_photos.py)
+  js/photochoice.js   where in the world photos are from and what they show
   js/background.js    photos, rotation, credits, peek
   js/clock.js         clock and greeting
   js/goal.js          main goal
@@ -192,7 +195,6 @@ server/tests/         the hosted server, and the extension's sync against it, on
 tests/ui/             the UI suite in headless Chrome, with a pretend server and a pretend bridge
 scripts/package.mjs   tests, then zips the committed extension/ for the Web Store
 docs/MAP.md           map of every screen, control, module, event and route
-docs/onboarding-design.md, docs/onboarding-plan.md  the design and build plan for onboarding, views and routines
 store/LISTING.md      Web Store listing copy and permission justifications
 store/PUBLISHING.md   first upload, moving each Mac over, and updates
 PRIVACY.md            privacy policy

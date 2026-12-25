@@ -3,7 +3,7 @@
   "name": "Golden Hour: Calm New Tab",
   "short_name": "Golden Hour",
   "version": "1.0.0",
-  "description": "A calm new tab with California and Pennsylvania photos: big clock, daily goal, tasks, focus timer, sounds, weather and AI agents.",
+  "description": "A calm new tab with photos from around the world: big clock, daily goal, tasks, focus timer, sounds, weather and AI agents.",
   "icons": {
     "16": "icons/icon16.png",
     "32": "icons/icon32.png",

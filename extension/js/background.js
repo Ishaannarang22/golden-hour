@@ -4,11 +4,10 @@ import { userPhotos, loadUserPhotos } from './userphotos.js';
 
 const HISTORY_KEY = 'gh.photoHistory';
 export const allPhotos = () => [...PHOTOS, ...userPhotos()];
-// Your own photos belong to every region.
-export const inRegion = (ph) => ph.mine || settings.photos.region === 'both' || ph.state === settings.photos.region;
 export const photoHistory = () => JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]');
 import { settings, saveSettings, on, emit } from './store.js';
 import { h, iconEl, toast } from './ui.js';
+import { fits, photoFor, photosFor } from './photochoice.js';
 
 const STATE_KEY = 'gh.photoState';
 const PEEK_DELAY = 1400;
@@ -17,18 +16,7 @@ let front = 0;
 let current = null;
 let history = [];
 
-function hash(str) {
-  let x = 2166136261;
-  for (let i = 0; i < str.length; i++) x = Math.imul(x ^ str.charCodeAt(i), 16777619);
-  return Math.abs(x);
-}
-
-function pool() {
-  const p = settings.photos;
-  let list = allPhotos().filter((ph) => inRegion(ph) && !p.off.includes(ph.category) && !p.hidden.includes(ph.id));
-  if (p.favoritesOnly) list = list.filter((ph) => p.favorites.includes(ph.id));
-  return list.length ? list : allPhotos().filter(inRegion);
-}
+const pool = () => photosFor(allPhotos(), settings.photos);
 
 function periodKey() {
   const d = new Date();
@@ -50,7 +38,7 @@ function choose() {
     const ph = list.find((x) => x.id === saved.id);
     if (ph) return ph;
   }
-  const ph = list[hash(key) % list.length];
+  const ph = photoFor(list, key);
   localStorage.setItem(STATE_KEY, JSON.stringify({ key, id: ph.id }));
   return ph;
 }
@@ -202,8 +190,8 @@ export async function initBackground() {
   document.body.classList.toggle('motion', settings.photos.motion);
   on('settings', () => {
     document.body.classList.toggle('motion', settings.photos.motion);
-    // Switching state in Settings moves the background there right away.
-    if (current && !inRegion(current) && current.id !== settings.photos.pinned) show(pool()[0]);
+    // Choosing other places or scenes moves the background there right away.
+    if (current && !fits(current, settings.photos) && current.id !== settings.photos.pinned && !pool().includes(current)) show(choose());
   });
   show(choose(), { remember: false });
   // Roll over to the next photo when the period changes while the tab stays open.

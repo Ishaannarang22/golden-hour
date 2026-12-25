@@ -150,7 +150,7 @@ const onCloud = (opts, test) => async () => { try { await test(await withCloud(o
 // Opens setup at this scene, with Sam's choices already made and the pretend server.
 async function atScene(name, step, opts = {}, onboarding = {}, more = {}) {
   const { settings: s, saveSettings } = await modules('store');
-  saveSettings({ name: 'Sam', appearance: { ...s.appearance, theme: 'dark', font: 'modern', lowPerformance: false }, photos: { ...s.photos, region: 'pa' },
+  saveSettings({ name: 'Sam', appearance: { ...s.appearance, theme: 'dark', font: 'modern', lowPerformance: false }, photos: { ...s.photos, where: ['asia'], what: [] },
     show: { ...s.show, weather: false, focusButton: false, focusStat: false, transit: true }, below: { ...s.below, mode: 'top' },
     transit: { ...s.transit, agency: 'cata', stop: '511' }, ...more, onboarding: { done: false, started: true, step, agent: '', ...onboarding } });
   const c = await withCloud(opts);
@@ -598,24 +598,43 @@ export const TESTS = [
     await until(() => $('#settings').hidden, 'settings closed', 2000);
   }],
 
-  ['Photos: State switches between California, Pennsylvania and both', async () => {
+  ['Photos: any parts of the world and any kinds of scene, and never an empty background', async () => {
     const { PHOTOS } = await modules('photos');
-    const stateOf = () => PHOTOS.find((p) => p.title === $('.photo-title').textContent)?.state;
-    const chips = () => $$('.settings-body .chips .chip').map((c) => c.firstChild.textContent);
+    const { settings, saveSettings } = await modules('store');
+    const now = () => PHOTOS.find((p) => p.title === $('.photo-title').textContent);
+    const row = (title) => $$('.settings-body .row').find((r) => $('.row-title', r)?.textContent === title);
+    const chip = (title, name) => $$('.chip', row(title)).find((c) => c.firstChild.textContent === name);
+    const isOn = (title, name) => chip(title, name).getAttribute('aria-pressed') === 'true';
     click('.settings-btn');
     await until(() => $('#settings.open'), 'settings open');
     click('#settings nav [data-s="photos"]');
-    click(await until(() => byText('.seg button', 'Pennsylvania'), 'state control'));
-    await until(() => stateOf() === 'pa', 'background moves to Pennsylvania', 8000);
-    await until(() => chips().includes('Philadelphia') && !chips().includes('Golden Gate'), 'Pennsylvania places only');
-    expect($('.settings-body .sub').textContent.startsWith('Pennsylvania'), 'subtitle names the state');
-    click(byText('.seg button', 'California'));
-    await until(() => stateOf() === 'ca', 'background moves to California', 8000);
-    await until(() => chips().includes('Golden Gate') && !chips().includes('Philadelphia'), 'California places only');
-    click(byText('.seg button', 'Both'));
-    await until(() => chips().includes('Golden Gate') && chips().includes('Philadelphia'), 'both states');
+    await until(() => row('Where'), 'the choice');
+    expect(isOn('Where', 'Whole world') && isOn('What', 'Everything'), 'everything to begin with');
+    expect($$('.chip', row('Where')).length === 7 && !chip('Where', 'California'), 'six parts of the world, no state');
+    const elsewhere = PHOTOS.find((p) => p.region === 'europe');
+    (await modules('background')).showPhoto(elsewhere.id);
+    await until(() => now() === elsewhere, 'a photo from Europe', 8000);
+    click(chip('Where', 'Africa'));
+    await until(() => now()?.region === 'africa', 'background moves to Africa', 8000);
+    expect(isOn('Where', 'Africa') && !isOn('Where', 'Whole world') && $('.settings-body .sub').textContent.startsWith('Africa'), 'the choice shows');
+    click(chip('Where', 'Asia'));
+    expect(settings.photos.where.join() === 'africa,asia' && now().region === 'africa', 'a second place keeps the photo');
+    click(chip('What', 'Waterfalls'));
+    await until(() => now()?.category === 'waterfalls' && ['africa', 'asia'].includes(now().region), 'a waterfall in either', 8000);
+    click(chip('What', 'Everything'));
+    click(chip('Where', 'Whole world'));
+    expect(!settings.photos.where.length && !settings.photos.what.length, 'the whole world again');
+
+    // Every desert hidden, and only favorites with none: still a photo from the place they chose.
+    const deserts = PHOTOS.filter((p) => p.category === 'desert').map((p) => p.id);
+    saveSettings({ photos: { ...settings.photos, where: ['oceania'], what: ['desert'], hidden: deserts, favoritesOnly: true, favorites: [] } });
+    await until(() => now()?.region === 'oceania' && now().category !== 'desert', 'the place still counts', 8000);
+    const title = $('.photo-title').textContent;
     key('Escape');
     await until(() => $('#settings').hidden, 'settings closed', 2000);
+    key('n');
+    await until(() => $('.photo-title').textContent !== title && now()?.region === 'oceania', 'and Next goes on there', 8000);
+    saveSettings({ photos: { ...settings.photos, where: [], what: [], hidden: [], favoritesOnly: false } });
   }],
 
   ['Keyboard: K tasks, comma settings, T board, N next photo', async () => {
@@ -1005,16 +1024,35 @@ export const TESTS = [
     await until(() => !d.body.classList.contains('downtime'), 'uptime');
   }],
 
-  ['Older saved places carry over and new places start on', async () => {
-    const saved = JSON.parse(localStorage.getItem('gh.settings'));
-    delete saved.photos.off;
-    saved.photos.categories = ['parks', 'coast'];
-    localStorage.setItem('gh.settings', JSON.stringify(saved));
-    await load();
-    const { settings } = await modules('store');
-    expect(!('categories' in settings.photos), 'old key removed');
-    expect(settings.photos.off.includes('goldengate') && settings.photos.off.includes('mine'), 'places that were off stay off');
-    expect(!settings.photos.off.includes('parks') && !settings.photos.off.includes('philly'), 'kept and new places are on');
+  ['Photos chosen before the whole world carry over: one state stays that state, favorites and hidden stay', async () => {
+    const { PHOTOS } = await modules('photos');
+    const reload = async (photos) => {
+      const saved = JSON.parse(localStorage.getItem('gh.settings'));
+      const { where, what, ...rest } = saved.photos;
+      saved.photos = { ...rest, ...photos };
+      localStorage.setItem('gh.settings', JSON.stringify(saved));
+      await load();
+      await until(() => $('.photo-title'), 'a photo');
+      return (await modules('store')).settings.photos;
+    };
+    const now = () => PHOTOS.find((p) => p.title === $('.photo-title').textContent);
+    const [liked, hidden] = PHOTOS.filter((p) => p.area === 'pennsylvania').map((p) => p.id);
+    let photos = await reload({ region: 'pa', off: ['philly', 'pittsburgh'], favorites: [liked], hidden: [hidden] });
+    expect(photos.where.join() === 'pennsylvania' && !photos.what.includes('cities') && photos.what.includes('lakes'), 'only Pennsylvania, still without its cities');
+    expect(photos.favorites[0] === liked && photos.hidden[0] === hidden && !('region' in photos) && !('off' in photos), 'favorites and hidden kept, old keys gone');
+    for (let i = 0; i < 3; i++) {
+      const title = $('.photo-title').textContent;
+      expect(now().area === 'pennsylvania' && now().category !== 'cities' && now().id !== hidden, 'only photos from there');
+      key('n');
+      await until(() => $('.photo-title').textContent !== title, 'the next photo', 8000);
+    }
+    await section('photos', 'Photos');
+    expect(byText('.settings-body .chip', 'Pennsylvania')?.classList.contains('on') && !byText('.settings-body .chip', 'California'), 'their choice is there to change');
+    photos = await reload({ region: 'both', off: [], favorites: [], hidden: [] });
+    expect(!photos.where.length && !photos.what.length, 'both states becomes the whole world');
+    photos = await reload({ categories: ['parks', 'coast'] });
+    expect(photos.what.includes('mountains') && photos.what.includes('coast') && !photos.what.includes('desert') && !('categories' in photos), 'the oldest way too');
+    await reload({ where: [], what: [] });
   }],
 
   ['Bus times: next buses live, direction switch, move, resize, more buses when taller, change stop', async () => {
@@ -1202,7 +1240,7 @@ export const TESTS = [
   ['Bus times from your agent: shown with their age, departed ones hidden, never as markup', async () => {
     await busPanel('cata', '511');
     const { settings, data, replaceData } = await modules('store');
-    const send = (departures, updatedAt) => replaceData({ ...data, transit: { title: 'Maple City', stop: 'Main St', source: 'Friday', updatedAt, departures } });
+    const send = (departures, updatedAt) => replaceData({ ...data, transit: { title: 'Maple City', stop: 'Main St', source: 'Dot', updatedAt, departures } });
     const iso = (min) => new Date(Date.now() + min * 60_000).toISOString();
     click('.transit .tr-stop');
     click(await until(() => $('.transit .tp-agency'), 'the current agency'));
@@ -1215,10 +1253,10 @@ export const TESTS = [
     const rows = () => $$('.transit .tr-row:not(.leave, .tr-ghost)');
     await until(() => rows().length === 2, 'two still to come');
     expect(rows()[0].textContent.includes('4 min late') && $('.tr-dest', rows()[0]).textContent.startsWith('<img') && !w.__pwned, 'agent text stays text');
-    await until(() => $('.transit .tr-foot').textContent === 'From Friday \u00b7 5 min ago', `how old it is, got ${$('.transit .tr-foot').textContent}`);
+    await until(() => $('.transit .tr-foot').textContent === 'From Dot \u00b7 5 min ago', `how old it is, got ${$('.transit .tr-foot').textContent}`);
     expect($('.transit .tr-stop').textContent === 'Main St' && $('.transit .tr-label').textContent === 'Maple City', 'its stop and title');
     send([{ id: 'gone', route: '10', headsign: 'Left', at: iso(-4) }], Date.now() - 3 * 3600_000);
-    await until(() => byText('.transit .tr-say', 'Every bus Friday sent has left'), 'all gone');
+    await until(() => byText('.transit .tr-say', 'Every bus Dot sent has left'), 'all gone');
     expect($('.transit .tr-foot').classList.contains('stale') && $('.transit .tr-foot').textContent.includes('3h ago'), 'marked old');
   }],
 
@@ -1226,9 +1264,9 @@ export const TESTS = [
     const bridge = await withBridge();
     await busPanel('agent');
     const at = new Date(Date.now() + 9 * 60_000).toISOString();
-    const state = { title: 'Maple City', stop: 'Main St', source: 'Friday', updatedAt: Date.now(), departures: [{ id: 'a', route: '10', headsign: 'Harbor', at }] };
+    const state = { title: 'Maple City', stop: 'Main St', source: 'Dot', updatedAt: Date.now(), departures: [{ id: 'a', route: '10', headsign: 'Harbor', at }] };
     bridge.push({ transit: state });
-    await until(() => $('.transit .tr-row:not(.leave, .tr-ghost) .tr-dest')?.textContent === 'Harbor' && $('.transit .tr-foot').textContent.includes('From Friday'), 'the times it sent');
+    await until(() => $('.transit .tr-row:not(.leave, .tr-ghost) .tr-dest')?.textContent === 'Harbor' && $('.transit .tr-foot').textContent.includes('From Dot'), 'the times it sent');
     const { settings, saveSettings, data } = await modules('store');
     expect(data.transit.stop === 'Main St', 'kept with the rest of the synced data');
     bridge.push({ transit: { title: '', stop: '', source: '', updatedAt: 0, departures: [] } });
@@ -2350,11 +2388,20 @@ export const TESTS = [
     expect($$('.ob-font-sample').every((el) => /^Good \w+, Sam\.$/.test(el.textContent)), 'each font shows your greeting');
     click(byText('.ob-theme', 'Light'));
     click(byText('.ob-font', 'Modern'));
-    click(byText('.ob-region', 'Pennsylvania'));
+    expect(byText('.ob-where', 'Whole world').classList.contains('on') && byText('.ob-what', 'Everything').classList.contains('on'), 'photos from everywhere to begin with');
+    click(byText('.ob-where', 'Africa'));
     expect(settings.appearance.theme === 'light' && d.body.classList.contains('theme-light'), 'the theme applies live');
     expect(settings.appearance.font === 'modern' && d.documentElement.style.getPropertyValue('--display').includes('Manrope'), 'the font applies live');
-    expect(settings.photos.region === 'pa', 'photos from Pennsylvania');
-    await until(() => $('.ob-photo.show')?.style.backgroundImage.includes('Golden_Eagle'), 'the background moves to a Pennsylvania photo');
+    const { PHOTOS } = await modules('photos');
+    const behind = () => PHOTOS.find((p) => $('.ob-photo.show')?.style.backgroundImage.includes(p.preview.split('/').at(-2)));   // small or large
+    await until(() => behind()?.region === 'africa', 'the background moves to Africa');
+    click(byText('.ob-where', 'Asia'));
+    await until(() => behind()?.region === 'asia', 'and to the place picked last');
+    click(byText('.ob-what', 'Mountains'));
+    await until(() => behind()?.category === 'mountains', 'and to that kind of scene');
+    expect(settings.photos.where.join() === 'africa,asia' && settings.photos.what.join() === 'mountains', 'any number of them');
+    click(byText('.ob-what', 'Everything'));
+    expect(!settings.photos.what.length && byText('.ob-what', 'Mountains').getAttribute('aria-pressed') === 'false', 'back to everything');
     click('.ob-back');
     await until(() => $('.ob-s-screen') && !$('.ob-scene.leaving'), 'back to your screen');
     expect($('.ob-s-screen').style.getPropertyValue('--dir') === '-1', 'back reverses the direction');
@@ -2371,7 +2418,7 @@ export const TESTS = [
     await load();
     await until(() => $('.ob-s-account'), 'the same scene after a reload');
     const { settings: kept } = await modules('store');
-    expect(kept.appearance.theme === 'light' && kept.appearance.font === 'modern' && kept.photos.region === 'pa' && kept.transit.stop === '511', 'choices survived the reload');
+    expect(kept.appearance.theme === 'light' && kept.appearance.font === 'modern' && kept.photos.where.join() === 'africa,asia' && kept.transit.stop === '511', 'choices survived the reload');
   })],
 
   ['Onboarding: a reload resumes the scene you were on; the dashboard stays out of reach', inSetup(async () => {

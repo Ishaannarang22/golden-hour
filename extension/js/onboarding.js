@@ -3,6 +3,7 @@
 import { settings, saveSettings, data, mutate, on } from './store.js';
 import { h, iconEl, toast } from './ui.js';
 import { PHOTOS } from './photos.js';
+import { WHAT, WHERE, fits, photosFor, tapped } from './photochoice.js';
 import { FONTS } from './appearance.js';
 import { partOfDay } from './clock.js';
 import { stopPicker } from './transit/picker.js';
@@ -18,20 +19,36 @@ const DOTS = 7;            // the finale has no dot
 const LEAVE = 620;         // ms for a scene to drift out before the next rises in
 const MAX_WISHES = 2000;
 
-// A photo per scene that sits calmly behind glass and text. From "Make it yours" on they follow the chosen state.
+// Photos that sit calmly behind each scene's glass and text, one from every part of the world. The first that fits their choice is used.
 const PICKS = {
-  welcome: 'bigsur2010-41-edited-1-copy-jpg',
-  screen: 'blue-haze-over-wooded-slopes-unsplash-jpg',
-  look: { ca: 'california-united-states-unsplash-kolstvm9imu-jpg', pa: 'flickr-nicholas-t-golden-eagle-trail-2-jpg', both: 'fallen-leaf-lake-united-states-unsplash-jpg' },
-  account: { ca: 'big-sur-united-states-unsplash-znektmmobrm-jpg', pa: 'flickr-nicholas-t-wolf-rocks-3-jpg' },
-  agent: { ca: 'san-francisco-bay-bridge-western-span-at-dusk-dllu-jpg', pa: 'benjamin-franklin-bridge-philadelphia-49055788621-jpg' },
-  day: { ca: 'half-dome-sunset-unsplash-jpg', pa: 'west-branch-research-and-demonstration-forest-3-27478357723-' },
-  hand: { ca: 'lakeside-beach-lake-tahoe-03-jpg', pa: 'pine-creek-pennsylvania-bend-jpg' },
+  welcome: ['paints-of-sunrise-on-langtang-national-park-jpg', 'moonlight-in-the-sahara-jpg', 'matterhorn-sunset-2016-unsplash-jpg', 'dove-lake-tasmania-dusk-jpg',
+    'amanhecer-no-hercules-jpg', 'bigsur2010-41-edited-1-copy-jpg', 'flickr-nicholas-t-wolf-rocks-3-jpg'],
+  screen: ['wanaka-new-zealand-unsplash-konwfwuaauk-jpg', 'sunset-in-the-drakensberge-jpg', 'li-river-43871411004-jpg', 'odles-da-seceda-da-duman-tl-nibl-gherd-ina-jpg',
+    'cuernos-del-paine-in-torres-del-paine-national-park-jpg', 'blue-haze-over-wooded-slopes-unsplash-jpg', 'flickr-nicholas-t-golden-eagle-trail-2-jpg'],
+  look: ['salar-de-uyuni-bolivia-2016-02-04-dd-10-12-hdr-jpg', 'sunset-on-baobabs-38598813956-jpg', 'mount-fuji-at-sunset-march-2025-jpg', 'cypress-tree-alley-at-sunset-in-asciano-tuscany-jpg',
+    'ulurupinksunrise-jpg', 'fallen-leaf-lake-united-states-unsplash-jpg', 'pine-creek-pennsylvania-bend-jpg'],
+  account: ['moonlight-in-the-sahara-jpg', 'photo-f45d628a', 'foggy-fanal-forest-in-seixal-porto-moniz-madeira-2023-may-jp', 'milford-sound-new-zealand-unsplash-hrdv2awvp7o-jpg',
+    'arauc-rias-ao-fundo-parque-nacional-da-serra-da-bocaina-deno', 'big-sur-united-states-unsplash-znektmmobrm-jpg', 'flickr-nicholas-t-wolf-rocks-3-jpg'],
+  agent: ['notre-dame-de-paris-and-le-de-la-cit-at-dusk-140516-1-jpg', 'ksar-a-t-benhaddou-marocco-jpg', 'tokyo-tower-minato-city-jpg', 'sydney-opera-house-and-harbour-bridge-dusk-2-2019-06-21-jpg',
+    'rio-de-janeiro-just-before-the-sunrise-2-jpg', 'san-francisco-bay-bridge-western-span-at-dusk-dllu-jpg', 'benjamin-franklin-bridge-philadelphia-49055788621-jpg'],
+  day: ['morning-at-tham-sakoen-jpg', 'okavango-delta-sunrise-april-2025-jpg', 'hommik-viru-rabas-jpg', 'the-pinnacle-grampians-national-park-sunrise-jpg',
+    'guaratiba-morning-jpg', 'half-dome-sunset-unsplash-jpg', 'west-branch-research-and-demonstration-forest-3-27478357723-'],
+  hand: ['dove-lake-tasmania-dusk-jpg', '198-granite-rock-in-la-digue-island-at-sunset-photo-by-giles', 'sunset-on-ha-long-bay-vietnam-15155023914-jpg', 'litl-topp-ya-by-reinefjorden-and-festh-ltinden-in-moskenes-n',
+    'purple-dawn-with-moai-49124667486-jpg', 'lakeside-beach-lake-tahoe-03-jpg', 'pine-creek-pennsylvania-bend-jpg'],
+};
+// The little photo on each choice of place; '' is the whole world.
+const THUMBS = {
+  '': 'salar-de-uyuni-bolivia-2016-02-04-dd-10-12-hdr-jpg', africa: 'sunset-on-baobabs-38598813956-jpg', asia: 'mount-fuji-at-sunset-march-2025-jpg', europe: 'matterhorn-sunset-2016-unsplash-jpg',
+  'north-america': 'forrest-gump-point-monument-valley-november-2018-001-jpg', oceania: 'ulurupinksunrise-jpg', 'south-america': 'machupicchu-2026-jpg',
 };
 // Which way each scene's photo drifts.
 const DRIFT = { welcome: ['-1.4%', '-0.6%'], screen: ['1.2%', '-0.8%'], look: ['-1%', '0.8%'], account: ['1%', '-1%'], agent: ['1.4%', '0.4%'], day: ['-1.2%', '-1%'], hand: ['0.8%', '-1%'] };
-const pickFor = (p) => (typeof p === 'string' ? p : p[settings.photos.region] || p.ca);
 const photoOf = (id) => PHOTOS.find((p) => p.id === id);
+// The scene's first photo that fits what they chose, otherwise one of theirs.
+function pickFor(scene, choice = settings.photos) {
+  const list = photosFor(PHOTOS, { ...settings.photos, ...choice, favoritesOnly: false });
+  return PICKS[scene].find((id) => list.some((ph) => ph.id === id)) || list[ORDER.indexOf(scene) % list.length].id;
+}
 
 const SLOT = [['goal', 'flag', 'Main goal'], ['top', 'tasks', 'Top three'], ['search', 'search', 'Search and links'], ['events', 'calendar', 'Next events']];
 const TILES = [
@@ -50,7 +67,7 @@ const TILES = [
 const SHOWS = { focus: ['focusButton', 'focusStat'] };   // tiles that stand for more than one piece
 const showKeys = (key) => SHOWS[key] || [key];
 const THEMES = [['dark', 'Dark'], ['light', 'Light'], ['photo', 'Photo match']];
-const REGIONS = [['ca', 'California'], ['pa', 'Pennsylvania'], ['both', 'Both']];
+const KINDS = WHAT.filter(([id]) => id !== 'mine');
 const CHIPS = ['Morning update when I start', 'My work board during work hours', 'Top three every hour', 'Midday check-in', 'Evening wrap-up', 'Sunday week ahead'];
 const PASTE = {
   app: ['Open a new chat with your agent.', 'Paste the message and send it.', 'It writes a routine from your day, then keeps checking in.'],
@@ -174,9 +191,8 @@ function enter(dir) {
   setPhoto(current.photo, DRIFT[key]);
   paintHead();
   current.focus?.focus({ preventScroll: true });
-  const then = PICKS[ORDER[near(at, 1)]];
-  const after = then && photoOf(pickFor(then));
-  if (after) new Image().src = after.preview;   // ready before it's needed
+  const then = ORDER[near(at, 1)];
+  if (PICKS[then]) new Image().src = photoOf(pickFor(then)).preview;   // ready before it's needed
 }
 
 function leave(dir) {
@@ -196,7 +212,7 @@ async function go(to) {
   const out = leave(dir);
   at = to;
   ob({ step: to });
-  setPhoto(pickFor(PICKS[ORDER[to]]), DRIFT[ORDER[to]]);   // the photo crossfades while the content drifts out
+  setPhoto(pickFor(ORDER[to]), DRIFT[ORDER[to]]);   // the photo crossfades while the content drifts out
   await out;
   enter(dir);
   busy = false;
@@ -297,7 +313,7 @@ const SCENES = {
       go(1);
     };
     const field = h('div', { class: 'ob-name-wrap ob-p', style: { '--i': 9 } }, input, hint);
-    return { el: h('section', {}, title, field), photo: PICKS.welcome, focus: input, next };
+    return { el: h('section', {}, title, field), photo: pickFor('welcome'), focus: input, next };
   },
 
   screen() {
@@ -331,7 +347,7 @@ const SCENES = {
     const el = h('section', {}, ...intro('Your screen', 'What do you want to see?', 'Pick what sits under the greeting, then everything else. You can change any of it later in Settings.'),
       label('Under the greeting'), slot, label('On your screen'), h('div', { class: 'ob-tiles' }, ...tiles), bus,
       actions(cta('Continue', () => go(2))));
-    return { el, photo: PICKS.screen, focus: slot.querySelector('.on'), next: () => go(2) };
+    return { el, photo: pickFor('screen'), focus: slot.querySelector('.on'), next: () => go(2) };
   },
 
   look() {
@@ -340,16 +356,26 @@ const SCENES = {
     const look = (patch) => saveSettings({ appearance: { ...settings.appearance, ...patch } });
     const themes = choices(THEMES.map(([v, text]) => [v, h('span', { class: `ob-sw ${v}` }, h('i'), h('i')), h('span', { class: 'ob-opt-name' }, text)]),
       (v) => settings.appearance.theme === v, (theme) => look({ theme }), 'ob-theme');
-    const regions = choices(REGIONS.map(([v, text]) => [v, h('span', { class: 'ob-thumb', style: { backgroundImage: `url("${photoOf(PICKS.look[v]).preview}")` } }), h('span', { class: 'ob-opt-name' }, text)]),
-      (v) => settings.photos.region === v, (region) => { saveSettings({ photos: { ...settings.photos, region } }); setPhoto(pickFor(PICKS.look), DRIFT.look); }, 'ob-region');
+    // Any number of places and kinds of scene; '' is all of them. The background shows the one just picked.
+    const pickPhotos = (key, options) => (id) => {
+      const list = id ? tapped(settings.photos[key], id, options) : [];
+      saveSettings({ photos: { [key]: list } });
+      setPhoto(pickFor('look', list.includes(id) ? { [key]: [id] } : {}), DRIFT.look);
+    };
+    const isPicked = (key) => (id) => (id ? settings.photos[key].includes(id) : !settings.photos[key].length);
+    const where = choices([['', 'Whole world'], ...WHERE].map(([v, text]) => [v, h('span', { class: 'ob-thumb', style: { backgroundImage: `url("${photoOf(THUMBS[v]).preview}")` } }), h('span', { class: 'ob-opt-name' }, text)]),
+      isPicked('where'), pickPhotos('where', WHERE), 'ob-where');
+    const what = choices([['', 'Everything'], ...KINDS].map(([v, text]) => [v, h('span', { class: 'ob-opt-name' }, text)]),
+      isPicked('what'), pickPhotos('what', KINDS), 'ob-what');
     const fonts = choices(Object.entries(FONTS).map(([k, f]) => [k, h('span', { class: 'ob-font-sample', style: { fontFamily: f.display } }, greet), h('span', { class: 'ob-opt-name' }, f.label)]),
       (k) => settings.appearance.font === k, (font) => look({ font }), 'ob-font');
-    const el = h('section', {}, ...intro('The look', 'Make it yours.', 'A theme, a typeface and the places your photos come from. Each one shows right away.'),
+    const el = h('section', {}, ...intro('The look', 'Make it yours.', 'A theme, a typeface, and photos from anywhere you like.'),
       h('div', { class: 'ob-look' },
-        h('div', { class: 'ob-col' }, label('Theme'), h('div', { class: 'ob-row3' }, ...themes), label('Photos'), h('div', { class: 'ob-row3' }, ...regions)),
-        h('div', { class: 'ob-col' }, label('Font'), h('div', { class: 'ob-fonts' }, ...fonts))),
+        h('div', { class: 'ob-col' }, label('Theme'), h('div', { class: 'ob-row3' }, ...themes), label('Photos of'), h('div', { class: 'ob-kinds' }, ...what)),
+        h('div', { class: 'ob-col' }, label('Font'), h('div', { class: 'ob-fonts' }, ...fonts)),
+        h('div', { class: 'ob-from' }, label('Photos from'), h('div', { class: 'ob-places' }, ...where))),
       actions(cta('Continue', onward)));
-    return { el, photo: pickFor(PICKS.look), focus: onOf(themes), next: onward };
+    return { el, photo: pickFor('look'), focus: onOf(themes), next: onward };
   },
 
   account() {
@@ -383,7 +409,7 @@ const SCENES = {
     const off = on('sync', () => { if (!!cloud.account() !== was && !btn.disabled) { was = !!cloud.account(); paint(); } });
     const el = h('section', {}, ...heading,
       panel, piece('div', 'ob-say', say), acts, fine);
-    return Object.assign(self, { el, photo: pickFor(PICKS.account), focus: cloud.account() ? acts.querySelector('button') : btn, next: () => (cloud.account() ? onward() : btn.click()), cleanup: off });
+    return Object.assign(self, { el, photo: pickFor('account'), focus: cloud.account() ? acts.querySelector('button') : btn, next: () => (cloud.account() ? onward() : btn.click()), cleanup: off });
   },
 
   agent() {
@@ -404,7 +430,7 @@ const SCENES = {
     cont.disabled = !settings.onboarding.agent;
     later.hidden = !cont.disabled;
     const el = h('section', {}, ...intro('Your agent', 'Bring your agent.', 'Your own agent knows your day, so it decides what this screen shows and when. Who should it be?'), connect, actions(cont, later));
-    return { el, photo: pickFor(PICKS.agent), focus: el.querySelector('.cn-agent'), next };
+    return { el, photo: pickFor('agent'), focus: el.querySelector('.cn-agent'), next };
   },
 
   day() {
@@ -442,7 +468,7 @@ const SCENES = {
       h('div', { class: 'ob-chips' }, ...chips),
       h('div', { class: 'ob-wishbox ob-glass ob-g' }, input, h('div', { class: 'ob-wish-foot' }, count)),
       actions(cta('Continue', () => { flush(); onward(); })));
-    return { el, photo: pickFor(PICKS.day), focus: input, next: () => { flush(); onward(); }, cleanup: flush };
+    return { el, photo: pickFor('day'), focus: input, next: () => { flush(); onward(); }, cleanup: flush };
   },
 
   hand() {
@@ -494,7 +520,7 @@ const SCENES = {
       ? 'One message sets everything up. It holds your agent’s key, so send it only to your agent.'
       : 'One message sets everything up. Paste it into a new chat with your agent.'),
     prompt, steps, live, actions(done));
-    return { el, photo: pickFor(PICKS.hand), focus: copy.disabled ? box : copy, next: () => finale(), cleanup: () => { off(); clearInterval(asking); } };
+    return { el, photo: pickFor('hand'), focus: copy.disabled ? box : copy, next: () => finale(), cleanup: () => { off(); clearInterval(asking); } };
   },
 };
 

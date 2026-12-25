@@ -50,16 +50,16 @@ No MCP needed. Any agent, script, cron job, Shortcuts, n8n, Zapier, Make or webh
 ```bash
 # Put a card on the dashboard
 curl -X POST http://127.0.0.1:7788/api/tools/put_card \
-  -H 'Content-Type: application/json' -H 'X-Agent: Friday' \
+  -H 'Content-Type: application/json' -H 'X-Agent: My agent' \
   -d '{"card":{"id":"brief","title":"Good morning","text":"3 meetings today. Best focus window: 10 to 12.","ttlMinutes":240}}'
 
 # Ask a question, then read the answer later
-curl -X POST http://127.0.0.1:7788/api/tools/put_card -H 'Content-Type: application/json' -H 'X-Agent: Friday' \
+curl -X POST http://127.0.0.1:7788/api/tools/put_card -H 'Content-Type: application/json' -H 'X-Agent: My agent' \
   -d '{"card":{"id":"q1","title":"Move standup to 10?","actions":[{"id":"yes","label":"Yes","style":"primary"},{"id":"no","label":"No"}],"removeOnAction":true}}'
-curl -X POST http://127.0.0.1:7788/api/tools/get_events -H 'Content-Type: application/json' -H 'X-Agent: Friday' -d '{}'
+curl -X POST http://127.0.0.1:7788/api/tools/get_events -H 'Content-Type: application/json' -H 'X-Agent: My agent' -d '{}'
 
 # Every weekday at 9:00, add a task
-curl -X POST http://127.0.0.1:7788/api/tools/schedule -H 'Content-Type: application/json' -H 'X-Agent: Friday' \
+curl -X POST http://127.0.0.1:7788/api/tools/schedule -H 'Content-Type: application/json' -H 'X-Agent: My agent' \
   -d '{"name":"Inbox zero","cron":"0 9 * * 1-5","do":{"type":"task","title":"Clear inbox","list":"today"}}'
 ```
 
@@ -67,7 +67,7 @@ From another machine, add `-H 'Authorization: Bearer <token>'`.
 
 For a function-calling agent (OpenAI, Anthropic, Gemini, LangChain and others), fetch `/api/tools` once, register each entry as a function using its `inputSchema`, and route calls to `POST /api/tools/<name>`. That's the whole integration.
 
-### B. MCP (Claude Code, Claude Desktop, Friday, any MCP client)
+### B. MCP (Claude Code, Claude Desktop, any MCP client)
 
 On the same Mac, over stdio (it forwards to a running bridge):
 

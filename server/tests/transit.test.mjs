@@ -77,12 +77,12 @@ test('bus stops: the shared cache saves a new instance from reading again, and m
 test('set_departures: an agent that may show things sends bus times, and tabs get them', async () => {
   const looker = await s.agent(sam, 'read', 'Only looks');
   assert.equal((await s.tool(looker.key, 'set_departures', { departures: [] })).status, 403);
-  const { key } = await s.agent(sam, 'show', 'Friday');
+  const { key } = await s.agent(sam, 'show', 'Dot');
   const { rev } = (await s.sync(sam)).body;
   const ok = await s.tool(key, 'set_departures', { stop: 'Main St', departures: [{ id: 'gone', route: '1', at: at(-5) }, { id: 'a', route: '10', headsign: 'Harbor', at: at(8) }] });
   assert.match(ok.body.result, /^Saved 1 departure\./);
   const { transit } = (await s.sync(sam, { rev })).body.state;
-  assert.deepEqual([transit.stop, transit.source, transit.departures.map((d) => d.id)], ['Main St', 'Friday', ['a']]);
+  assert.deepEqual([transit.stop, transit.source, transit.departures.map((d) => d.id)], ['Main St', 'Dot', ['a']]);
   const bad = await s.tool(key, 'set_departures', { departures: [{ route: '1', at: 'soon' }] });
   assert.equal(bad.status, 400);
   assert.match(bad.body.error, /ISO time with a zone/);
