@@ -256,7 +256,7 @@ test('import: a first sign-in merges without losing or doubling, a backup replac
   const data = {
     tasks: [task('Here, older', 'h'), task('There', 'th'), { bad: 1 }], notes: [{ id: 'n', text: 'Mine', updatedAt: 5 }], goal: { text: 'Go', date: '2026-01-01', done: false },
     focusLog: { '2026-01-01': 60, junk: 4 }, widgets: { clocks: [{ id: 'c9', label: 'Tokyo', tz: 'Asia/Tokyo' }, { id: 'c2', label: 'Rome', tz: 'Europe/Rome' }] },
-    wishes: { text: 'Calm' }, cards: [{ id: 'evil', kind: 'html' }],
+    wishes: { text: 'Calm' }, cards: [{ kind: 'html' }],
   };
   const send = (body) => s.call('POST', '/v1/import', { token: ivy.token, body });
   await send({ mode: 'merge', data });
@@ -271,4 +271,26 @@ test('import: a first sign-in merges without losing or doubling, a backup replac
   assert.equal(back.notes.length, 1, 'kinds the backup lacks stay');
   assert.equal((await send({ mode: 'other', data })).status, 400);
   assert.equal((await send({ mode: 'merge', data: [] })).status, 400);
+});
+
+test('someone who ran their own server brings what their agents made', async () => {
+  const mia = await s.signIn('mia@example.com');
+  const send = async (data, mode = 'merge') => (await s.call('POST', '/v1/import', { token: mia.token, body: { mode, data } })).body.state;
+  const data = {
+    top: { items: [{ id: 'x', title: 'Send the brief', why: 'Due today', done: true }, { id: 'y', title: 'Call the bank', done: false }], source: 'claude' },
+    cards: [{ id: 'plan', kind: 'text', title: 'Plan', text: 'Slow start', agent: 'Claude', owner: 'claude-code', evil: 1 }, { id: 'odd', kind: 'spaceship' }, { id: 'old', text: 'Gone', expiresAt: '2020-01-01T00:00:00Z' }],
+    schedules: [{ id: 's1', name: 'Stretch', cron: '0 15 * * *', do: { type: 'message', text: 'Stretch' }, agent: 'Claude' }, { id: 's2', cron: 'nonsense', do: { type: 'message' } }],
+    routine: { owner: 'Claude', items: [{ id: 'am', when: '30 7 * * 1-5', what: 'Morning update' }, { id: 'pm', when: '0 18 * * *', what: 'Wrap-up', enabled: false }, { id: 'bad', when: 'whenever', what: 'Never' }] },
+  };
+  await send(data);
+  const state = await send(data);
+  assert.deepEqual(state.top.items.map((t) => [t.title, t.done]), [['Send the brief', true], ['Call the bank', false]]);
+  assert.deepEqual(state.cards.filter((c) => c.id !== 'old').map((c) => [c.id, c.agent, c.owner, c.evil]), [['plan', 'Claude', 'claude-code', undefined]]);
+  assert.deepEqual(state.schedules.map((x) => [x.id, x.name]), [['s1', 'Stretch']]);
+  assert.equal(state.routine.owner, 'Claude');
+  assert.deepEqual(state.routine.items.map((it) => [it.id, it.enabled]), [['am', true], ['pm', false]]);
+  const later = await send({ cards: [{ id: 'plan', text: 'Older words' }], routine: { owner: 'Other', items: [{ id: 'z', when: '0 9 * * *', what: 'Else' }] } });
+  assert.equal(later.cards.find((c) => c.id === 'plan').text, 'Slow start');
+  assert.equal(later.routine.owner, 'Claude');
+  assert.equal((await send({ cards: [{ id: 'new', text: 'Hi' }] }, 'replace')).cards.some((c) => c.id === 'new'), false, 'a backup never brings cards back');
 });

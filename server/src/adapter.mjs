@@ -5,6 +5,7 @@ import * as canvas from '../../core/canvas.mjs';
 import { applyClientOp, commit, createState, ensure, ops, publicState, runDue as runDueNow } from '../../core/dashboard.mjs';
 import { handleMcp } from '../../core/mcp.mjs';
 import { agentPrompt } from '../../core/prompt.mjs';
+import { pauseItem, setRoutine } from '../../core/routine.mjs';
 import { isTimeZone, localDate, nextCron } from '../../core/time.mjs';
 import { TOOLS, callTool, sourceFor } from '../../core/tools.mjs';
 import { allows, refusal } from './permissions.mjs';
@@ -82,7 +83,7 @@ const larger = (mine, theirs = {}) => { const out = { ...mine }; for (const [d, 
 // replace: a backup being restored; each kind of data it holds takes the place of what is here.
 export function importData(state, mode, data) {
   if (!isObject(data)) throw new HttpError(400, 'data must be an object');
-  const { wishes, checks, widgets, ...d } = cleanImport(data);
+  const { wishes, checks, widgets, agents, ...d } = cleanImport(data);
   if (mode === 'replace') {
     Object.assign(state, d, { widgets: { ...state.widgets, ...widgets } });
   } else if (mode === 'merge') {
@@ -97,6 +98,25 @@ export function importData(state, mode, data) {
   } else throw new HttpError(400, 'mode must be merge or replace');
   for (const t of checks) ops.topDone(state, { id: t.id, done: t.done });
   if (wishes !== undefined && (mode === 'replace' || !state.wishes.text)) applyClientOp(state, { type: 'wishes.set', text: wishes });
+  if (mode === 'merge') bringAgentWork(state, agents);
+}
+
+// The cards, schedules, routine and top three from someone's own server. What this account already has stays as it is,
+// and one that core won't take is left out.
+const CARD_KEYS = Object.keys(TOOLS.find((t) => t.name === 'put_card').inputSchema.properties.card.properties);
+function bringAgentWork(state, { top, source, cards, schedules, routine, owner }) {
+  const each = (list, add) => { for (const x of list) try { add(x); } catch { /* not one we can keep */ } };
+  if (!state.top.items.length && top.length) {
+    ops.setTop(state, { tasks: top, source });
+    top.forEach((t, i) => { if (t.done) ops.topDone(state, { id: state.top.items[i].id }); });
+  }
+  each(cards.filter((c) => !state.cards.some((x) => x.id === c.id)), (c) => canvas.putCard(state, Object.fromEntries(Object.entries(c).filter(([k]) => CARD_KEYS.includes(k))), text(c.owner || c.agent, 40)));
+  each(schedules.filter((s) => !state.schedules.some((x) => x.id === s.id)), (s) => { canvas.addSchedule(state, s, text(s.agent, 40)).id = s.id; });
+  if (state.routine.items.length || !routine.length) return;
+  const items = [];
+  each(routine, (it) => { nextCron(it.when, new Date(), state.timeZone); items.push(it); });
+  each([items], (all) => setRoutine(state, { items: all }, text(owner, 40)));
+  for (const it of items) if (it.enabled === false) pauseItem(state, it.id, false);
 }
 
 // ---------------------------------------------------------------- agents
