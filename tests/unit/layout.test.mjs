@@ -62,3 +62,18 @@ test('layout: the calendar panel takes a width and height in pixels, or null for
   assert.match(errors.join('|'), /agenda\.w: a whole number from 230 to 1100, or null for the panel's own size/);
   assert.equal(errors.length, 2);
 });
+
+test('layout: an agent chooses where photos are from and what they show, and the old way still works', () => {
+  const good = { 'photos.where': ['asia', 'africa'], 'photos.what': ['mountains'] };
+  assert.deepEqual(checkChanges(good), { ok: good, errors: [] });
+  assert.deepEqual(checkChanges({ 'photos.where': [], 'photos.what': [] }).errors, [], 'an empty list is everything');
+  for (const bad of ['asia', ['mars'], [1], null, { 0: 'asia' }]) assert.match(checkChanges({ 'photos.where': bad }).errors[0], /photos\.where: a list with any of africa, asia, europe/);
+  assert.ok(!('photos.region' in LAYOUT) && !JSON.stringify(currentLayout({ photos: { where: [], what: [] } })).includes('region'), 'the old choice is not offered');
+
+  const after = (photos, changes) => { const s = { photos }; applyChanges(s, checkChanges(changes).ok); return s.photos; };
+  assert.deepEqual(after({ where: [], what: [] }, good), { where: ['africa', 'asia'], what: ['mountains'] });
+  assert.deepEqual(after({ where: [], what: ['coast'] }, { 'photos.region': 'pa' }), { where: ['pennsylvania'], what: ['coast'] });
+  assert.deepEqual(after({ where: ['asia'], what: [] }, { 'photos.region': 'both' }), { where: [], what: [] });
+  assert.equal(checkChanges({ 'photos.region': 'texas' }).errors.length, 1);
+  assert.deepEqual(checkChanges({ 'photos.where': ['california'] }).errors, [], 'what an agent reads back can be sent again');
+});

@@ -5,7 +5,7 @@ Copy for the developer dashboard. Upload `dist/golden-hour-<version>.zip` from `
 ## Basics
 
 - **Name:** Golden Hour: Calm New Tab
-- **Summary (132 max):** A calm new tab with California and Pennsylvania photos: big clock, daily goal, tasks, focus timer, soundscapes, weather, calendar.
+- **Summary (132 max):** A calm new tab with photos from around the world: big clock, daily goal, tasks, focus timer, soundscapes, weather, calendar.
 - **Category:** Productivity (alternative: Workflow & Planning)
 - **Language:** English
 - **Visibility (Distribution tab):** Unlisted. Only people with the link can install it, and it does not show up in search. Switch to Public later if you want anyone to find it.
@@ -15,12 +15,12 @@ Copy for the developer dashboard. Upload `dist/golden-hour-<version>.zip` from `
 
 ## Description
 
-Golden Hour turns every new tab into a calm moment: a beautiful photo of California or Pennsylvania, a big clock, and the one thing that matters today.
+Golden Hour turns every new tab into a calm moment: a beautiful photo from somewhere in the world, a big clock, and the one thing that matters today.
 
 Everything is free, with no ads. It works without an account; sign in when you want your own AI agent to fill the screen, or the same dashboard in every browser.
 
 WHAT YOU GET
-- Vivid photos of Yosemite, Big Sur, the Golden Gate, Tahoe, Ricketts Glen, Pine Creek Gorge, Philadelphia and more, from California, Pennsylvania or both, with the place and photographer always shown. Rest your pointer on the location to see just the photo.
+- 248 vivid photos from every inhabited continent, from the baobabs of Madagascar and Mount Fuji to Patagonia and Milford Sound. Choose the parts of the world and the kinds of scene you like. The place and the photographer are always shown, and resting your pointer on the place leaves just the photo.
 - A big clock, a greeting, and "What is your main goal for today?"
 - Tasks with Today, Inbox and Done, plus a full-screen Today board
 - Focus mode: a ring timer with breaks, focus stats, mantras, a site blocker and tab stash

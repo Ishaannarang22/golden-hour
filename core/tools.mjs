@@ -101,14 +101,13 @@ export const AGENT_TOOLS = new Set(['get_guide', 'get_dashboard', 'check_in', 's
 // ---------------------------------------------------------------- who is calling
 export function displayAgent(clientName = '') {
   const s = sourceFor(clientName);
-  if (/^(openai|chatgpt|claude)/i.test(clientName) || /mcp/i.test(clientName)) return { chatgpt: 'ChatGPT', claude: 'Claude', friday: 'Friday' }[s] || clientName;
+  if (/^(openai|chatgpt|claude)/i.test(clientName) || /mcp/i.test(clientName)) return { chatgpt: 'ChatGPT', claude: 'Claude' }[s] || clientName;
   return clientName || 'Agent';
 }
 
 export function sourceFor(clientName = '') {
   const n = clientName.toLowerCase();
   if (n.includes('openai') || n.includes('chatgpt') || n.includes('codex')) return 'chatgpt';
-  if (n.includes('friday')) return 'friday';
   if (n.includes('claude')) return 'claude';
   return 'ai';
 }

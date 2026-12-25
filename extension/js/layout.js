@@ -3,9 +3,11 @@
 // Anything private or risky stays out: the bridge token, calendar links, Spotify, the site blocker list, custom UI cards.
 // Pure: no DOM, so core/ can import it.
 import { PRESETS, OWN_ID, migrateTransit } from './transit/agencies.js';
+import { OLD_WHERE, WHAT, WHERE, migratePhotos } from './photochoice.js';
 
 const bool = (about) => ({ type: 'boolean', about });
 const pick = (values, about) => ({ type: 'enum', values, about });
+const list = (options, about, old = []) => ({ type: 'list', values: options.map(([id]) => id), old: old.map(([id]) => id), about });   // old: still accepted, no longer offered
 const num = (min, max, about) => ({ type: 'number', min, max, about });
 const size = (min, max, about) => ({ type: 'size', min, max, about });   // whole pixels, or null for the panel's own size
 const spot = (about) => ({ type: 'spot', about });   // 0 to 1 across or down the window, or null for the default spot
@@ -33,7 +35,8 @@ export const LAYOUT = {
   'appearance.labels': pick(['always', 'hover'], 'Text under the corner icons'),
   'appearance.contrast': pick(['off', 'low', 'high'], 'Darken the photo behind text'),
   'appearance.lowPerformance': bool('Fewer blurs and animations'),
-  'photos.region': pick(['ca', 'pa', 'both'], 'Photos from California, Pennsylvania or both'),
+  'photos.where': list(WHERE, 'Where the photos are from. An empty list is the whole world', OLD_WHERE),
+  'photos.what': list(WHAT, 'What the photos show. An empty list is everything; mine is the photos the person added'),
   'photos.frequency': pick(['daily', 'hourly', 'tab'], 'How often the photo changes'),
   'photos.motion': bool('Slow drift on the photo'),
   'photos.favoritesOnly': bool('Only favorite photos'),
@@ -61,11 +64,15 @@ export const LAYOUT = {
   'balance.enabled': bool('Balance mode: hide work features outside work hours'),
 };
 
+// What agents could send before; applyChanges turns it into what it means now.
+const OLD_KEYS = { 'photos.region': pick(['ca', 'pa', 'both'], 'Use photos.where') };
+
 const VISIBLE = /[\p{L}\p{N}\p{P}\p{S}]/u;   // a letter, digit, punctuation or symbol, not only spaces or invisible characters
 function fits(spec, v) {
   switch (spec.type) {
     case 'boolean': return typeof v === 'boolean';
     case 'enum': return spec.values.includes(v);
+    case 'list': return Array.isArray(v) && v.every((x) => spec.values.includes(x) || spec.old.includes(x));
     case 'string': return typeof v === 'string' && v.length <= spec.max && VISIBLE.test(v);
     case 'number': return typeof v === 'number' && v >= spec.min && v <= spec.max;
     case 'integer': return Number.isInteger(v) && v >= spec.min && v <= spec.max;
@@ -83,7 +90,7 @@ export function checkChanges(changes) {
   const errors = [];
   if (!changes || typeof changes !== 'object' || Array.isArray(changes)) return { ok, errors: ['changes must be an object like {"show.agenda": true}'] };
   for (const [key, v] of Object.entries(changes)) {
-    const spec = LAYOUT[key];
+    const spec = LAYOUT[key] || OLD_KEYS[key];
     if (!spec) errors.push(`${key} can't be changed by an agent`);
     else if (!fits(spec, v)) errors.push(`${key}: ${describe(spec)}, got ${JSON.stringify(v)}`);
     else ok[key] = v;
@@ -94,6 +101,7 @@ export function checkChanges(changes) {
 export function describe(spec) {
   switch (spec.type) {
     case 'enum': return `one of ${spec.values.join(', ')}`;
+    case 'list': return `a list with any of ${spec.values.join(', ')}`;
     case 'number': case 'integer': return `${spec.type === 'integer' ? 'a whole number' : 'a number'} from ${spec.min} to ${spec.max}`;
     case 'size': return `a whole number from ${spec.min} to ${spec.max}, or null for the panel's own size`;
     case 'agency': return `one of agent, ${PRESETS.map((a) => a.id).join(', ')}, or an agency the person added (my-...)`;
@@ -113,6 +121,7 @@ export function applyChanges(settings, changes) {
     const parent = parts.reduce((o, k) => (o[k] ??= {}), settings);
     parent[last] = v;
   }
+  if (settings.photos) migratePhotos(settings.photos);
   const t = settings.transit;
   if (!t) return;
   if (t.agency !== was && !('transit.stop' in changes)) t.stop = null;   // the old stop belongs to the old agency

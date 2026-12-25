@@ -4,7 +4,7 @@ import { data, mutate, on } from './store.js';
 import { h, iconEl } from './ui.js';
 import { openSettings } from './settings.js';
 
-const FROM = { chatgpt: 'ChatGPT', claude: 'Claude', friday: 'Friday' };
+const FROM = { chatgpt: 'ChatGPT', claude: 'Claude' };
 let root;
 let shown = '';
 

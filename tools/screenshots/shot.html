@@ -12,21 +12,21 @@
     const photos = { main: 'california-united-states-unsplash-kolstvm9imu-jpg', focus: 'lake-island-in-the-autumn-unsplash-jpg', tasks: 'mcway-waterfall-trail-big-sur-united-states-unsplash-jpg', agents: 'golden-gate-bridge-as-seen-from-marshall-s-beach-march-2018-', settings: 'big-sur-united-states-unsplash-dprtxg-n8qk-jpg' };
     const now = Date.now();
     localStorage.clear();
-    localStorage.setItem('gh.settings', JSON.stringify({ name: 'Alex', mantras: { enabled: false }, photos: { pinned: photos[scene], motion: false } }));
+    localStorage.setItem('gh.settings', JSON.stringify({ name: 'Sam', mantras: { enabled: false }, photos: { pinned: photos[scene], motion: false } }));
     localStorage.setItem('gh.data', JSON.stringify({
       goal: { text: 'Finish the product launch plan', date: local(), done: false },
       tasks: [
         { id: 't1', title: 'Review the Q4 roadmap', done: false, list: 'today', createdAt: now, source: 'you' },
         { id: 't2', title: 'Book flights to Tokyo', done: false, list: 'today', createdAt: now, source: 'claude' },
-        { id: 't3', title: 'Reply to Sam about the offsite', done: false, list: 'today', createdAt: now, source: 'you' },
+        { id: 't3', title: 'Reply to Mia about the offsite', done: false, list: 'today', createdAt: now, source: 'you' },
         { id: 't4', title: 'Morning run', done: true, doneAt: now, list: 'today', createdAt: now, source: 'you' },
       ],
       focusLog: { [local(0)]: 5400, [local(1)]: 7200, [local(2)]: 3600, [local(3)]: 9000, [local(5)]: 4800 },
       focusSessions: { [local(0)]: 3 },
       widgets: { clocks: [{ id: 'c1', label: 'Tokyo', tz: 'Asia/Tokyo' }], countdowns: [], metrics: [] },
       cards: scene === 'agents' ? [
-        { id: 'a1', agent: 'Claude', title: 'Good morning', icon: 'sun', accent: 'sky', kind: 'text', place: 'stack', text: '3 meetings today. **Best focus window: 10 to 12.**\n- Prep the design review\n- Reply to Sam', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() },
-        { id: 'a2', agent: 'Claude', title: 'Send reply to Sam?', accent: 'sun', priority: 'high', kind: 'text', place: 'stack', text: '*Draft:* Count me in for the offsite on the 12th.', actions: [{ id: 'send', label: 'Send', style: 'primary' }, { id: 'edit', label: 'Edit first' }], createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() },
+        { id: 'a1', agent: 'Claude', title: 'Good morning', icon: 'sun', accent: 'sky', kind: 'text', place: 'stack', text: '3 meetings today. **Best focus window: 10 to 12.**\n- Prep the design review\n- Reply to Mia', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() },
+        { id: 'a2', agent: 'Claude', title: 'Send reply to Mia?', accent: 'sun', priority: 'high', kind: 'text', place: 'stack', text: '*Draft:* Count me in for the offsite on the 12th.', actions: [{ id: 'send', label: 'Send', style: 'primary' }, { id: 'edit', label: 'Edit first' }], createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() },
         { id: 'a3', agent: 'Claude', title: 'Deep work this week', accent: 'sage', kind: 'chart', place: 'stack', chart: { type: 'bar', labels: ['M', 'T', 'W', 'T', 'F'], series: [{ name: 'Hours', values: [2, 3.5, 1, 4, 2.5] }] }, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() },
         { id: 'a4', agent: 'Claude', kind: 'stat', place: 'tile', value: '12.8', unit: 'k', label: 'MRR', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() },
       ] : [],

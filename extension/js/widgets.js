@@ -46,8 +46,8 @@ function render() {
 }
 
 const POPULAR = [
-  ['New York', 'America/New_York'], ['San Francisco', 'America/Los_Angeles'], ['London', 'Europe/London'], ['Paris', 'Europe/Paris'],
-  ['Dubai', 'Asia/Dubai'], ['Mumbai', 'Asia/Kolkata'], ['Singapore', 'Asia/Singapore'], ['Tokyo', 'Asia/Tokyo'], ['Sydney', 'Australia/Sydney'],
+  ['New York', 'America/New_York'], ['Los Angeles', 'America/Los_Angeles'], ['São Paulo', 'America/Sao_Paulo'], ['London', 'Europe/London'], ['Paris', 'Europe/Paris'],
+  ['Lagos', 'Africa/Lagos'], ['Dubai', 'Asia/Dubai'], ['Mumbai', 'Asia/Kolkata'], ['Singapore', 'Asia/Singapore'], ['Tokyo', 'Asia/Tokyo'], ['Sydney', 'Australia/Sydney'],
 ];
 const timeIn = (tz) => new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', timeZone: tz });
 const addClock = (label, tz) => { save('clocks', [...list('clocks'), { id: uid(), label, tz }]); setOpen(addPop, false); };

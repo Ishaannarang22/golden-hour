@@ -2,7 +2,8 @@
 import { settings, saveSettings, data, replaceData, resetAll, emit, on, mutate, bridgeConfig } from './store.js';
 import { SCENES } from './sounds.js';
 import { h, iconEl, setOpen, toast, toggleOpen, ensurePermission } from './ui.js';
-import { allPhotos, inRegion, photoHistory, showPhoto } from './background.js';
+import { allPhotos, photoHistory, showPhoto } from './background.js';
+import { OLD_WHERE, WHAT, WHERE, fits, labelOf, migratePhotos, tapped } from './photochoice.js';
 import { addUserPhotos, removeUserPhoto, userPhotos } from './userphotos.js';
 import { quoteHistory } from './quote.js';
 import { QUOTES } from './quotes.js';
@@ -25,14 +26,6 @@ import { cronWords, sinceWords } from './routine.js';
 import { hasPast, lookBack } from './updates.js';
 import { nameOf } from './frames.js';
 import { runOnboarding } from './onboarding.js';
-
-const CATEGORIES = [
-  ['parks', 'Parks'], ['waterfalls', 'Waterfalls'], ['greenery', 'Forests & greenery'], ['lakes', 'Mountains & lakes'],
-  ['goldengate', 'Golden Gate'], ['sf', 'San Francisco'], ['wine', 'Sonoma & Napa'], ['coast', 'Coast & beaches'],
-  ['socal', 'LA & San Diego'], ['desert', 'Desert'],
-  ['philly', 'Philadelphia'], ['pittsburgh', 'Pittsburgh'], ['farmland', 'Farms & countryside'], ['mine', 'My photos'],
-];
-const REGIONS = { both: 'California and Pennsylvania', ca: 'California', pa: 'Pennsylvania' };
 
 let panel;
 let body;
@@ -148,12 +141,11 @@ const SECTIONS = {
     stashes(),
   ],
   photos: () => [
-    ...head('Photos', `${REGIONS[settings.photos.region]}, rotating on your schedule.`),
+    ...head('Photos', `${settings.photos.where.map(labelOf).join(', ') || 'The whole world'}, rotating on your schedule.`),
     card('Rotation',
-      seg('photos.region', 'State', [['ca', 'California'], ['pa', 'Pennsylvania'], ['both', 'Both']], '', render),
       select('photos.frequency', 'New photo', [['daily', 'Every day'], ['hourly', 'Every hour'], ['tab', 'Every new tab']]),
       toggle('photos.favoritesOnly', 'Favorites only'), toggle('photos.motion', 'Slow drift', 'A gentle zoom on the photo')),
-    places(),
+    choiceCard(),
     gallery(),
   ],
   quotes: () => [
@@ -445,30 +437,29 @@ function hourInput(path) {
   return input;
 }
 
-// Place chips for the chosen state, with how many photos each holds there.
-function places() {
-  const pool = allPhotos().filter(inRegion);
-  const shown = CATEGORIES.filter(([id]) => id === 'mine' || pool.some((p) => p.category === id));
-  return card('Places', h('div', { class: 'chips' }, ...shown.map(([id, label]) => {
-    const on = !settings.photos.off.includes(id);
-    return h('button', {
-      class: `chip ${on ? 'on' : ''}`,
-      onclick: () => {
-        const off = settings.photos.off;
-        if (on && shown.filter(([x]) => !off.includes(x)).length === 1) return toast('Keep at least one place');
-        settings.photos.off = on ? [...off, id] : off.filter((x) => x !== id);
-        saveSettings();
-        render();
-      },
-    }, label, h('span', { class: 'n' }, pool.filter((p) => p.category === id).length));
-  })));
+// Where the photos are from and what they show: one chip for all of it, then one each with how many photos it adds.
+function choiceCard() {
+  const p = settings.photos;
+  const all = allPhotos();
+  const row = (key, title, everything, options, counted) => {
+    const chip = (label, on, onclick, n) => h('button', { class: `chip ${on ? 'on' : ''}`, 'aria-pressed': String(on), onclick }, label, n === undefined ? '' : h('span', { class: 'n' }, n));
+    const choose = (list) => { saveSettings({ photos: { [key]: list } }); render(); };
+    return h('div', { class: 'row col' }, h('div', { class: 'row-title' }, title), h('div', { class: 'chips' },
+      chip(everything, !p[key].length, () => choose([])),
+      ...options.map(([id, label]) => chip(label, p[key].includes(id), () => choose(tapped(p[key], id, options)), all.filter((ph) => fits(ph, { ...counted, [key]: [id] })).length))));
+  };
+  const none = !all.some((ph) => fits(ph, p));
+  return card('Your photos',
+    row('where', 'Where', 'Whole world', [...WHERE, ...OLD_WHERE.filter(([id]) => p.where.includes(id))], { what: p.what }),
+    row('what', 'What', 'Everything', WHAT.filter(([id]) => id !== 'mine' || p.what.includes(id) || userPhotos().length), { where: p.where }),
+    none && h('p', { class: 'muted', role: 'status' }, `Nothing matches both yet, so you see ${p.where.length ? `everything from ${p.where.map(labelOf).join(', ')}` : 'photos from the whole world'}.`));
 }
 
 function gallery() {
   const favs = settings.photos.favorites;
   const byId = new Map(allPhotos().map((p) => [p.id, p]));
   const sets = {
-    all: allPhotos().filter((p) => !p.mine && inRegion(p)),
+    all: allPhotos().filter((p) => !p.mine && fits(p, settings.photos)),
     history: photoHistory().map((id) => byId.get(id)).filter(Boolean),
     favorites: favs.map((id) => byId.get(id)).filter(Boolean),
     mine: userPhotos(),
@@ -479,7 +470,8 @@ function gallery() {
     if (!upload.files.length) return;
     toast('Adding your photos\u2026');
     await addUserPhotos([...upload.files]);
-    if (settings.photos.off.includes('mine')) { settings.photos.off = settings.photos.off.filter((x) => x !== 'mine'); saveSettings(); }
+    const { what } = settings.photos;
+    if (what.length && !what.includes('mine')) saveSettings({ photos: { what: [...what, 'mine'] } });
     tabState.photos = 'mine';
     toast('Photos added to the rotation');
     render();
@@ -491,7 +483,7 @@ function gallery() {
       h('button', { class: 'thumb', style: { backgroundImage: `url("${p.preview}")` }, title: `Show ${p.title}`, onclick: () => showPhoto(p.id) }),
       h('div', { class: 'thumb-title' }, p.title),
       p.mine ? h('button', { class: 'icon-btn thumb-x', title: 'Remove', onclick: async () => { await removeUserPhoto(p.id); render(); } }, iconEl('trash')) : '')))
-      : h('p', { class: 'muted' }, { history: 'Photos you see will show up here.', favorites: 'Tap the heart next to a photo\u2019s location to save it here.', mine: 'Add your own photos and they join the rotation.', all: '' }[tabState.photos]));
+      : h('p', { class: 'muted' }, { history: 'Photos you see will show up here.', favorites: 'Tap the heart next to a photo\u2019s location to save it here.', mine: 'Add your own photos and they join the rotation.', all: 'No photos like that yet. Try another place or scene.' }[tabState.photos]));
 }
 
 function quotesCard() {
@@ -613,6 +605,7 @@ async function importAll(e) {
   try {
     const json = JSON.parse(await e.target.files[0].text());
     if (json.settings?.transit) migrateTransit(json.settings.transit);
+    if (json.settings?.photos) migratePhotos(json.settings.photos);
     if (json.settings) saveSettings(json.settings);
     if (json.data) { replaceData({ ...json.data, updatedAt: Date.now() }); emit('local-import'); }
     count('backup_imported');
