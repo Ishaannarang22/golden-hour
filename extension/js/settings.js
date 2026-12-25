@@ -255,8 +255,9 @@ const SECTIONS = {
     const when = (iso) => (iso ? new Date(iso).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' }) : '');
     return [
       ...head('Agents', 'Your day, the routine your agent keeps, and what agents put on your dashboard.'),
+      cloud.account() && !data.routine.items.length ? agentsCard({ card }) : '',   // first, until one keeps a routine
       ...(cloud.account() || isConnected() ? [dayCard(), routineCard()] : []),
-      cloud.account() ? agentsCard({ card }) : card('Your agents', h('div', { class: 'rt-empty' }, iconEl('spark'),
+      cloud.account() ? data.routine.items.length ? agentsCard({ card }) : '' : card('Your agents', h('div', { class: 'rt-empty' }, iconEl('spark'),
         h('div', {}, h('div', { class: 'row-title' }, 'Let your own agent keep this screen'), h('div', { class: 'row-desc' }, 'ChatGPT, Claude or another agent can fill it through the day. Sign in first, so it can reach it.')),
         h('button', { class: 'btn primary', onclick: () => { section = 'account'; render(); } }, 'Sign in'))),
       card('Permissions',
@@ -357,7 +358,7 @@ function routineCard() {
   const list = routineList();
   const empty = h('div', { class: 'rt-empty' }, iconEl('calendar'), h('div', {},
     h('div', { class: 'row-title' }, 'No routine yet'),
-    h('div', { class: 'row-desc' }, 'Connect an agent below and send it the message. It writes a routine from your day, and it shows up here.')));
+    h('div', { class: 'row-desc' }, 'Connect an agent and send it the message. It writes a routine from your day, and it shows up here.')));
   const el = card("Your agent's routine", top, late, list, empty);
   el.update = () => {
     const r = data.routine;

@@ -36,11 +36,11 @@ export function signInButton({ cls = 'btn primary', text = 'Sign in', onDone = (
   });
   return { btn, say };
 }
-export const FINE_PRINT = () => ['Your account counts which features get used, never what you write. You can turn that off in Settings. ',
+export const FINE_PRINT = () => ['Your account counts which features get used, never what you write. You can turn that off any time. ',
   h('a', { href: `${SERVER}/privacy`, target: '_blank', rel: 'noopener' }, 'Privacy')];
 
 export const REASONS = [
-  ['spark', 'Your agent can reach it', 'ChatGPT, Claude or your own agent can fill this screen through the day.'],
+  ['spark', 'Your agent can reach it', 'ChatGPT, Claude or another agent can fill this screen for you.'],
   ['laptop', 'The same day everywhere', 'Tasks, notes and your goal follow you to every browser you sign in to.'],
   ['heart', 'It stays yours', 'Download everything or delete it whenever you like.'],
 ];

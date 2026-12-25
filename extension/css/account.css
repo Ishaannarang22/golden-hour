@@ -112,6 +112,7 @@
 .ob .cn-name:focus { outline: none; border-color: color-mix(in srgb, currentColor 60%, transparent); }
 .ob .cn-name::placeholder { color: inherit; opacity: 0.55; }
 .ob .cn-body > .ob-btn { justify-self: start; }
+.ob :is(.cn-small, .cn-agent small, .cn-level small) { opacity: 0.86; }
 .ob-btn.strong { background: #fff; color: #1b1d1c; }
 .ob-btn.strong:hover:not(:disabled) { background: rgba(255, 255, 255, 0.86); }
 

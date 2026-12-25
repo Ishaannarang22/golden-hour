@@ -63,12 +63,7 @@ async function withBridge(opts) {
   await until(() => w.__ghBridge.connected, 'connected to the pretend bridge');
   return w.__ghBridge;
 }
-async function agentsSection() {
-  if (!$('#settings.open')) click('.settings-btn');
-  await until(() => $('#settings.open'), 'settings open');
-  click('#settings nav [data-s="agents"]');
-  await until(() => $('.settings-body h2')?.textContent === 'Agents', 'the Agents section');
-}
+const agentsSection = () => section('agents', 'Agents');
 const routineItem = (id, when, what, enabled = true) => ({ id, when, what, enabled, createdAt: Date.now(), handedAt: 0 });
 const ROUTINE = [
   routineItem('morning', '30 7 * * 1-5', 'Morning update: meetings and the top three'),
@@ -98,14 +93,46 @@ const inAgents = (test) => async () => {
   }
   expect(!w.__ghBridge.on, 'the pretend bridge is off again');
 };
-// Opens setup at "Bring your agent" with Sam's choices already made and no bridge.
-async function atAgentScene() {
-  const { settings: s, saveSettings } = await modules('store');
-  saveSettings({ name: 'Sam', appearance: { ...s.appearance, theme: 'light', font: 'modern' }, photos: { ...s.photos, region: 'pa' },
-    show: { ...s.show, weather: false, focusButton: false, focusStat: false, transit: true }, below: { ...s.below, mode: 'top' },
-    transit: { ...s.transit, stop: 511 }, onboarding: { done: false, started: true, step: 3, agent: '', publicUrl: '' } });
+// The pretend server in stubs.js, the same way. signedIn: false is the extension before anyone signs in.
+const theCloud = new Proxy({}, { get: (_, k) => w.__ghCloud[k] });   // the one in the page as it is now, also after a reload
+async function withCloud(opts) {
+  w.__ghBridge.stop();
+  w.__ghCloud.start({ signedIn: true, ...opts });
   await load();
-  await until(() => $('.ob-s-agent') && !$('.ob-scene.leaving') && byText('.ob-bstate', 'Start your bridge'), 'back on bring your agent');
+  await until(() => $('.settings-btn'), 'the page');
+  if (opts?.signedIn !== false) await until(() => theCloud.requests.length, 'the pretend server was asked');
+  return theCloud;
+}
+const withoutCloud = async () => { w.__ghCloud.stop(); w.__ghBridge.stop(); frame.style.width = '1440px'; frame.style.height = '900px'; await load(); };
+const onCloud = (opts, test) => async () => { try { await test(await withCloud(opts)); } finally { await withoutCloud(); } };
+// Opens setup at this scene, with Sam's choices already made and the pretend server.
+async function atScene(name, step, opts = {}, onboarding = {}, more = {}) {
+  const { settings: s, saveSettings } = await modules('store');
+  saveSettings({ name: 'Sam', appearance: { ...s.appearance, theme: 'dark', font: 'modern', lowPerformance: false }, photos: { ...s.photos, region: 'pa' },
+    show: { ...s.show, weather: false, focusButton: false, focusStat: false, transit: true }, below: { ...s.below, mode: 'top' },
+    transit: { ...s.transit, agency: 'cata', stop: '511' }, ...more, onboarding: { done: false, started: true, step, agent: '', ...onboarding } });
+  const c = await withCloud(opts);
+  await until(() => $(`.ob-s-${name}`) && !$('.ob-scene.leaving'), `setup at ${name}`, 8000);
+  return c;
+}
+// Setup is finished and the server gone again, whatever the test did.
+const inSetup = (test) => async () => {
+  try { await test(); } finally {
+    const { settings, saveSettings } = await modules('store');
+    saveSettings({ appearance: { ...settings.appearance, theme: 'dark', lowPerformance: false }, onboarding: { done: true, started: true, step: 7, agent: '' } });
+    await withoutCloud();
+  }
+};
+function clipboard() {
+  const copied = [];
+  Object.defineProperty(w.navigator, 'clipboard', { configurable: true, value: { writeText: async (text) => { copied.push(text); } } });
+  return copied;
+}
+async function section(id, title) {
+  if (!$('#settings.open')) click('.settings-btn');
+  await until(() => $('#settings.open'), 'settings open');
+  click(`#settings nav [data-s="${id}"]`);
+  await until(() => $('.settings-body h2')?.textContent === title, `the ${title} section`);
 }
 // Shows the calendar panel with these calendars from stubs.js, at this size, and puts everything back after.
 const inCalendar = (names, agenda, test) => async () => {
@@ -773,7 +800,7 @@ export const TESTS = [
       key('Escape', search);
       expect(!$('.transit .tr-pick.open'), 'Escape closes it');
       // An agent can choose an agency Chrome hasn't allowed yet: the panel asks for a click.
-      const { applyLayout } = await modules('bridge');
+      const { applyLayout } = await modules('sync');
       applyLayout([{ at: settings.layoutAt + 1, changes: { 'transit.agency': 'mbta', 'transit.stop': '110' }, source: 'QA' }]);
       const box = await until(() => $('.transit .tp-allow'), 'Chrome needs your OK');
       expect(box.textContent.includes('cdn.mbta.com'), 'it names the address');
@@ -882,7 +909,7 @@ export const TESTS = [
 
   ['Agent layout changes apply once, and the user can change them back', async () => {
     const { settings, saveSettings } = await modules('store');
-    const { applyLayout } = await modules('bridge');
+    const { applyLayout } = await modules('sync');
     const at = Date.now();
     applyLayout([{ at, source: 'Claude', changes: { 'appearance.theme': 'light', 'show.quote': false, 'bridge.token': 'stolen' } }]);
     await until(() => d.body.classList.contains('theme-light') && $('#quote').classList.contains('off'), 'light theme, quote hidden');
@@ -1468,12 +1495,13 @@ export const TESTS = [
     await until(() => $('.settings-btn') && !w.__ghBridge.on, 'the dashboard without the bridge');
   }],
 
-  ['Settings > Agents: without a bridge, a calm line leads to Connections', async () => {
+  ['Settings > Agents: signed out, a calm line leads to signing in', async () => {
     await agentsSection();
-    const off = await until(() => byText('.settings-body .rt-empty', "Your bridge isn't connected"), 'the calm line');
-    expect(!$('.settings-body .wishes') && !$('.settings-body .pr') && !$('.settings-body .rt-list'), 'no dead form');
-    click(byText('.btn', 'Open Connections', off));
-    await until(() => $('#settings nav [data-s="connections"]').classList.contains('on') && $('.settings-body h2').textContent === 'Connections', 'Connections');
+    const off = await until(() => byText('.settings-body .rt-empty', 'Let your own agent keep this screen'), 'the calm line');
+    expect(!$('.settings-body .wishes') && !$('.settings-body .cn-agent') && !$('.settings-body .rt-list'), 'no dead form');
+    click(byText('.btn', 'Sign in', off));
+    await until(() => $('#settings nav [data-s="account"]').classList.contains('on') && $('.settings-body h2').textContent === 'Account', 'Account');
+    expect(byText('.settings-body .cn-small', 'extension in Chrome'), 'outside the extension it says where to sign in');
     key('Escape');
     await until(() => $('#settings').hidden, 'settings closed', 2000);
   }],
@@ -1540,11 +1568,11 @@ export const TESTS = [
     b.checkIn();
   })],
 
-  ['Settings > Agents: an empty routine points at the prompt; a new keeper gets a quiet toast, the first does not', inAgents(async (b) => {
+  ['Settings > Agents: an empty routine says what to do; a new keeper gets a quiet toast, the first does not', inAgents(async (b) => {
     b.push({ routine: { owner: '', items: [], lastCheckIn: 0, staleSince: 0 } });
     const empty = $('.settings-body .rt-empty');
     await until(() => !empty.hidden && $('.rt-head').hidden && !$$('.settings-body .rt-item').length, 'the empty state');
-    expect(empty.textContent.includes('No routine yet') && empty.textContent.includes('prompt below'), 'it points at the prompt');
+    expect(empty.textContent.includes('No routine yet') && empty.textContent.includes('Connect an agent'), 'it says what to do');
     const { settings, saveSettings } = await modules('store');
     saveSettings({ appearance: { ...settings.appearance, lowPerformance: true } });
     b.setRoutine(ROUTINE.filter((x) => x.id !== 'board'), 'ChatGPT');
@@ -1562,9 +1590,9 @@ export const TESTS = [
     expect($$('.rt-item', readOnly).length === 2 && !$('.switch, .icon-btn', readOnly) && readOnly.textContent.includes('Sundays at 6:00 PM'), 'a read-only list for onboarding');
   })],
 
-  ['Settings > Agents: the prompts copy, asking once for the public address, which then shows and changes through the same check', inAgents(async (b) => {
-    const copied = [];
-    Object.defineProperty(w.navigator, 'clipboard', { configurable: true, value: { writeText: async (text) => { copied.push(text); } } });
+  ['Settings > Local bridge: the prompts copy, asking once for the public address, which then shows and changes through the same check', inAgents(async (b) => {
+    const copied = clipboard();
+    await section('bridge', 'Local bridge');
     const [tools, commands] = $$('.settings-body .pr');
     click($('.btn', tools));
     await until(() => copied.length === 1 && byText('.btn', 'Copied', tools) && byText('.toast', 'Paste it into a new chat'), 'tools prompt copied');
@@ -1590,7 +1618,7 @@ export const TESTS = [
 
     // The saved address shows quietly on the cloud row.
     copied.length = 0;
-    click('#settings nav [data-s="agents"]');   // drawn again, as when Settings opens
+    click('#settings nav [data-s="bridge"]');   // drawn again, as when Settings opens
     const row = await until(() => $$('.settings-body .pr')[1], 'the cloud agent row');
     const where = await until(() => !$('.pa-where', row).hidden && $('.pa-where', row), 'the address under its title');
     const field = $('.pa-box', row);
@@ -1611,9 +1639,8 @@ export const TESTS = [
   ['Settings > Agents: an unsaved draft of your day survives the bridge going and coming back', inAgents(async (b) => {
     type(await until(() => $('.settings-body .wishes'), 'the wishes field'), 'My unsaved plan for the mornings', false);
     b.setUp(false);
-    await until(() => byText('.settings-body .rt-empty', "Your bridge isn't connected"), 'the calm line');
+    await until(() => byText('.settings-body .rt-empty', 'Let your own agent keep this screen'), 'the calm line');
     b.setUp(true);
-    (await modules('bridge')).reconnect();   // look now rather than at the next quiet check
     const input = await until(() => $('.settings-body .wishes'), 'back with the bridge', 20_000);
     expect(input.value === 'My unsaved plan for the mornings' && !byText('.settings-body .day-foot .btn', 'Save').disabled, `the draft is still there, got "${input.value}"`);
   })],
@@ -1639,7 +1666,7 @@ export const TESTS = [
 
   ['Settings > Agents: when the bridge quits the calm line shows, and it comes back by itself', inAgents(async (b) => {
     b.setUp(false);
-    await until(() => byText('.settings-body .rt-empty', "Your bridge isn't connected"), 'the calm line');
+    await until(() => byText('.settings-body .rt-empty', 'Let your own agent keep this screen'), 'the calm line');
     b.setUp(true);
     await until(() => $('.settings-body .wishes') && $('.settings-body .rt-list'), 'back with the bridge', 20_000);
     key('Escape');
@@ -1648,9 +1675,279 @@ export const TESTS = [
     expect(!errors.length, `Errors: ${errors.join(' | ')}`);
   })],
 
+  ['Settings > Local bridge: Tailscale on this computer gives a public address in one click, and the dashboard keeps the token', inAgents(async (b) => {
+    const { settings, saveSettings } = await modules('store');
+    b.set({ tailscale: { found: true, running: true, address: 'https://sams-mac.tail1.ts.net', funnel: false }, setupFail: { error: 'Allow Funnel for your tailnet, then try again', step: 'allow', url: 'https://login.tailscale.com/f/funnel?node=abc' } });
+    const copied = clipboard();
+    await section('bridge', 'Local bridge');
+    click($('.btn', $$('.settings-body .pr')[1]));
+    const ts = await until(() => $('.ts') && !$('.ts').hidden && $('.ts'), 'the Tailscale panel');
+    expect(ts.textContent.includes('sams-mac.tail1.ts.net') && ts.textContent.includes('Every request then needs your token'), 'found, with what turning it on does');
+    click(byText('.btn', 'Turn on public address', ts));
+    await until(() => ts.textContent.includes('Allow Funnel for your tailnet') && $('a[href="https://login.tailscale.com/f/funnel?node=abc"]', ts), 'a link to allow Funnel');
+    b.set({ setupFail: null });
+    click(byText('.btn', 'Try again', ts));
+    click(await until(() => byText('.btn', 'Turn on public address', ts), 'the button again'));
+    await until(() => b.publicUrl === 'https://sams-mac.tail1.ts.net' && copied.length === 1, 'saved and copied');
+    expect(settings.bridge.token === 'token-from-the-bridge', 'the dashboard keeps the token it needs from now on');
+    saveSettings({ bridge: { ...settings.bridge, token: '' } });
+  })],
+
+  // ---------- The account ----------
+  ['Settings > Account: signing in brings what is here, and signing out keeps it', onCloud({ signedIn: false }, async (c) => {
+    const store = await modules('store');
+    store.mutate((x) => { x.tasks = [{ id: 'mine', text: 'Buy stamps', done: false, createdAt: Date.now(), bucket: 'today' }]; });
+    await section('account', 'Account');
+    expect($('.ac-fine').textContent.includes('counts which features get used'), 'usage counts are explained first');
+    expect(!c.requests.length, 'nothing is asked before signing in');
+    click(byText('.settings-body .btn', 'Sign in'));
+    await until(() => byText('.ac-you', 'sam@example.com') && byText('.ac-state', 'Everything is saved to your account'), 'signed in and saved', 8000);
+    expect(c.state.tasks.some((t) => t.id === 'mine'), 'the task came along');
+    await until(() => $$('.ac-rest .settings-card, .ac-rest > *').length >= 4, 'the rest of the account');
+    click(byText('.ac-you .btn', 'Sign out'));
+    await until(() => byText('.settings-body .btn', 'Sign in') && !c.token, 'signed out');
+    await until(() => byText('.toast', 'stays in this browser'), 'it says what stays');
+    expect(store.data.tasks[0].id === 'mine', 'everything is still here');
+    store.mutate((x) => { x.tasks = []; });
+  })],
+
+  ['Settings > Account: emails, usage counts, browsers, a download, and deleting it all', onCloud({ name: 'Sam' }, async (c) => {
+    await section('account', 'Account');
+    const row = (text) => until(() => byText('.ac-rest .row', text), text);
+    const morning = $('input', await row('Morning summary'));
+    expect(!morning.checked && !$('input', await row('Weekly recap')).checked, 'both emails start off');
+    click(morning);
+    await until(() => c.account.emails.morning && !c.account.emails.weekly, 'one on');
+    const counts = $('input', await row('Count which features I use'));
+    expect(counts.checked, 'counting is on');
+    click(counts);
+    await until(() => c.account.analytics === false, 'and off');
+    c.set({ up: false });
+    const weekly = $('input', await row('Weekly recap'));
+    click(weekly);
+    await until(() => byText('.toast', 'reached right now') && !weekly.checked, 'a switch that didn’t take goes back');
+    c.set({ up: true });
+    click(byText('.btn', 'Sign out', await row('Chrome on Windows')));
+    await until(() => !byText('.ac-rest .row', 'Chrome on Windows') && c.account.sessions.length === 1, 'the other browser is signed out');
+    expect(!$('.btn', await row('Chrome on Mac')), 'this one signs out above');
+    let saved = '';
+    const make = w.URL.createObjectURL;
+    w.URL.createObjectURL = (blob) => { saved = blob; return make.call(w.URL, blob); };
+    click(byText('.btn', 'Download', await row('Download my data')));
+    await until(() => saved, 'the file');
+    w.URL.createObjectURL = make;
+    expect(JSON.parse(await saved.text()).user.email === 'sam@example.com', 'holds the account');
+    click(byText('.btn', 'Delete', await row('Delete my account')));
+    const sure = await until(() => !$('.ac-sure').hidden && $('.ac-sure'), 'asks once more');
+    expect(d.activeElement.textContent === 'Keep it', 'keeping it is in focus');
+    click(byText('.btn', 'Keep it', sure));
+    expect(sure.hidden && c.token, 'kept');
+    click(byText('.btn', 'Delete', await row('Delete my account')));
+    click(byText('.btn', 'Delete for good', sure));
+    await until(() => byText('.settings-body .btn', 'Sign in') && !c.token && !c.account.agents.length, 'gone');
+  })],
+
+  ['Settings > Agents: agents connect live, change level and disconnect; a key is shown once', onCloud({ agents: [{ id: 'a1', name: 'ChatGPT', kind: 'oauth', level: 'show', createdAt: new Date().toISOString(), lastUsed: new Date().toISOString() }] }, async (c) => {
+    await agentsSection();
+    const row = await until(() => $('.cn-row[data-agent="a1"]'), 'the agent');
+    $('select', row).value = 'full';
+    $('select', row).dispatchEvent(new w.Event('change', { bubbles: true }));
+    await until(() => c.agents[0].level === 'full', 'full help');
+    const copied = clipboard();
+    click(byText('.btn', 'Copy message'));
+    await until(() => copied[0]?.includes('check_in'), 'the message copies');
+    click(byText('.cn-foot .btn', 'Connect an agent'));
+    click(byText('.cn-agent', 'One that runs commands'));
+    click(byText('.cn-level', 'Look only'));
+    type($('.cn-name'), 'Script');
+    await until(() => byText('.cn-title', 'Script has its key'), 'its key');
+    expect(c.agents[1].level === 'read' && !byText('.cn-body button', 'Copy the message') && !d.body.textContent.includes('gh_test-key'), 'one that only looks gets no message, and the key stays hidden');
+    await until(() => $$('.cn-row').length === 2, 'in the list');
+    click(byText('.cn-agent', 'Claude'));
+    await until(() => $('.cn-wait'), 'waiting for Claude');
+    await sleep(400);
+    c.connect({ name: 'Claude' });
+    await until(() => byText('.cn-done', 'Claude is connected') && $$('.cn-row').length === 3, 'live, and in the list', 8000);
+    const off = byText('.btn', 'Disconnect', $('.cn-row[data-agent="a1"]'));
+    click(off);
+    expect(off.textContent === 'Disconnect?' && c.agents.length === 3, 'asks first');
+    click(off);
+    await until(() => c.agents.length === 2 && !$('.cn-row[data-agent="a1"]'), 'disconnected');
+  })],
+
+  ['Account: offline, changes wait here through a reload and follow later', onCloud({}, async (c) => {
+    const store = await modules('store');
+    await until(() => c.requests.some((r) => r.path.startsWith('/v1/sync') || r.path === '/v1/ops'), 'talking');
+    c.set({ up: false });
+    const task = { id: 'offline1', text: 'Written offline', done: false, createdAt: Date.now(), bucket: 'today' };
+    store.mutate((x) => x.tasks.push(task), { type: 'task.add', task });
+    await section('account', 'Account');
+    await until(() => byText('.ac-state', '1 change is safe here and will follow'), 'it says so', 8000);
+    await load();
+    expect((await modules('store')).data.tasks.some((t) => t.id === 'offline1') && !c.state.tasks.length, 'still here, not there yet');
+    c.set({ up: true });
+    await until(() => c.state.tasks.some((t) => t.id === 'offline1'), 'it follows', 20_000);
+    await until(() => !Object.keys(localStorage).some((k) => k.startsWith('gh.q.')), 'nothing left waiting');
+    expect(c.ops.filter((o) => o.type === 'task.add').length === 1, 'sent once');
+  })],
+
+  ['Account: a session that ended signs out gently and keeps everything', onCloud({ state: { tasks: [{ id: 'kept', text: 'Keep me', done: false, createdAt: 1, bucket: 'today' }] } }, async (c) => {
+    const store = await modules('store');
+    await until(() => store.data.tasks.some((t) => t.id === 'kept'), 'the account’s task');
+    c.signOutEverywhere();
+    await until(() => byText('.toast', 'You were signed out. Everything is still here.'), 'a gentle word', 8000);
+    expect(!c.token && store.data.tasks.some((t) => t.id === 'kept'), 'signed out, the task kept');
+    store.mutate((x) => { x.tasks = []; });
+  })],
+
+  ['Account: when it is full that is said calmly, and deleting still works; a refused change is put right', onCloud({ state: { tasks: [{ id: 'old', text: 'Old', done: false, createdAt: 1, bucket: 'today' }] } }, async (c) => {
+    const store = await modules('store');
+    await until(() => store.data.tasks.some((t) => t.id === 'old'), 'the account’s task');
+    c.set({ full: true });
+    const task = { id: 'big', text: 'One more', done: false, createdAt: 2, bucket: 'today' };
+    store.mutate((x) => x.tasks.push(task), { type: 'task.add', task });
+    await until(() => byText('.toast', 'Your account is full'), 'said calmly', 8000);
+    expect(store.data.tasks.some((t) => t.id === 'big'), 'the new task stays on screen');
+    store.mutate((x) => { x.tasks = x.tasks.filter((t) => t.id !== 'old'); }, { type: 'task.delete', id: 'old' });
+    await until(() => !c.state.tasks.some((t) => t.id === 'old'), 'the delete goes through', 8000);
+    c.set({ full: false });
+    store.mutate((x) => { x.tasks.find((t) => t.id === 'big').text = 'Two more'; }, { type: 'task.update', id: 'big', patch: { text: 'Two more' } });
+    store.mutate(() => {}, { type: 'task.delete', id: 'nothing' });   // room again: the rest follows
+    await until(() => c.state.tasks.find((t) => t.id === 'big')?.text === 'Two more', 'and the rest follows', 8000);
+    c.set({ reject: 'That goal is too long' });
+    store.mutate((x) => { x.goal = { text: 'Refused', date: store.today(), done: false }; }, { type: 'goal.set', text: 'Refused' });
+    await until(() => byText('.toast', 'That goal is too long.'), 'why', 8000);
+    await until(() => store.data.goal.text === '', 'the screen is put right', 8000);
+  })],
+
+  ['Account: what an agent does shows here: cards, commands and who keeps the routine', onCloud({}, async (c) => {
+    const store = await modules('store');
+    c.push({ cards: [card('hosted')] });
+    await until(() => $('.acard[data-id="hosted"]'), 'a card', 8000);
+    c.command({ type: 'notify', text: 'Time for a walk' });
+    await until(() => byText('.toast', 'Time for a walk'), 'a message', 8000);
+    await sleep(700);
+    expect($$('.toast').filter((t) => t.textContent.includes('Time for a walk')).length === 1, 'once');
+    click($('.acard[data-id="hosted"] .ac-close, .acard[data-id="hosted"] [title="Dismiss"]'));
+    await until(() => !c.state.cards.length && !store.data.cards.length, 'dismissed there too', 8000);
+  })],
+
+  ['Account: agents get the events from today on, without notes or links to the calendar', onCloud({}, async (c) => {
+    const { settings, saveSettings, emit } = await modules('store');
+    const was = settings.calendar.sources;
+    await until(() => c.calendar === null, 'none connected is said as null', 8000);
+    settings.calendar.sources = [{ name: 'Test', url: 'https://calendar.google.com/calendar/ical/full/private-abc/basic.ics' }];
+    saveSettings();
+    emit('calendar-sources');
+    try {
+      await until(() => c.calendar?.events.length, 'the events', 8000);
+      expect(c.calendar.events.every((e) => Object.keys(e).sort().join() === 'allDay,calendar,end,link,location,start,title'), `only these fields, got ${Object.keys(c.calendar.events[0])}`);
+      const midnight = new Date().setHours(0, 0, 0, 0);
+      expect(c.calendar.events.some((e) => e.title === 'Review') && c.calendar.events.every((e) => e.end > midnight), 'from today on');
+      const sent = () => c.requests.filter((r) => r.body && 'calendar' in r.body).length;
+      const before = sent();
+      const task = { id: 'cal', text: 'Unrelated', done: false, createdAt: 1, bucket: 'today' };
+      (await modules('store')).mutate((x) => x.tasks.push(task), { type: 'task.add', task });
+      await until(() => c.state.tasks.length, 'another change');
+      await sleep(700);
+      expect(sent() === before, 'sent only when it changes');
+      expect(!JSON.stringify(c.requests).includes('private-abc') && !JSON.stringify(c.requests).includes('example.com/notes'), 'the private link and the notes stay here');
+    } finally {
+      settings.calendar.sources = was;
+      saveSettings();
+      emit('calendar-sources');
+      (await modules('store')).mutate((x) => { x.tasks = []; });
+    }
+  })],
+
+  ['Account: a calendar the browser can’t read comes through the account, and only then', onCloud({ ics: 'BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:x\r\nSUMMARY:Through the account\r\nDTSTART:20991231T100000Z\r\nDTEND:20991231T110000Z\r\nEND:VEVENT\r\nEND:VCALENDAR' }, async (c) => {
+    const { settings, saveSettings, emit } = await modules('store');
+    const { calendarState } = await modules('events');
+    const was = settings.calendar.sources;
+    const asked = () => c.requests.filter((r) => r.path === '/v1/calendar').map((r) => r.body.url);
+    const show = async (sources) => {
+      settings.calendar.sources = sources;
+      saveSettings();
+      emit('calendar-sources');
+      await until(() => !calendarState().loading && (calendarState().loadedAt || calendarState().failed.length), 'loaded', 8000);
+    };
+    try {
+      await show([{ name: 'Test', url: 'https://calendar.google.com/calendar/ical/full/basic.ics' }]);
+      expect(!asked().length && !calendarState().failed.length, 'one it can read is read here');
+      await show([{ name: 'Work', url: 'webcal://calendar.google.com/calendar/ical/broken/basic.ics' }]);
+      expect(asked().join() === 'https://calendar.google.com/calendar/ical/broken/basic.ics' && !calendarState().failed.length, `the other goes through the account once, got ${asked()}`);
+      c.set({ ics: '' });
+      emit('calendar-sources');
+      await until(() => calendarState().failed.join() === 'Work', 'and one nobody can read is said to have failed', 8000);
+    } finally {
+      settings.calendar.sources = was;
+      saveSettings();
+      emit('calendar-sources');
+    }
+  })],
+
+  ['Usage counts: only names, together and rarely, and nothing once they are off', onCloud({}, async (c) => {
+    const { count } = await modules('usage');
+    await until(() => c.events.includes('app_opened'), 'the day’s first tab', 8000);
+    const task = { id: 'secret1', text: 'A secret plan', done: false, createdAt: 1, bucket: 'today' };
+    (await modules('store')).mutate((x) => x.tasks.push(task), { type: 'task.add', task });
+    count('goal_set');
+    await until(() => localStorage.getItem('gh.usage')?.includes('goal_set'), 'waiting to go together');
+    expect(!c.events.includes('goal_set'), 'not one by one');
+    localStorage.setItem('gh.usage', JSON.stringify({ ...JSON.parse(localStorage.getItem('gh.usage')), sentAt: Date.now() - 31 * 60_000 }));
+    count('note_added');
+    await until(() => ['task_added', 'goal_set', 'note_added'].every((n) => c.events.includes(n)), 'half an hour later they go');
+    const sent = c.requests.filter((r) => r.path === '/v1/events');
+    expect(sent.length === 2 && sent.every((r) => Object.keys(r.body).join() === 'events' && r.body.events.every((n) => /^[a-z_]+$/.test(n))), 'names and nothing else');
+    const { cloud } = await modules('cloud');
+    await cloud.updateAccount({ analytics: false });
+    await until(() => cloud.account().counts === false, 'off');
+    localStorage.setItem('gh.usage', JSON.stringify({ names: ['goal_set'], sentAt: 0, openedOn: '' }));
+    count('goal_completed');
+    await sleep(200);
+    expect(c.requests.filter((r) => r.path === '/v1/events').length === 2, 'nothing more is sent');
+    (await modules('store')).mutate((x) => { x.tasks = []; });
+  })],
+
+  ['Moving from a local bridge: one click brings everything into the account, then the bridge is left alone', async () => {
+    const store = await modules('store');
+    const was = { ...store.settings.bridge };
+    await withBridge({ state: { tasks: [{ id: 'b1', text: 'From the bridge', done: false, createdAt: 1, bucket: 'today' }], cards: [card('fromBridge')], wishes: { text: 'A calm morning', updatedAt: 1 },
+      routine: { owner: 'ChatGPT', items: ROUTINE, lastCheckIn: Date.now(), staleSince: 0 } } });
+    (await modules('store')).saveSettings({ bridge: { ...was, enabled: true, optedOut: false } });
+    try {
+      w.__ghCloud.start({ signedIn: true });
+      const c = theCloud;
+      await load();
+      const b = w.__ghBridge;
+      await until(() => c.requests.length && !b.connected, 'the account takes over from the bridge', 8000);
+      await section('account', 'Account');
+      const move = await until(() => $('.settings-body .cn-move'), 'the offer');
+      b.setUp(false);
+      click(byText('.btn', 'Bring them over', move));
+      await until(() => byText('.cn-move', 'isn’t running on this computer') && byText('.btn', 'Try again', move), 'explained when it is off');
+      b.setUp(true);
+      const before = b.requests.length;
+      click(byText('.btn', 'Try again', move));
+      await until(() => byText('.cn-move', 'Everything is in your account'), 'done');
+      expect(move.textContent.includes('1 task') && move.textContent.includes('1 card') && move.textContent.includes('your routine') && move.textContent.includes('Connect your agent again'), `says what came, got ${move.textContent}`);
+      expect(c.state.tasks[0].id === 'b1' && c.state.cards[0].id === 'fromBridge' && c.state.routine.items.length === 3 && c.state.wishes.text === 'A calm morning', 'all of it');
+      expect(b.requests.slice(before).every((r) => r.method === 'GET'), 'the bridge is only read');
+      const { settings } = await modules('store');
+      expect(!settings.bridge.enabled && settings.bridge.optedOut, 'and not used any more');
+    } finally {
+      w.__ghCloud.stop();
+      w.__ghBridge.stop();
+      const { settings, saveSettings } = await modules('store');
+      saveSettings({ bridge: { ...settings.bridge, ...was } });
+      await load();
+    }
+  }],
+
   // ---------- Onboarding ----------
-  ['Onboarding: forward and back through the scenes keeps every choice and applies it', async () => {
+  ['Onboarding: forward and back through the scenes keeps every choice and applies it', inSetup(async () => {
     localStorage.clear();
+    w.__ghCloud.start({});
     await load();
     const { settings } = await modules('store');
     const input = await until(() => $('.ob .ob-name'), 'the welcome');
@@ -1699,271 +1996,237 @@ export const TESTS = [
     await until(() => $('.ob-s-look') && !$('.ob-scene.leaving'), 'Enter continues');
     expect(byText('.ob-theme', 'Light').getAttribute('aria-pressed') === 'true' && byText('.ob-font', 'Modern').classList.contains('on'), 'look kept');
     click('.ob-cta');
-    await until(() => $('.ob-s-agent') && byText('.ob-bstate', 'Start your bridge'), 'bring your agent, no bridge yet');
+    await until(() => $('.ob-s-account') && byText('.ob-cta', 'Sign in'), 'your account');
     expect(settings.onboarding.step === 3, 'the scene is remembered');
     await load();
-    await until(() => $('.ob-s-agent'), 'the same scene after a reload');
+    await until(() => $('.ob-s-account'), 'the same scene after a reload');
     const { settings: kept } = await modules('store');
     expect(kept.appearance.theme === 'light' && kept.appearance.font === 'modern' && kept.photos.region === 'pa' && kept.transit.stop === '511', 'choices survived the reload');
-  }],
+  })],
 
-  ['Onboarding: a reload resumes the scene you were on; the dashboard stays out of reach', async () => {
-    await atAgentScene();
-    expect(!$('.ob-s-welcome') && $('.ob-back') && !$('.ob-back').classList.contains('gone'), 'not from the start');
+  ['Onboarding: a reload resumes the scene you were on; the dashboard stays out of reach', inSetup(async () => {
+    await atScene('account', 3, { signedIn: false }, {}, { appearance: { ...(await modules('store')).settings.appearance, theme: 'light' } });
+    await load();
+    await until(() => $('.ob-s-account'), 'the same scene after a reload');
     expect($('#app').inert && $('#settings').inert, 'the dashboard behind it is inert');
     for (const k of ['k', ',', 't', 'f', 'n', '/']) key(k);
     await sleep(150);
     expect($('#settings').hidden && !$('.tasks-pop.open') && $('#board').hidden && !d.body.classList.contains('focus-mode'), 'shortcuts do nothing');
     const { settings } = await modules('store');
     expect(settings.appearance.theme === 'light' && settings.transit.stop === '511', 'choices survived the reload');
-  }],
+  })],
 
-  ['Onboarding without a bridge: a start-your-bridge card, Later skips ahead, the dashboard assembles', async () => {
-    await atAgentScene();
-    const copied = [];
-    Object.defineProperty(w.navigator, 'clipboard', { configurable: true, value: { writeText: async (text) => { copied.push(text); } } });
-    const card = $('.ob-panel');
-    expect(byText('.ob-cmd', 'npm run bridge', card) && card.textContent.includes('npm run mac-setup') && byText('.ob-btn', 'Check again', card), 'the one command, the Mac setup, Check again');
-    expect($('.ob-cta').disabled, 'no continuing without a bridge');
-    click($('.ob-cmd .icon-btn'));
-    await until(() => copied[0] === 'npm run bridge', 'the command copies');
-    click(byText('.ob-link', 'Use a different bridge'));
-    expect(!$('.ob-custom').hidden && $$('.ob-custom input').length === 2, 'address and token behind a link');
+  ['Onboarding without an account: Not now leads straight to the dashboard, and nothing is sent', inSetup(async () => {
+    const c = await atScene('account', 3, { signedIn: false });
+    expect(!/localhost|bridge|npm|token|tailscale/i.test($('.ob').textContent), 'no talk of servers');
+    expect($('.ob-fine').textContent.includes('counts which features get used') && $('.ob-fine a').href.endsWith('/privacy'), 'usage counts are explained before signing in');
     const seen = new Set();
     const watch = new w.MutationObserver(() => $$('.ob-scene').forEach((el) => seen.add(el.className)));
     watch.observe(d.body, { childList: true, subtree: true });
-    click(byText('.ob-link', 'Later'));
+    click(byText('.ob-link', 'Not now'));
     const piece = await until(() => $('.ob-rise'), 'the dashboard assembles', 6000);
     expect(getComputedStyle(piece).animationName.startsWith('ob-rise'), 'pieces rise in');
     expect($('.ob-finale').textContent.replace(/\s+/g, ' ').trim() === 'Welcome, Sam.', 'welcome');
     await until(() => !$('.ob'), 'setup ends', 8000);
     watch.disconnect();
-    expect(![...seen].some((c) => /ob-s-(day|hand)/.test(c)), 'your day and the prompt are skipped');
+    expect(![...seen].some((x) => /ob-s-(agent|day|hand)/.test(x)), 'the scenes that need an account are skipped');
     expect(!$('.ob-rise') && !$('#app').inert, 'the dashboard is back to normal');
     const { settings } = await modules('store');
     expect(settings.onboarding.done && $('#weather').classList.contains('off') && !$('[data-widget="transit"]').classList.contains('off')
       && $('.below-switch [data-mode="top"]').classList.contains('on'), 'choices show on the dashboard');
-  }],
+    expect(!c.requests.length && !c.events.length, `nothing asked of the server, got ${JSON.stringify(c.requests)}`);
+  })],
 
-  ['Onboarding with a bridge: found when it starts, wishes reach it, the prompt copies with the key hidden, the first check-in shows', async () => {
-    const before = await modules('store');
-    before.saveSettings({ appearance: { ...before.settings.appearance, theme: 'dark' }, onboarding: { done: false, started: true, step: 3, agent: '', publicUrl: '' } });
-    w.__ghBridge.start({ up: false, token: 'sam-token' });
-    await load();
-    const b = w.__ghBridge;
-    const { settings } = await modules('store');
-    await until(() => byText('.ob-bstate', 'Start your bridge'), 'not running yet');
-    b.setUp(true);
-    const token = await until(() => byText('.ob-bstate', 'needs its access token') && $('.ob-bbody input[type="password"]'), 'it asks for the token', 8000);
-    type(token, 'sam-token');
-    await until(() => byText('.ob-bstate', 'Bridge running') && b.connected, 'found and connected', 8000);
-    const go = $('.ob-cta');
-    expect(!go.disabled && byText('.ob-form', 'Tools').classList.contains('on'), 'Tools by default, ready');
-    click(byText('.ob-form', 'Commands'));
-    const box = $('.ob-pub');
-    expect(!box.hidden && go.disabled, 'commands asks for the public address first');
-    type($('input', box), 'not an address');
-    await until(() => $('.ob-msg', box).textContent.startsWith('Use the https address'), 'a bad address');
-    b.set({ refuse: "That address doesn't reach this bridge" });
-    type($('input', box), 'https://sams-mac.example.ts.net');
-    await until(() => $('.ob-msg', box).textContent === "That address doesn't reach this bridge", "the bridge's own words");
-    expect(!b.publicUrl && go.disabled, 'not saved');
-    b.set({ refuse: '' });
-    click(byText('.ob-btn', 'Check and save', box));
-    await until(() => b.publicUrl === 'https://sams-mac.example.ts.net' && $('.ob-msg.ok', box) && !go.disabled, 'saved on the bridge');
-    expect(settings.onboarding.agent === 'commands', 'the way it connects is kept');
+  ['Onboarding: closing the sign-in window is fine, being offline is explained, and signing in brings what is here', inSetup(async () => {
+    const store = await modules('store');
+    store.mutate((x) => { x.tasks.push({ id: 'before', text: 'Water the plants', done: false, createdAt: Date.now(), bucket: 'today' }); });
+    const c = await atScene('account', 3, { signedIn: false, window: 'closed' });
+    const go = byText('.ob-cta', 'Sign in');
+    click(go);
+    expect(go.disabled && go.textContent.includes('window that opened'), 'it says what to do');
+    await until(() => !go.disabled && go.textContent.includes('Sign in'), 'ready to try again');
+    expect(!$('.ob-say .cn-error').textContent, 'closing the window is not an error');
+    c.set({ window: 'offline' });
+    click(go);
+    await until(() => $('.ob-say .cn-error').textContent.includes('reached right now'), 'offline is explained');
+    c.set({ window: 'ok' });
+    click(go);
+    await until(() => byText('.ob-signin', 'You’re signed in') && byText('.ob-signin', 'sam@example.com'), 'signed in');
+    const asked = new URL(c.asked);
+    expect(asked.pathname === '/connect' && asked.searchParams.get('ext') === 'goldenhourtestextension' && /^[\w-]{43}$/.test(asked.searchParams.get('challenge')), 'asked the right way');
+    expect(c.token && !JSON.stringify(localStorage).includes(c.token) && !d.documentElement.outerHTML.includes(c.token), 'the session is not in the page or its storage');
+    await until(() => c.state.tasks.some((t) => t.text === 'Water the plants'), 'what was here came along');
+    await until(() => c.account.user.name === 'Sam', 'the name typed in setup goes with it');
+    click(byText('.ob-cta', 'Continue'));
+    await until(() => $('.ob-s-agent'), 'on to the agent');
+    (await modules('store')).mutate((x) => { x.tasks = []; });
+  })],
+
+  ['Onboarding: connect ChatGPT, say what the day looks like, and see the first check-in arrive', inSetup(async () => {
+    const c = await atScene('agent', 4);
+    const go = byText('.ob-cta', 'Continue');
+    expect(go.disabled && !$('.cn-how').textContent && $$('.cn-agent').length === 4, 'four kinds of agent, none picked');
+    click(byText('.cn-agent', 'ChatGPT'));
+    await until(() => $('.cn-copy code')?.textContent.endsWith('/mcp') && $('.cn-wait').textContent.includes('Waiting for ChatGPT'), 'the steps, and waiting');
+    const copied = clipboard();
+    click(byText('.cn-copy button', 'Copy'));
+    await until(() => copied[0] === $('.cn-copy code').textContent && byText('.cn-copy button', 'Copied'), 'the address copies');
+    await sleep(400);
+    c.connect({ name: 'ChatGPT', level: 'show' });
+    await until(() => byText('.cn-done', 'ChatGPT is connected') && !go.disabled, 'connected, live', 8000);
+    click(byText('.cn-level', 'Full help'));
+    await until(() => c.agents[0].level === 'full' && byText('.cn-level', 'Full help').classList.contains('on'), 'how much it may do changes');
     click(go);
     const wish = await until(() => $('.ob-s-day .ob-wish'), 'your day');
     click(byText('.ob-chip', 'Morning update when I start'));
     expect(wish.value === 'Morning update when I start' && byText('.ob-chip', 'Morning update').classList.contains('on'), 'a chip adds a line');
-    await until(() => b.ops.some((o) => o.type === 'wishes.set' && o.text === 'Morning update when I start'), 'saved to the bridge');
     click(byText('.ob-chip', 'Evening wrap-up'));
     type(wish, `${wish.value}\nAnd my work board from 9 to 5.`, false);
-    await until(() => b.state.wishes.text === 'Morning update when I start\nEvening wrap-up\nAnd my work board from 9 to 5.', 'typed words saved too');
+    await until(() => c.state.wishes.text === 'Morning update when I start\nEvening wrap-up\nAnd my work board from 9 to 5.', 'typed words are saved');
     click(byText('.ob-chip', 'Evening wrap-up'));
     expect(!wish.value.includes('Evening wrap-up'), 'tapping again takes the line out');
     click('.ob-cta');
-    const prompt = await until(() => $('.ob-s-hand .ob-prompt-text')?.textContent.includes('Bearer') && $('.ob-prompt-text'), 'the prompt', 6000);
-    await until(() => b.state.wishes.text === 'Morning update when I start\nAnd my work board from 9 to 5.', 'the last change saved on the way out');
-    expect(prompt.textContent.includes('Bearer •••') && !d.documentElement.outerHTML.includes('test-agent-key'), 'the key is masked, and nowhere in the page');
-    expect(!JSON.stringify(localStorage).includes('test-agent-key'), 'nor in storage');
-    const copied = [];
-    Object.defineProperty(w.navigator, 'clipboard', { configurable: true, value: { writeText: async (text) => { copied.push(text); } } });
-    click(byText('.ob-prompt .ob-btn', 'Copy'));
-    await until(() => copied.length === 1 && byText('.ob-prompt .ob-btn', 'Copied'), 'copied');
-    expect(copied[0].includes('Bearer test-agent-key') && copied[0].includes(`${b.publicUrl}/api/tools`), 'the real prompt is copied');
+    await until(() => $('.ob-s-hand .ob-prompt-text')?.textContent.includes('check_in'), 'the message', 6000);
+    await until(() => c.state.wishes.text === 'Morning update when I start\nAnd my work board from 9 to 5.', 'the last change saved on the way out');
     const live = $('.ob-live');
     expect(live.textContent.includes('Waiting for your agent’s first check-in') && $('.ob-beacon', live), 'waiting, quietly alive');
-    b.setRoutine(ROUTINE, 'ChatGPT');
-    b.checkIn('ChatGPT');
-    await until(() => byText('.ob-live b', 'ChatGPT set up a routine of 3 items') && $$('.ob-live .rt-item').length === 3, 'the routine arrives');
+    c.push({ routine: { owner: 'ChatGPT', items: ROUTINE, lastCheckIn: Date.now(), staleSince: 0 } });
+    await until(() => byText('.ob-live b', 'ChatGPT set up a routine of 3 items') && $$('.ob-live .rt-item').length === 3, 'the routine arrives', 8000);
     expect(live.classList.contains('arrived') && live.textContent.includes('Weekdays at 7:30 AM') && !$('.ob-live .switch'), 'in plain words, read-only');
     expect(!$('.ob img') && !w.__pwned, 'agent text stays text');
     click(byText('.ob-cta', 'Done'));
     await until(() => !$('.ob'), 'done', 8000);
-    expect(settings.onboarding.done, 'finished');
-  }],
+    expect((await modules('store')).settings.onboarding.done, 'finished');
+  })],
 
-  ['Onboarding reads whole and fits: long names, quiet focus, a balanced bridge panel, and Done in reach at 1280x720', async () => {
-    const before = await modules('store');
-    // Low performance: plain fades and an instant scroll, so the end state is there to measure under headless time.
-    before.saveSettings({ name: 'Alexandra Montgomery-Whitfield', appearance: { ...before.settings.appearance, theme: 'dark', lowPerformance: true }, onboarding: { done: false, started: true, step: 2, agent: '', publicUrl: '' } });
-    w.__ghBridge.start();
-    await load();
-    frame.style.width = '1280px'; frame.style.height = '720px';
-    try {
-      const b = w.__ghBridge;
-      const box = (el) => el.getBoundingClientRect();
-      await until(() => $('.ob-s-look') && !$('.ob-scene.leaving') && $$('.ob-font-sample').length, 'make it yours');
-      for (const el of $$('.ob-font-sample')) {
-        expect(/^Good \w+, Alexandra Montgomery-Whitfield\.$/.test(el.textContent) && el.scrollWidth <= el.clientWidth + 1 && box(el).bottom <= box(el.closest('button')).bottom,
-          `the whole greeting shows in ${el.nextSibling.textContent}`);
-      }
-      // A choice focused by the page shows no ring; one reached with Tab does.
-      const focused = await until(() => d.activeElement?.closest('.ob') && d.activeElement, 'a choice in focus');
-      expect(w.getComputedStyle(focused).outlineStyle === 'none', 'no ring on a choice the page focused');
-      key('Tab', focused);
-      expect($('.ob').classList.contains('keys'), 'rings once the keyboard moves focus');
-      $('.ob').dispatchEvent(new w.PointerEvent('pointerdown', { bubbles: true }));
-      expect(!$('.ob').classList.contains('keys'), 'and none again after a click');
-      click('.ob-cta');
-      await until(() => byText('.ob-bstate', 'Bridge running') && $('.ob-panel.is-ok') && !$('.ob-scene.leaving'), 'bring your agent, with the bridge');
-      await sleep(900);
-      settle();
-      const [left, right] = $$('.ob-s-agent .ob-panel');
-      const mark = $('.ob-bstate', left);
-      expect(Math.abs(box(mark).left + box(mark).width / 2 - (box(left).left + box(left).width / 2)) < 2, 'the running mark sits in the middle of its panel');
-      const foot = $('.ob-panel-foot', right);
-      expect(box(right).bottom - box(foot).bottom < 40, `the note sits at the foot of its panel, ${Math.round(box(right).bottom - box(foot).bottom)}px above`);
-      click('.ob-cta');
-      const wish = await until(() => $('.ob-s-day .ob-wish'), 'your day');
-      key('Tab', wish);
-      wish.focus();
-      expect(w.getComputedStyle(wish).outlineStyle === 'none', 'the wish box shows focus with its border, not a ring');
-      click(byText('.ob-chip', 'Morning update when I start'));
-      click('.ob-cta');
-      const text = await until(() => $('.ob-s-hand .ob-prompt-text')?.textContent.includes('check_in') && !$('.ob-scene.leaving') && $('.ob-prompt-text'), 'hand it to your agent', 6000);
-      text.textContent = 'The real prompt runs to about a hundred lines. '.repeat(120);   // as long as the real one
-      b.setRoutine([...ROUTINE.slice(0, 2), routineItem('top', '0 10-17 * * 1-5', 'Refresh the top three every hour'),
-        routineItem('midday', '30 12 * * 1-5', 'Midday check-in: what moved, what is left'), routineItem('wrap', '0 18 * * 1-5', 'Evening wrap-up')], 'ChatGPT');
-      b.checkIn('ChatGPT');
-      await until(() => $$('.ob-live .rt-item').length === 5, 'five items arrive');
-      await sleep(1600);
-      settle();
-      d.getAnimations().filter((a) => a.effect?.getTiming().iterations !== Infinity).forEach((a) => a.finish());
-      expect($('.ob-steps').classList.contains('arrived') && $('.ob-prompt-text').clientHeight <= 96, 'the steps fold away and the prompt gets smaller');
-      const done = byText('.ob-cta', 'Done');
-      const seen = () => box(done).top >= 0 && box(done).bottom <= w.innerHeight;
-      await until(seen, 'Done scrolls into view', 3000).catch(() => {});
-      expect(seen(), `Done is on screen, at ${Math.round(box(done).top)} to ${Math.round(box(done).bottom)} of ${w.innerHeight}, scrolled ${$('.ob-stage')?.scrollTop}`);
-    } finally { frame.style.width = '1440px'; frame.style.height = '900px'; }
-  }],
-
-  ['Onboarding: words typed while the bridge is away reach it when it is back, never flashing back; the prompt comes by itself', async () => {
-    const store = await modules('store');
-    const NEW = 'New wishes, written while the bridge was away';
-    store.saveSettings({ onboarding: { done: false, started: true, step: 4, agent: 'tools', publicUrl: '' } });
-    w.__ghBridge.start({ state: { wishes: { text: 'Old wishes', updatedAt: Date.now() - 60_000 } } });
-    await load();
-    await until(() => w.__ghBridge.connected, 'connected');
-    await load();   // so the scene starts from the words on the bridge
-    const b = w.__ghBridge;
-    const wish = await until(() => b.connected && $('.ob-s-day .ob-wish')?.value === 'Old wishes' && $('.ob-s-day .ob-wish'), 'your day, as the bridge has it');
-    const { data, on } = await modules('store');
-    const seen = [];
-    const off = on('data', (x) => seen.push(x.wishes.text));
-    b.setUp(false);
-    await until(() => !b.connected, 'the bridge gone');
-    type(wish, NEW, false);
+  ['Onboarding: an agent that runs commands gets a key once, hidden on screen and never kept', inSetup(async () => {
+    const KEY = 'gh_test-key-shown-once';
+    const c = await atScene('agent', 4);
+    click(byText('.cn-agent', 'One that runs commands'));
+    expect(byText('.cn-level', 'Show things').classList.contains('on'), 'show things to start with');
+    type($('.cn-name'), 'Dot');
+    await until(() => byText('.cn-title', 'Dot has its key'), 'the key is made');
+    expect(c.agents[0].name === 'Dot' && c.agents[0].level === 'show', 'with its name and level');
+    const copied = clipboard();
+    click(byText('.cn-body button', 'Copy the message'));
+    await until(() => copied[0]?.includes(`Bearer ${KEY}`), 'the message holds the key');
+    click(byText('.cn-body button', 'Copy key'));
+    await until(() => copied[1] === KEY, 'the key alone copies too');
+    c.used('a1');
+    await until(() => byText('.cn-done', 'Dot is connected'), 'its first call shows', 8000);
+    click(byText('.ob-cta', 'Continue'));
+    await until(() => $('.ob-s-day') && !$('.ob-scene.leaving'), 'your day');
     click('.ob-cta');
-    const box = await until(() => byText('.ob-s-hand .ob-prompt-text', "isn't answering"), 'no prompt while it is away', 6000);
-    expect((await modules('store')).data.wishes.text === NEW && b.state.wishes.text === 'Old wishes', 'kept here; the bridge has not heard yet');
-    b.setUp(true);
-    (await modules('bridge')).reconnect();
-    await until(() => b.connected && b.state.wishes.text === NEW, 'the bridge hears once it is back', 20_000);
-    await until(() => box.textContent.includes('check_in') && !byText('.ob-prompt .ob-btn', 'Copy').disabled, 'the prompt comes by itself');
-    await sleep(200);
-    off();
-    expect((await modules('store')).data.wishes.text === NEW && !seen.includes('Old wishes'), `never back to the old words, saw ${JSON.stringify(seen)}`);
-    expect(!w.localStorage.getItem('gh.opQueue') && data, 'nothing left waiting');
-  }],
-
-  ['Onboarding at 1280x720: no scene scrolls; the address box comes at once, and a local address says it only works here', async () => {
-    const store = await modules('store');
-    store.saveSettings({ appearance: { ...store.settings.appearance, lowPerformance: false }, show: { ...store.settings.show, transit: false }, onboarding: { done: false, started: true, step: 1, agent: 'tools', publicUrl: '' } });
-    w.__ghBridge.start();
+    const box = await until(() => $('.ob-s-hand .ob-prompt-text')?.textContent.includes('Bearer •••') && $('.ob-prompt-text'), 'the message, its key masked', 6000);
+    expect(box && !d.documentElement.outerHTML.includes(KEY) && !JSON.stringify(localStorage).includes(KEY), 'the key is nowhere in the page or its storage');
+    await until(() => $('.ob-steps').textContent.includes('if you haven’t yet'), 'steps for this kind of agent');
     await load();
-    frame.style.width = '1280px'; frame.style.height = '720px';
+    await until(() => byText('.ob-s-hand .ob-prompt-text', 'A key is shown only once'), 'after a reload it says the key is gone', 6000);
+    click(byText('.ob-link', 'make a new key'));
+    await until(() => $('.ob-s-agent'), 'and leads back');
+  })],
+
+  ['Onboarding: an agent that may only look skips the hand-over; Later keeps your day', inSetup(async () => {
+    const c = await atScene('agent', 4);
+    click(byText('.cn-agent', 'Claude'));
+    await until(() => $('.cn-wait'), 'waiting');
+    await sleep(400);
+    c.connect({ name: 'Claude', level: 'read' });
+    await until(() => byText('.cn-done', 'Claude is connected') && byText('.cn-level', 'Look only').classList.contains('on'), 'connected, look only', 8000);
+    click(byText('.ob-cta', 'Continue'));
+    await until(() => $('.ob-s-day') && !$('.ob-scene.leaving'), 'your day');
+    click('.ob-back');
+    await until(() => $('.ob-s-agent') && !$('.ob-scene.leaving'), 'back');
+    expect(!byText('.ob-cta', 'Continue').disabled, 'already connected');
+    click('.ob-cta');
+    await until(() => $('.ob-s-day') && !$('.ob-scene.leaving'), 'your day again');
+    click('.ob-cta');
+    await until(() => $('.ob-finale') || !$('.ob'), 'no hand-over for one that can’t write', 8000);
+    expect(!$('.ob-s-hand'), 'skipped');
+    await until(() => !$('.ob'), 'done', 8000);
+  })],
+
+  ['Onboarding fits at 1280x720: long names, quiet focus, every scene without scrolling', inSetup(async () => {
     const fits = async (what) => {
       await sleep(1100);
       d.getAnimations().filter((a) => a.timeline === d.timeline && a.effect?.getTiming().iterations !== Infinity).forEach((a) => a.finish());
       const s = $('.ob-stage');
       expect(s.scrollHeight <= s.clientHeight + 1, `${what} fits without scrolling, ${s.scrollHeight - s.clientHeight}px over`);
     };
-    try {
-      await until(() => $('.ob-s-screen') && !$('.ob-scene.leaving'), 'your screen');
-      await fits('Your screen');
-      click('.ob-cta');
-      await until(() => $('.ob-s-look') && !$('.ob-scene.leaving'), 'make it yours');
-      click('.ob-cta');
-      await until(() => $('.ob-panel.is-ok') && !$('.ob-scene.leaving'), 'bring your agent, with the bridge', 8000);
-      await sleep(1100);
-      click(byText('.ob-form', 'Commands'));
-      const pub = $('.ob-pub');
-      const t = pub.getAnimations()[0]?.effect.getComputedTiming();
-      expect(!pub.hidden && t && t.delay === 0 && t.duration <= 600, `the address box comes in at once, delay ${t?.delay} for ${t?.duration}`);
-      await fits('Commands');
-      type($('input', pub), 'not an address');
-      await until(() => $('.ob-msg', pub).textContent.startsWith('Use the https address'), 'a bad address');
-      await fits('Commands with a message');
-      type($('input', pub), 'http://localhost:7788');
-      await until(() => $('.ob-msg.ok', pub)?.textContent === 'Saved. This address works only for an agent on this computer.', 'a local address says it works only here');
-      type($('input', pub), 'https://sams-mac.example.ts.net');
-      await until(() => $('.ob-msg.ok', pub)?.textContent === 'Saved. Your agent reaches this bridge there.', 'a public one reaches the agent');
-    } finally { frame.style.width = '1440px'; frame.style.height = '900px'; }
-  }],
-
-  ['Onboarding: Tailscale on this computer gives a public address in one click, and the dashboard keeps the token', async () => {
-    const store = await modules('store');
-    store.saveSettings({ appearance: { ...store.settings.appearance, theme: 'dark' }, onboarding: { done: false, started: true, step: 3, agent: '', publicUrl: '' } });
-    w.__ghBridge.start({});
-    w.__ghBridge.set({ tailscale: { found: false, running: false, address: '', funnel: false } });
-    await load();
-    const b = w.__ghBridge;
-    const { settings } = await modules('store');
-    await until(() => byText('.ob-bstate', 'Bridge running') && b.connected, 'connected', 8000);
-    click(byText('.ob-form', 'Commands'));
-    const pub = $('.ob-pub');
-    const ts = await until(() => !$('.ts', pub).hidden && $('.ts', pub), 'the Tailscale panel');
-    expect(ts.textContent.includes('Install it on this computer and sign in') && $('a[href="https://tailscale.com/download"]', ts), 'not installed: how to get it');
-    b.set({ tailscale: { found: true, running: false, address: '', funnel: false } });
-    click(byText('.ob-link', 'Check again', ts));
-    await until(() => ts.textContent.includes('Open it and sign in'), 'installed, signed out');
-    b.set({ tailscale: { found: true, running: true, address: 'https://sams-mac.tail1.ts.net', funnel: false }, setupFail: { error: 'Allow Funnel for your tailnet, then try again', step: 'allow', url: 'https://login.tailscale.com/f/funnel?node=abc' } });
-    click(byText('.ob-link', 'Check again', ts));
-    await until(() => ts.textContent.includes('sams-mac.tail1.ts.net') && ts.textContent.includes('Every request then needs your token'), 'found, with what turning it on does');
-    const manual = $('.ob-manual', pub);
-    expect(manual.hidden && !$('.ob-another', pub).hidden, 'with Tailscale ready, the address box folds behind a link');
+    const scene = (name) => until(() => $(`.ob-s-${name}`) && !$('.ob-scene.leaving'), name, 8000);
     frame.style.width = '1280px'; frame.style.height = '720px';
-    await sleep(1100);
-    d.getAnimations().filter((a) => a.timeline === d.timeline && a.effect?.getTiming().iterations !== Infinity).forEach((a) => a.finish());
-    const stage = $('.ob-stage');
-    const over = stage.scrollHeight - stage.clientHeight;
-    frame.style.width = '1440px'; frame.style.height = '900px';
-    expect(over <= 1, `the scene still fits at 1280x720, ${over}px over`);
-    click($('.ob-another', pub));
-    expect(!manual.hidden && $('.ob-another', pub).hidden, 'the link opens the address box');
-    click(byText('.ob-btn', 'Turn on public address', ts));
-    await until(() => ts.textContent.includes('Allow Funnel for your tailnet') && $('a[href="https://login.tailscale.com/f/funnel?node=abc"]', ts), 'a link to allow Funnel');
-    expect($('.ob-cta').disabled, 'not ready yet');
-    b.set({ setupFail: null });
-    click(byText('.ob-link', 'Try again', ts));
-    click(await until(() => byText('.ob-btn', 'Turn on public address', ts), 'the button again'));
-    await until(() => ts.hidden && $('.ob-msg.ok', pub)?.textContent === 'Saved. Your agent reaches this bridge there.' && !$('.ob-cta').disabled, 'saved, ready to go on');
-    expect($('input', pub).value === 'https://sams-mac.tail1.ts.net' && b.publicUrl === 'https://sams-mac.tail1.ts.net', 'the address is the one saved');
-    expect(settings.bridge.token === 'token-from-the-bridge', 'the dashboard keeps the token it needs from now on');
-    expect(settings.onboarding.publicUrl === 'https://sams-mac.tail1.ts.net', 'kept for the scene');
-  }],
+    const { settings } = await modules('store');
+    const c = await atScene('screen', 1, { signedIn: false }, {}, { name: 'Alexandra Montgomery-Whitfield', show: { ...settings.show, transit: false } });
+    await fits('Your screen');
+    click('.ob-cta');
+    await scene('look');
+    await fits('Make it yours');
+    const box = (el) => el.getBoundingClientRect();
+    for (const el of $$('.ob-font-sample')) {
+      expect(/^Good \w+, Alexandra Montgomery-Whitfield\.$/.test(el.textContent) && el.scrollWidth <= el.clientWidth + 1 && box(el).bottom <= box(el.closest('button')).bottom,
+        `the whole greeting shows in ${el.nextSibling.textContent}`);
+    }
+    // A choice focused by the page shows no ring; one reached with Tab does.
+    const focused = await until(() => d.activeElement?.closest('.ob') && d.activeElement, 'a choice in focus');
+    expect(w.getComputedStyle(focused).outlineStyle === 'none', 'no ring on a choice the page focused');
+    key('Tab', focused);
+    expect($('.ob').classList.contains('keys'), 'rings once the keyboard moves focus');
+    $('.ob').dispatchEvent(new w.PointerEvent('pointerdown', { bubbles: true }));
+    expect(!$('.ob').classList.contains('keys'), 'and none again after a click');
+    click('.ob-cta');
+    await scene('account');
+    await fits('Your account');
+    click(byText('.ob-cta', 'Sign in'));
+    await until(() => $('.ob-signin.in'), 'signed in');
+    await fits('Signed in');
+    click('.ob-cta');
+    await scene('agent');
+    await fits('Bring your agent');
+    for (const name of ['ChatGPT', 'Claude', 'Another app', 'One that runs commands']) {
+      click(byText('.cn-agent', name));
+      await fits(name);
+    }
+    type($('.cn-name'), 'Dot');
+    await until(() => byText('.cn-title', 'Dot has its key'), 'a key');
+    await fits('A key');
+    c.used('a1');
+    await until(() => byText('.cn-done', 'Dot is connected'), 'connected', 8000);
+    await fits('Connected');
+    click('.ob-cta');
+    await scene('day');
+    const wish = $('.ob-wish');
+    key('Tab', wish);
+    wish.focus();
+    expect(w.getComputedStyle(wish).outlineStyle === 'none', 'the wish box shows focus with its border, not a ring');
+    await fits('Your day');
+    click('.ob-cta');
+    await scene('hand');
+    await fits('Hand it over');
+  })],
+
+  ['Onboarding: words typed offline stay, and reach the account when it is back; the message comes on Try again', inSetup(async () => {
+    const NEW = 'New wishes, written on a train';
+    const c = await atScene('day', 5, { state: { wishes: { text: 'Old wishes', updatedAt: Date.now() - 60_000 } } }, { agent: 'app' });
+    const first = await modules('store');
+    await until(() => first.data.wishes.text === 'Old wishes', 'the account’s words');
+    await load();   // so the scene starts from the words in the account
+    const wish = await until(() => $('.ob-s-day .ob-wish')?.value === 'Old wishes' && $('.ob-s-day .ob-wish'), 'your day, as the account has it', 8000);
+    const { on } = await modules('store');
+    const seen = [];
+    const off = on('data', (x) => seen.push(x.wishes.text));
+    c.set({ up: false });
+    type(wish, NEW, false);
+    click('.ob-cta');
+    const box = await until(() => byText('.ob-s-hand .ob-prompt-text', 'reached right now'), 'no message while offline', 6000);
+    expect((await modules('store')).data.wishes.text === NEW && c.state.wishes.text === 'Old wishes', 'kept here; the account has not heard yet');
+    c.set({ up: true });
+    click(byText('.ob-link', 'Try again', box));
+    await until(() => box.textContent.includes('check_in') && !byText('.ob-prompt .ob-btn', 'Copy').disabled, 'the message comes');
+    await until(() => c.state.wishes.text === NEW, 'the account hears once it is back', 20_000);
+    await sleep(400);
+    off();
+    expect((await modules('store')).data.wishes.text === NEW && !seen.includes('Old wishes'), `never back to the old words, saw ${JSON.stringify(seen)}`);
+  })],
 
   ['Chrome footer tip: shows once in the extension, Got it ends it for good, and it stops by itself after three showings', async () => {
     const { settings, saveSettings } = await modules('store');
@@ -1996,20 +2259,16 @@ export const TESTS = [
     closeAll();
   }],
 
-  ['Onboarding: when the routine arrives the headline stays whole, a long routine scrolls in its panel, and Done sits clear of the edge', async () => {
+  ['Onboarding: when the routine arrives the headline stays whole, a long routine scrolls in its panel, and Done sits clear of the edge', inSetup(async () => {
     const items = (n) => Array.from({ length: n }, (_, i) => routineItem(`i${i}`, `${(i * 7) % 60} ${7 + (i % 12)} * * 1-5`, `Item ${i + 1}: meetings, the top three and anything urgent`));
     const box = (el) => el.getBoundingClientRect();
-    try {
       for (const [width, height, n] of [[1280, 720, 5], [1440, 900, 8], [1440, 900, 20]]) {
-        const store = await modules('store');
-        store.saveSettings({ appearance: { ...store.settings.appearance, lowPerformance: true }, onboarding: { done: false, started: true, step: 5, agent: 'tools', publicUrl: '' } });
-        w.__ghBridge.start();
-        await load();
         frame.style.width = `${width}px`; frame.style.height = `${height}px`;
+        const c = await atScene('hand', 6, {}, { agent: 'app' }, { appearance: { ...(await modules('store')).settings.appearance, lowPerformance: true } });
         const text = await until(() => $('.ob-s-hand .ob-prompt-text')?.textContent.includes('check_in') && !$('.ob-scene.leaving') && $('.ob-prompt-text'), 'hand it to your agent', 8000);
         text.textContent = 'The real prompt runs to about a hundred lines. '.repeat(120);
-        w.__ghBridge.setRoutine(items(n), 'ChatGPT');
-        await until(() => $$('.ob-live .rt-item').length === n, `${n} items arrive`);
+        c.push({ routine: { owner: 'ChatGPT', items: items(n), lastCheckIn: Date.now(), staleSince: 0 } });
+        await until(() => $$('.ob-live .rt-item').length === n, `${n} items arrive`, 8000);
         await sleep(1600);
         d.getAnimations().filter((a) => a.timeline === d.timeline && a.effect?.getTiming().iterations !== Infinity).forEach((a) => a.finish());
         await sleep(800);
@@ -2022,8 +2281,7 @@ export const TESTS = [
         expect(box(done).top >= 0 && w.innerHeight - box(done).bottom >= 24, `${at}: Done sits clear of the edge, ${Math.round(w.innerHeight - box(done).bottom)}px above it`);
         if (n >= 8) expect(list.scrollHeight > list.clientHeight + 20 && getComputedStyle(list).overflowY === 'auto', `${at}: the routine scrolls in its own panel`);
       }
-    } finally { frame.style.width = '1440px'; frame.style.height = '900px'; }
-  }],
+  })],
 
   ['Onboarding: Run setup again from Settings; people with a name from before never see it', async () => {
     w.__ghBridge.stop();
@@ -2056,7 +2314,7 @@ export const TESTS = [
     expect(!needsOnboarding({ name: 'Sam', onboarding: { done: false, started: false, step: 0 } }), 'a name from before setup existed');
     expect(!needsOnboarding({ name: '', onboarding: { done: true, started: true, step: 6 } }), 'done, even with no name');
     const { settings, saveSettings } = await modules('store');
-    const { applyLayout } = await modules('bridge');
+    const { applyLayout } = await modules('sync');
     applyLayout([{ at: settings.layoutAt + 1, changes: { name: '​', 'show.quote': true }, source: 'Your agent' }]);
     expect(settings.name === 'Sam' && settings.show.quote, 'a blank name is refused here too; the rest applies');
     saveSettings({ name: '' });   // as an older bridge might have let through

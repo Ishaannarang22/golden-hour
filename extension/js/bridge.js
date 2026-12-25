@@ -213,7 +213,7 @@ export function bridgeSection({ card, head, toggle, text }) {
       text('bridge.url', 'Bridge URL', 'http://localhost:7788'),
       text('bridge.token', 'Access token', 'Printed when the bridge starts'),
       h('div', { class: 'row' }, h('div', { class: 'row-title' }, 'Status'), h('span', { class: 'status', id: 'bridge-status' }, status))),
-    connected ? promptCard() : '',
+    connected ? promptCard(card) : '',
   ];
 }
 export const inUse = () => settings.bridge.enabled || !!settings.bridge.token || bridgeConfig().enabled;
@@ -224,7 +224,7 @@ const FORMS = [
   ['tools', 'ChatGPT, Claude or a connector', 'An app on this computer with the Golden Hour tools. Paste it into a new chat.'],
   ['commands', 'A Dot or another cloud agent', 'An agent on a computer of its own, using ready-made commands. Send it as a message.'],
 ];
-function promptCard() {
+function promptCard(card) {
   return card('Hand your screen to your agent',
     h('p', { class: 'muted' }, 'One prompt sets everything up: your agent reads your day, writes its routine and checks in every 15 minutes.'),
     ...FORMS.map(promptRow));

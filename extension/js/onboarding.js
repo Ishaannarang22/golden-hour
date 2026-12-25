@@ -71,8 +71,8 @@ let offs = [];
 let finished = () => {};
 const calm = () => document.body.classList.contains('fades');
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-// Scenes that need something the person skipped: an agent needs an account, and handing over needs an agent that may show things.
-const skips = (key) => (key === 'account' ? !cloud.available() : key === 'agent' ? !cloud.account() : key === 'hand' ? !cloud.account() || !['app', 'key'].includes(settings.onboarding.agent) : false);
+// Scenes that need something the person skipped: an agent and a day to give it need an account, and handing over needs an agent that may show things.
+const skips = (key) => (key === 'account' ? !cloud.available() : key === 'agent' || key === 'day' ? !cloud.account() : key === 'hand' ? !cloud.account() || !['app', 'key'].includes(settings.onboarding.agent) : false);
 const near = (from, dir) => { let i = from + dir; while (skips(ORDER[i])) i += dir; return i; };
 const onward = () => { const to = near(at, 1); if (ORDER[to] === 'finale') finale(); else go(to); };
 const ob = (patch) => saveSettings({ onboarding: { ...settings.onboarding, ...patch } });
@@ -371,31 +371,35 @@ const SCENES = {
       }
       panel.classList.toggle('in', !!me);
       fine.hidden = !!me;
+      sub.textContent = me ? 'What you had here came along, and it stays with you from now on.' : PITCH;
     }
+    const PITCH = 'Sign in so your agent can reach this screen and your day follows you to every browser. Golden Hour works without it too.';
+    const heading = intro('Your account', 'Keep it all with you.', PITCH);
+    const sub = heading.at(-1);
     const fine = piece('p', 'ob-fine', 'With Google or a code by email. ', ...FINE_PRINT());
     paint();
     // Signed in or out in another tab.
     let was = !!cloud.account();
     const off = on('sync', () => { if (!!cloud.account() !== was && !btn.disabled) { was = !!cloud.account(); paint(); } });
-    const el = h('section', {}, ...intro('Your account', 'Keep it all with you.', 'Sign in so your agent can reach this screen and your day follows you to every browser. Golden Hour works without it too.'),
+    const el = h('section', {}, ...heading,
       panel, piece('div', 'ob-say', say), acts, fine);
     return Object.assign(self, { el, photo: pickFor(PICKS.account), focus: cloud.account() ? acts.querySelector('button') : btn, next: () => (cloud.account() ? onward() : btn.click()), cleanup: off });
   },
 
   agent() {
+    let got = null;   // one that connected here, even while looking at the steps for another
     const kindOf = (agent) => (agent.level === 'read' ? 'look' : agent.kind === 'key' ? 'key' : 'app');
     // How much it may do can still change here, so that is read on the way out.
     const next = () => {
       if (cont.disabled) return;
-      if (connect.agent()) ob({ agent: kindOf(connect.agent()) });
+      if (connect.agent() || got) ob({ agent: kindOf(connect.agent() || got) });
       onward();
     };
     const cont = cta('Continue', next);
     const later = h('button', { class: 'ob-link', onclick: () => { ob({ agent: '' }); onward(); } }, 'Later');
     const connect = connectAgent({
       btn: 'ob-btn', strong: 'ob-btn strong', panel: 'ob-panel ob-glass ob-g',
-      onPick: () => { cont.disabled = true; later.hidden = false; },
-      onConnected: () => { if (!cont.disabled) return; cont.disabled = false; later.hidden = true; spring(cont); },
+      onConnected: (agent) => { got = agent; if (!cont.disabled) return; cont.disabled = false; later.hidden = true; spring(cont); },
     });
     cont.disabled = !settings.onboarding.agent;
     later.hidden = !cont.disabled;

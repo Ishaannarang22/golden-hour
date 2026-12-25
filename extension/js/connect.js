@@ -22,7 +22,7 @@ export const AGENTS = [
   { id: 'claude', icon: 'sun', name: 'Claude', line: 'On the web or in its app', is: /claude/i, open: ['Open Claude', 'https://claude.ai/customize/connectors'],
     find: 'In Claude, open Customize, then Connectors, and add a custom connector.', finish: 'Connect it and sign in. A Golden Hour page asks how much it may do.',
     note: 'Can’t find it? Look for Connectors in Claude’s settings. On a team plan, an owner adds it first.' },
-  { id: 'app', icon: 'plug', name: 'Another app', line: 'Anything that takes an MCP address', is: /$^/,
+  { id: 'app', icon: 'plug', name: 'Another app', line: 'Any that takes an MCP address', is: /$^/,
     find: 'In your app’s settings, find where it adds an MCP server or a connector.', finish: 'Sign in when it opens Golden Hour, and choose how much it may do.', note: 'If it asks how to sign in, choose OAuth.' },
   { id: 'key', icon: 'cloud', name: 'One that runs commands', line: 'A Dot, a coding agent or a script' },
 ];
@@ -54,7 +54,7 @@ function levelChoices(level, pick) {
 // pick: who is chosen first. onConnected(agent) runs once an agent is there or has
 // its key; el.agent() is that agent.
 // btn, strong: the caller's button classes. panel: classes for the two halves.
-export function connectAgent({ pick = '', btn = 'btn', strong = 'btn primary', panel = '', onPick = () => {}, onConnected = () => {} } = {}) {
+export function connectAgent({ pick = '', btn = 'btn', strong = 'btn primary', panel = '', onConnected = () => {} } = {}) {
   let who = AGENTS.find((a) => a.id === pick) || null;
   let known = null;       // ids of the agents that were there before
   let made = null;        // the agent just given a key
@@ -66,7 +66,7 @@ export function connectAgent({ pick = '', btn = 'btn', strong = 'btn primary', p
   const el = h('div', { class: 'cn' }, h('div', { class: `cn-left ${panel}` }, list), how);
 
   const forms = AGENTS.map((a) => {
-    const b = h('button', { class: 'cn-agent', role: 'radio', 'data-agent': a.id, onclick: () => { if (who !== a) { who = a; connected = made = null; onPick(a.id); paint(); } } },
+    const b = h('button', { class: 'cn-agent', role: 'radio', 'data-agent': a.id, onclick: () => { if (who !== a) { who = a; connected = made = null; paint(); } } },
       h('span', { class: 'cn-ico' }, iconEl(a.icon)), h('span', {}, h('b', {}, a.name), h('small', {}, a.line)));
     return b;
   });
