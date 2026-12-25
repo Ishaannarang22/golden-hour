@@ -47,6 +47,25 @@ test('ops: every kind a dashboard sends is applied and comes back in the state',
   assert.equal(state.wishes.text, 'A calm morning');
 });
 
+test('ops: what a dashboard sends about designs and panels', async () => {
+  const ned = await s.signIn('ned@example.com');
+  const { key } = await s.agent(ned, 'full', 'Claude');
+  await s.tool(key, 'save_design', { id: 'jar', description: 'A jar', shape: {}, sample: {}, html: '<p>Hi</p>' });
+  await s.tool(key, 'put_card', { card: { id: 'bike', design: 'jar', place: 'panel', data: { items: [{ id: 'a', done: false }] } } });
+  const card = (await s.sync(ned)).body.state.cards[0];
+  const report = { width: 300, height: 90, text: 'Hi', problems: [{ kind: 'tall', message: '900 px of content in 600 px' }] };
+  const { body } = await s.sendOps(ned, [
+    op('card.data', { cardId: 'bike', patch: { 'items.a.done': true } }), op('card.place', { cardId: 'bike', box: { x: 1, y: 0.2, w: 320, over: true } }),
+    op('card.report', { cardId: 'bike', of: card.updatedAt, report }), op('design.report', { id: 'jar', version: 1, tries: [{ with: 'sample', ...report }] }),
+  ], { tab: 'a' });
+  assert.ok(body.results.every((r) => r.status === 'applied'), JSON.stringify(body.results));
+  assert.equal(body.state.cards[0].data.items[0].done, true);
+  assert.deepEqual([body.state.spots.bike.x, body.state.spots.bike.w, body.state.spots.bike.over], [1, 320, true]);
+  assert.match((await s.tool(key, 'get_events')).body.result, /"change"[\s\S]*taller than its place/);
+  const gone = await s.sendOps(ned, [op('card.place', { cardId: 'bike', box: null }), op('design.delete', { id: 'jar' })]);
+  assert.deepEqual([gone.body.state.spots, gone.body.state.cards, gone.body.state.designs], [{}, [], []]);
+});
+
 test('ops: a replayed op applies once, also inside one batch and in parallel', async () => {
   const add = op('focus.log', { day: '2026-02-02', seconds: 60 }, 'same-op');
   const one = await s.sendOps(sam, [add, add]);
@@ -82,6 +101,8 @@ test('ops: only known keys are kept, and sizes and types are checked', async () 
     'seconds must be a number': op('focus.log', { day, seconds: 1e9 }), 'kind must be one of': op('widgets.set', { kind: '__proto__', items: [] }),
     'over 60 entries': op('widgets.set', { kind: 'clocks', items: Array(61).fill({ id: 'c', label: 'x', tz: 'UTC' }) }), 'items[0].label must be text': op('widgets.set', { kind: 'metrics', items: [{ id: 'm', value: 1 }] }),
     'value is over 10,000': op('card.event', { cardId: 'c', eventType: 'reply', value: 'x'.repeat(10_001) }), 'no op called hasOwnProperty': op('hasOwnProperty'), 'note.text must be text': op('note.add', { note: { id: 'n' } }),
+    'patch must be an object': op('card.data', { cardId: 'c', patch: ['x'] }), 'patch has over 50': op('card.data', { cardId: 'c', patch: Object.fromEntries(Array.from({ length: 51 }, (_, i) => [`k${i}`, 1])) }),
+    'box.x must be a number': op('card.place', { cardId: 'c', box: { x: 3 } }), 'report.width must be a number': op('card.report', { cardId: 'c', report: { width: 'wide', height: 1, problems: [] } }), 'version must be a number': op('design.report', { id: 'd', version: 0, tries: [] }),
   };
   const res = await s.sendOps(pat, [...Object.values(refused), op('task.add', { task: { ...task('Fine', 'fine'), html: '<b>', __proto__x: 1 }, extra: 1 })]);
   Object.keys(refused).forEach((why, i) => { assert.equal(res.body.results[i].status, 'rejected', why); assert.ok(res.body.results[i].error.includes(why), `${why}: ${res.body.results[i].error}`); });
@@ -294,5 +315,18 @@ test('someone who ran their own server brings what their agents made', async () 
   const later = await send({ cards: [{ id: 'plan', text: 'Older words' }], routine: { owner: 'Other', items: [{ id: 'z', when: '0 9 * * *', what: 'Else' }] } });
   assert.equal(later.cards.find((c) => c.id === 'plan').text, 'Slow start');
   assert.equal(later.routine.owner, 'Claude');
+  // Designs: first as a browser has them (html only for those in use), then whole, from the server they were on.
+  const jar = { id: 'jar', description: 'A jar', agent: 'Claude', version: 4, html: '<p>Jar</p>' };
+  const cards = [{ id: 'j', kind: 'design', design: 'jar', data: { n: 1 }, place: 'panel' }, { id: 'w', kind: 'design', design: 'no-such-design', data: {} }];
+  const designed = await send({ cards, designs: [jar, { id: 'unused', description: 'No html' }], spots: { j: { x: 0.5, y: 0.2, w: 300, at: 5 }, nobody: { x: 1 }, plan: { x: 9 } } });
+  assert.deepEqual(designed.designs.map((d) => [d.id, d.html, d.agent]), [['jar', '<p>Jar</p>', 'Claude']]);
+  assert.deepEqual([designed.cards.some((c) => c.id === 'j'), designed.cards.some((c) => c.id === 'w')], [true, false]);
+  assert.deepEqual([Object.keys(designed.spots), designed.spots.j.x], [['j'], 0.5]);
+  const { key } = await s.agent(mia, 'full', 'Claude');
+  const shape = async () => JSON.parse((await s.tool(key, 'get_design', { id: 'jar' })).body.result);
+  await send({ designs: [{ ...jar, shape: { n: 'number' }, sample: { n: 2 } }] });
+  assert.deepEqual([(await shape()).shape, (await shape()).sample], [{ n: 'number' }, { n: 2 }]);
+  await send({ designs: [{ ...jar, shape: 'Else', html: '<p>Else</p>' }], spots: { j: { x: 1 } } });
+  assert.deepEqual([(await shape()).html, (await s.sync(mia)).body.state.spots.j.x], ['<p>Jar</p>', 0.5], 'what is here stays');
   assert.equal((await send({ cards: [{ id: 'new', text: 'Hi' }] }, 'replace')).cards.some((c) => c.id === 'new'), false, 'a backup never brings cards back');
 });

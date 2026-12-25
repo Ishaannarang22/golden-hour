@@ -1,10 +1,12 @@
-// Views: an agent takes the screen for a while: one big card (single), cards side by side (columns), or the usual
-// dashboard with only some pieces (normal). The pieces drift up and blur out, then the view's cards rise in.
+// Views: an agent takes the screen for a while: one big card (single), cards side by side (columns), one card over the
+// whole screen (full), cards arranged the way the agent drew them (grid), or the usual dashboard with only some pieces
+// (normal). The pieces drift up and blur out, then the view's cards rise in.
 // "Back to my dashboard", the end time or the agent clearing it reverses that. Another view goes straight
 // from one to the other; the same view sent again (an agent re-sends it on every check-in) updates in place.
 import { data, settings, mutate, on } from './store.js';
 import { h, iconEl, setOpen } from './ui.js';
 import { cardEl, keyed, visible, setAway } from './cards.js';
+import { isLive } from './frames.js';
 
 // What `keep` can name (the settings.show.* names plus clock) and the elements each stands for.
 // The photo and the corner controls (settings, photo info) are not pieces: they always stay.
@@ -14,10 +16,10 @@ const PIECES = {
   widgets: '[data-widget="widgets"], .widgets-row', focusButton: '[data-widget="focusButton"]', focusStat: '[data-widget="focusStat"]',
   transit: '.transit', agenda: '.agenda',
 };
-// The agent's other cards make room while a single or columns view has the whole screen.
-const OTHERS = '.card-stack, .agent-tiles, .center-card, .ac-pills';
+// The agent's other cards make room while a view other than normal has the whole screen.
+const OTHERS = '.card-stack, .agent-tiles, .center-card, .ac-pills, .panels';
 const WEIGHT = { board: 2, table: 1.5 };   // a board next to a top three gets the room it needs
-const WIDE = ['board', 'table', 'chart'];
+const WIDE = ['board', 'table', 'chart', 'design', 'html'];
 const OUT = 560;    // pieces drifting out, the view's cards leaving (ms, matches app.css)
 const BACK = 760;   // pieces settling back
 
@@ -45,10 +47,20 @@ const calm = () => document.body.classList.contains('fades');
 // A view from an agent the person hid is ignored, like its cards.
 function resolve(v) {
   if (!v || keyOf(v) === ended || settings.agents.hidden.includes(v.agent)) return null;
-  const cards = [...new Set(v.cards || [])].map((id) => (data.cards || []).find((c) => c.id === id)).filter((c) => c && visible(c)).slice(0, 4);
+  const cards = [...new Set(v.cards || [])].map((id) => (data.cards || []).find((c) => c.id === id)).filter((c) => c && visible(c)).slice(0, v.layout === 'grid' ? 8 : 4);
   if (v.layout === 'normal') return { v, cards, layout: 'normal' };
   if (!cards.length) return null;
+  if (v.layout === 'full') return { v, cards: cards.slice(0, 1), layout: 'full' };
+  if (v.layout === 'grid' && v.areas) return { v, cards, layout: 'grid', areas: areasOf(v, cards) };
   return v.layout === 'columns' && cards.length > 1 ? { v, cards, layout: 'columns' } : { v, cards: cards.slice(0, 1), layout: 'single' };
+}
+
+// The rows an agent drew, with each card as c0, c1... (any id is fine that way). Rows and columns left empty go.
+function areasOf(v, cards) {
+  const at = new Map(cards.map((c, i) => [c.id, `c${i}`]));
+  const rows = v.areas.map((r) => r.split(' ').map((id) => at.get(id) || '.')).filter((r) => r.some((c) => c !== '.'));
+  const used = rows[0].map((_, x) => rows.some((r) => r[x] !== '.'));
+  return rows.map((r) => r.filter((_, x) => used[x]));
 }
 
 // A piece in the middle gives its room to the view once it has faded out (display: none in app.css);
@@ -97,7 +109,7 @@ function glide(change) {
   });
 }
 
-function slot(card, i, live) {
+function slot(card, i, live, layout) {
   let el = slots.get(card.id);
   if (!el) {
     el = h('div', { class: `view-slot${live ? ' grow' : ''}` });   // a card added to a view on screen makes room for itself
@@ -105,7 +117,10 @@ function slot(card, i, live) {
   }
   el.style.setProperty('--i', live && el.classList.contains('grow') ? 0 : i);
   el.style.setProperty('--wt', WEIGHT[card.kind] || 1);
-  const c = keyed(card, (x) => cardEl(x), cache);
+  el.style.gridArea = layout === 'grid' ? `c${i}` : '';
+  const fill = ['full', 'grid'].includes(layout);
+  const room = Math.round(root.parentElement.clientHeight * (layout === 'single' || layout === 'columns' ? 0.72 : 0.46));
+  const c = keyed(card, (x, host) => cardEl(x, { place: 'view', fill, room }, host), cache, isLive(card) ? `${fill}${room}` : '');
   if (el.firstChild !== c) el.replaceChildren(c);
   return el;
 }
@@ -115,7 +130,7 @@ function fit() {
   if (!root.hidden) root.style.setProperty('--rows', new Set([...root.children].filter((el) => !el.classList.contains('gone')).map((el) => el.offsetTop)).size || 1);
 }
 
-const LAYOUTS = ['view-single', 'view-columns', 'view-normal'];
+const LAYOUTS = ['view-single', 'view-columns', 'view-normal', 'view-full', 'view-grid'];
 function setLayout(layout) { LAYOUTS.forEach((c) => document.body.classList.toggle(c, c === `view-${layout}`)); }
 function setLabel(v) { label.replaceChildren(v.title ? h('b', {}, v.title) : '', v.agent ? h('span', {}, v.title ? v.agent : `From ${v.agent}`) : ''); }
 
@@ -128,7 +143,9 @@ function update(want) {
   setLayout(layout);
   root.style.setProperty('--n', cards.length);
   root.classList.toggle('wide', layout === 'single' && WIDE.includes(cards[0]?.kind));
-  const next = cards.map((c, i) => slot(c, i, live));
+  root.style.gridTemplateAreas = want.areas ? want.areas.map((r) => `"${r.join(' ')}"`).join(' ') : '';
+  root.style.setProperty('--across', want.areas?.[0].length || 1);
+  const next = cards.map((c, i) => slot(c, i, live, layout));
   for (const el of [...root.children]) {
     if (next.includes(el) || el.classList.contains('gone')) continue;
     el.classList.add('gone');

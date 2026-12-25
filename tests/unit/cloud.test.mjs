@@ -50,7 +50,8 @@ test('ops: every change does here what it does on the server', () => {
   const state = publicState(createState());
   Object.assign(state, {
     tasks: [task('A', 'a'), task('B', 'b')], goal: { text: 'Go', date: '2026-01-01', done: false }, top: { items: [{ id: 't', title: 'T', done: false }], at: 0, source: '' },
-    notes: [{ id: 'n', text: 'x', updatedAt: 1 }], cards: [{ id: 'c', items: [{ id: 'i', text: 'I', done: false }] }, { id: 'r', removeOnAction: true }],
+    notes: [{ id: 'n', text: 'x', updatedAt: 1 }], cards: [{ id: 'c', items: [{ id: 'i', text: 'I', done: false }] }, { id: 'r', removeOnAction: true }, { id: 'w', kind: 'design', design: 'jar', data: { items: [{ id: 'a', done: false }] } }],
+    designs: [{ id: 'jar', description: 'A jar', agent: 'X', version: 1, html: '<p>Jar</p>' }, { id: 'other', description: 'Not in use', agent: 'X', version: 1 }], spots: { c: { x: 0, y: 0 } },
     schedules: [{ id: 's' }], view: { id: 'v', startedAt: 'z', cards: [] }, routine: { owner: 'X', items: [{ id: 'q', enabled: true, when: '0 9 * * *', createdAt: at, handedAt: 0 }], lastCheckIn: 0, staleSince: 0 },
   });
   const ops = [
@@ -58,11 +59,14 @@ test('ops: every change does here what it does on the server', () => {
     { type: 'goal.set', text: 'New goal' }, { type: 'goal.done', done: true }, { type: 'goal.clear' }, { type: 'top.done', id: 't', done: true },
     { type: 'focus.log', day: '2026-01-01', seconds: 30 }, { type: 'focus.session', day: '2026-01-01' },
     { type: 'card.event', cardId: 'c', eventType: 'check', itemId: 'i', value: true }, { type: 'card.event', cardId: 'r', eventType: 'action', action: 'ok' }, { type: 'card.dismiss', cardId: 'c' },
+    { type: 'card.data', cardId: 'w', patch: { 'items.a.done': true, 'items.+': { id: 'b' } } }, { type: 'card.data', cardId: 'w', patch: { 'gone.x': 1 } }, { type: 'card.data', cardId: 'c', patch: { x: 1 } },
+    { type: 'card.place', cardId: 'w', box: { x: 0.5, y: 0.25, w: 320, over: true } }, { type: 'card.place', cardId: 'c', box: null }, { type: 'design.delete', id: 'jar' }, { type: 'design.delete', id: 'other' },
+    { type: 'card.report', cardId: 'w', report: { width: 1, height: 1, text: '', problems: [] } }, { type: 'design.report', id: 'jar', version: 1, tries: [] },
     { type: 'schedule.cancel', id: 's' }, { type: 'view.end', viewId: 'v', startedAt: 'z' }, { type: 'view.end', viewId: 'other' }, { type: 'wishes.set', text: ' Calm ' },
     { type: 'routine.pause', id: 'q', enabled: false }, { type: 'routine.delete', id: 'q' }, { type: 'note.add', note: { id: 'm', text: 'M', updatedAt: 2 } },
     { type: 'note.update', id: 'n', text: 'y' }, { type: 'note.delete', id: 'n' }, { type: 'widgets.set', kind: 'clocks', items: [{ id: 'k', label: 'Tokyo', tz: 'Asia/Tokyo' }] },
   ];
-  const plain = (s) => JSON.parse(JSON.stringify(publicState(s), (k, v) => (/updatedAt|doneAt/.test(k) ? !!v : v)));
+  const plain = (s) => JSON.parse(JSON.stringify(publicState(s), (k, v) => (/updatedAt|doneAt/.test(k) ? !!v : k === 'at' ? undefined : v)));
   for (const op of ops) {
     const theirs = Object.assign(createState(), structuredClone(state), { top: { ...structuredClone(state.top), finished: [] }, routine: { ...createState().routine, ...structuredClone(state.routine) } });
     applyClientOp(theirs, structuredClone(op));
@@ -76,6 +80,9 @@ test('queue: a later version replaces what waits, and a delete takes its thingâ€
   assert.ok(!replaces({ type: 'note.update', id: 'n', text: 'b' }, { type: 'note.update', id: 'm', text: 'a' }));
   assert.ok(replaces({ type: 'task.delete', id: 't' }, addTask('T', 't')));
   assert.ok(replaces({ type: 'widgets.set', kind: 'clocks', items: [] }, { type: 'widgets.set', kind: 'clocks', items: [1] }));
+  const place = (cardId, x) => ({ type: 'card.place', cardId, box: x == null ? null : { x } });
+  assert.ok(replaces(place('a', 1), place('a', 0)) && replaces(place('a'), place('a', 0)) && !replaces(place('a', 1), place('b', 0)));
+  assert.ok(!replaces({ type: 'card.data', cardId: 'a', patch: { x: 2 } }, { type: 'card.data', cardId: 'a', patch: { y: 1 } }), 'changes to data add up');
   assert.ok(!replaces({ type: 'focus.log', day: 'd', seconds: 1 }, { type: 'focus.log', day: 'd', seconds: 1 }));
 });
 
@@ -225,6 +232,18 @@ test('one bad change does not hold up the others', async () => {
   assert.deepEqual(srv.state.tasks.map((t) => t.title), ['One', 'Two']);
   await until(() => tab.titles().length === 2);
   assert.deepEqual(tab.refused, ['No.']);
+});
+
+test('a refused report about a card is let go without a word', async () => {
+  const { srv, b } = setup();
+  const tab = await b.tab();
+  await tab.cloud.signIn();
+  await until(() => tab.cloud.connected());
+  srv.fail = (path, body) => (body.ops?.some((o) => o.op.type === 'card.report') ? { status: 400, body: { error: 'No.' } } : null);
+  tab.do({ type: 'card.report', cardId: 'c', report: {} });
+  tab.do(addTask('Mine'));
+  await until(() => !tab.cloud.unsent());
+  assert.deepEqual([srv.state.tasks.length, tab.refused], [1, []]);
 });
 
 test('signing in: asks with a hashed secret, and stops when the answer is not for it', async () => {

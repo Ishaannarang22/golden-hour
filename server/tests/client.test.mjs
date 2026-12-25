@@ -162,6 +162,87 @@ test('client: an agent’s work arrives: tasks, commands, layout and bus times',
   assert.equal(tab.data.transit.departures.length, 1);
 });
 
+// A signed-in tab, an agent with a design of its own, and a panel on screen that uses it.
+async function withPanel(email) {
+  const b = chrome(email);
+  const tab = await b.tab();
+  await tab.cloud.signIn();
+  await until(() => tab.cloud.connected());
+  const { key } = await tab.cloud.api('POST', '/v1/agents', { name: 'Helper', level: 'full' });
+  await s.tool(key, 'save_design', { id: 'jar', description: 'A jar', shape: { items: 'list' }, sample: { items: [] }, html: '<p>Jar</p>' });
+  await s.tool(key, 'put_card', { card: { id: 'jar', design: 'jar', place: 'panel', box: { x: 0, y: 0 }, data: { items: [{ id: 'a', done: false }] } } });
+  tab.cloud.syncNow();
+  await until(() => tab.data.cards.length);
+  return { b, tab, key };
+}
+const placed = (b) => b.requests.filter((r) => r.body?.ops?.some((o) => o.op.type === 'card.place'));
+
+test('client: a panel moved and changed offline is kept through a reload, and reaches the server once', async () => {
+  const { b, tab } = await withPanel('kim@example.com');
+  assert.deepEqual([tab.data.designs.map((d) => [d.id, d.html]), tab.data.spots], [[['jar', '<p>Jar</p>']], {}]);
+  b.offline = true;
+  for (const x of [0.1, 0.4, 0.8]) tab.do({ type: 'card.place', cardId: 'jar', box: { x, y: 0.5, w: 320 } });
+  tab.do({ type: 'card.data', cardId: 'jar', patch: { 'items.a.done': true } });
+  tab.do({ type: 'card.data', cardId: 'jar', patch: { 'items.+': { id: 'b' } } });
+  await until(() => !tab.cloud.connected());
+  tab.cloud.stop();
+  const again = await b.tab({ data: tab.data });
+  assert.equal(again.cloud.unsent(), 3, 'only the last place waits, and every change to the data');
+  // The first answer is lost on the way back, so all of it is sent twice.
+  const real = b.fetch;
+  let lost = 0;
+  b.fetch = async (url, init) => { const r = await real(url, init); if (init.method === 'POST' && !b.offline && !lost++) throw new TypeError('Failed to fetch'); return r; };
+  b.requests.length = 0;
+  b.offline = false;
+  await until(() => { again.seen(); return again.cloud.connected() && !again.cloud.unsent(); });
+  assert.ok(lost > 1 && new Set(placed(b).flatMap((r) => r.body.ops.filter((o) => o.op.type === 'card.place').map((o) => o.opId))).size === 1, 'one change, whatever happened to the answer');
+  const state = await stateOf(b);
+  assert.deepEqual([state.spots.jar.x, state.cards[0].data.items], [0.8, [{ id: 'a', done: true }, { id: 'b' }]]);
+  assert.deepEqual([again.data.spots.jar.x, again.data.cards[0].data.items.length], [0.8, 2]);
+  const sent = placed(b).length;
+  again.cloud.syncNow();
+  await sleep(200);
+  assert.equal(placed(b).length, sent, 'and not again');
+});
+
+test('client: what the server says never undoes a move or a change still on its way', async () => {
+  const { b, tab, key } = await withPanel('lea@example.com');
+  // From here on, each answer waits until it is let through.
+  const real = b.fetch;
+  let hold = true, answered = 0;
+  b.fetch = async (url, init) => { const r = await real(url, init); answered += 1; await until(() => !hold, 'the answer to be let through'); return r; };
+  await s.tool(key, 'add_tasks', { tasks: [{ title: 'From my agent' }] });
+  tab.cloud.syncNow();
+  await until(() => answered);
+  tab.do({ type: 'card.place', cardId: 'jar', box: { x: 0.8, y: 0.5 } });
+  tab.do({ type: 'card.data', cardId: 'jar', patch: { 'items.a.done': true } });
+  const shown = [];
+  let now = tab.data;
+  Object.defineProperty(tab, 'data', { get: () => now, set(v) { now = v; shown.push(v); } });
+  hold = false;
+  await until(() => !tab.cloud.unsent() && now.tasks.length);
+  assert.ok(shown.length > 1, 'an answer from before the move, and one after');
+  assert.ok(shown.every((d) => d.spots.jar?.x === 0.8 && d.cards[0].data.items[0].done), 'neither ever flashed back');
+  tab.do({ type: 'card.place', cardId: 'jar', box: null });
+  tab.do({ type: 'design.delete', id: 'jar' });
+  await until(() => !tab.cloud.unsent());
+  assert.deepEqual([now.spots, now.cards, now.designs], [{}, [], []]);
+});
+
+test('client: a saved design is handed to the tab to try, and how it came out reaches the server', async () => {
+  const { b, tab, key } = await withPanel('max@example.com');
+  await until(async () => { await s.tool(key, 'save_design', { id: 'jar', html: '<p>Better</p>' }); tab.cloud.syncNow(); await sleep(50); return tab.commands.length; }, 'the design to try');
+  const { type, id, version, html, sample } = tab.commands.at(-1);
+  assert.deepEqual([type, id, html, sample], ['design.try', 'jar', '<p>Better</p>', { items: [] }]);
+  tab.do({ type: 'design.report', id, version, tries: [{ with: 'sample', width: 300, height: 90, text: 'Better', problems: [{ kind: 'error', message: 'Oops' }] }] });
+  tab.do({ type: 'card.report', cardId: 'jar', of: tab.data.cards[0].updatedAt, report: { width: 300, height: 90, text: 'Better', problems: [{ kind: 'error', message: 'Oops' }] } });
+  await until(() => !tab.cloud.unsent());
+  assert.match((await s.tool(key, 'get_events')).body.result, /Oops/);
+  assert.match((await s.tool(key, 'get_design', { id: 'jar' })).body.result, /"tried"[\s\S]*Oops/);
+  assert.equal(tab.refused.length, 0);
+  assert.ok(b.requests.length);
+});
+
 test('client: a restored backup takes the place of what the account had', async () => {
   const b = chrome('ivy@example.com');
   const tab = await b.tab();

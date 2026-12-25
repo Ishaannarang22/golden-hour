@@ -15,7 +15,7 @@ export async function until(fn, what = 'it to happen', ms = 4000) {
   }
 }
 
-export const emptyData = () => ({ tasks: [], goal: { text: '', date: '', done: false }, top: { items: [], at: 0, source: '' }, focusLog: {}, focusSessions: {}, widgets: { clocks: [], countdowns: [], metrics: [] }, notes: [], cards: [], schedules: [], view: null, wishes: { text: '', updatedAt: 0 }, routine: { owner: '', items: [] }, transit: { title: '', stop: '', departures: [], updatedAt: 0, source: '' } });
+export const emptyData = () => ({ tasks: [], goal: { text: '', date: '', done: false }, top: { items: [], at: 0, source: '' }, focusLog: {}, focusSessions: {}, widgets: { clocks: [], countdowns: [], metrics: [] }, notes: [], cards: [], designs: [], spots: {}, schedules: [], view: null, wishes: { text: '', updatedAt: 0 }, routine: { owner: '', items: [] }, transit: { title: '', stop: '', departures: [], updatedAt: 0, source: '' } });
 
 // The Web Locks a page has, as far as cloud.js uses them: one holder, the rest wait in line.
 function makeLocks() {

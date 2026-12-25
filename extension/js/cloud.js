@@ -9,7 +9,7 @@
 //
 // The session token lives in chrome.storage.local, away from the page's storage, backups and exports.
 // createCloud(env) has no DOM or Chrome of its own, so the tests can run it against the real server code in Node.
-import { SHRINKS, about, applyOp, replaces } from './ops.js';
+import { REPORTS, SHRINKS, about, applyOp, replaces } from './ops.js';
 
 export const SERVER = 'https://golden-hour-tab.vercel.app';
 
@@ -20,7 +20,7 @@ const MAX_OPS = 200;
 const MAX_BATCH = 700_000;        // characters
 const RETRY_FULL = 5 * 60_000;    // how often something that didn't fit is tried again
 const DAY = 86_400_000;
-const COPY = ['tasks', 'notes', 'goal', 'focusLog', 'focusSessions', 'widgets', 'wishes', 'top', 'cards', 'schedules', 'routine', 'transit'];   // parts of data, never settings
+const COPY = ['tasks', 'notes', 'goal', 'focusLog', 'focusSessions', 'widgets', 'wishes', 'top', 'cards', 'designs', 'spots', 'schedules', 'routine', 'transit'];   // parts of data, never settings
 
 const b64 = (bytes) => btoa(String.fromCharCode(...bytes)).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
 const digest = (v) => { const s = JSON.stringify(v) || ''; let n = 0; for (let i = 0; i < s.length; i++) n = (Math.imul(31, n) + s.charCodeAt(i)) | 0; return `${s.length}.${n}`; };
@@ -210,7 +210,7 @@ export function createCloud(env) {
     for (const x of items) drop(x.opId);
     post({ gone: items.map((x) => x.opId) });
     rev = null;
-    host.refused(why);
+    if (!items.every((x) => REPORTS.has(x.op.type))) host.refused(why);
   }
 
   // Sends everything this browser has: merged in on a first sign-in, in place of the account's when a backup was restored.
@@ -250,7 +250,8 @@ export function createCloud(env) {
   const post = (m) => channel?.postMessage(m);
   function heard(m) {
     if (m.item) {   // a change made in another tab
-      host.setData(applyOp(host.data(), m.item.op, m.item.at));
+      const next = applyOp(host.data(), m.item.op, m.item.at);
+      if (next !== host.data()) host.setData(next);
       if (m.item.opId && !env.local.getItem(WAITING + m.item.opId) && session) unsaved.set(m.item.opId, m.item);
       return soon();
     }

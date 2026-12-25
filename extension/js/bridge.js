@@ -4,6 +4,7 @@
 import { settings, saveSettings, data, on, emit, bridgeConfig, uid } from './store.js';
 import { h, iconEl, toast } from './ui.js';
 import { cloud } from './cloud.js';
+import { applyPatch } from './patch.js';
 import { tailscaleHelper } from './tailscale.js';
 
 let host = null;     // see sync.js
@@ -14,11 +15,14 @@ let dirty = false;
 let sentZone = '';   // the time zone this page last told the bridge
 let status = 'Not checked';
 
-// Changes the wholesale push (PUT /api/state) doesn't carry: ending a view, the wishes, pausing or deleting a routine item.
+// Changes the wholesale push (PUT /api/state) doesn't carry: ending a view, the wishes, pausing or deleting a routine item,
+// data changed in a design, a moved panel, and how designs came out.
 // They wait in order in one queue, kept across reloads and tabs, go out when the stream opens, and leave it only once
 // the bridge has taken them. Until then they are laid over whatever the bridge sends, so nothing flashes back.
 const QUEUE_KEY = 'gh.opQueue';
-const QUEUED = ['view.end', 'wishes.set', 'routine.pause', 'routine.delete'];
+const CANVAS = ['card.data', 'card.place', 'card.report', 'design.report', 'design.delete'];   // only for a bridge that knows designs
+const QUEUED = ['view.end', 'wishes.set', 'routine.pause', 'routine.delete', ...CANVAS];
+let designs = false;
 const queued = () => { try { return JSON.parse(localStorage.getItem(QUEUE_KEY)) || []; } catch { return []; } };
 const keepQueue = (list) => (list.length ? localStorage.setItem(QUEUE_KEY, JSON.stringify(list)) : localStorage.removeItem(QUEUE_KEY));
 let sending = false;
@@ -43,6 +47,9 @@ function withQueued(server) {
   const out = { ...server };
   for (const { op } of queued()) {
     if (op.type === 'view.end' && out.view && (!op.viewId || op.viewId === out.view.id) && (!op.startedAt || op.startedAt === out.view.startedAt)) out.view = null;
+    if (op.type === 'card.data') out.cards = out.cards.map((c) => { try { return c.id === op.cardId ? { ...c, data: applyPatch(c.data, op.patch) } : c; } catch { return c; } });
+    if (op.type === 'card.place') { out.spots = { ...out.spots, [op.cardId]: op.box }; if (!op.box) delete out.spots[op.cardId]; }
+    if (op.type === 'design.delete') out.designs = (out.designs || []).filter((x) => x.id !== op.id);
     if (op.type === 'wishes.set') out.wishes = { text: op.text, updatedAt: op.at };
     if (op.type === 'routine.pause' || op.type === 'routine.delete') {
       const r = out.routine || { items: [] };
@@ -90,6 +97,8 @@ function setStatus(ok) {
 }
 
 async function onServerState(server) {
+  designs = Array.isArray(server.designs);
+  if (!designs) keepQueue(queued().filter((q) => !CANVAS.includes(q.op.type)));   // an older bridge would refuse the whole queue
   if (dirty || data.updatedAt > server.updatedAt) {
     // Changed here while the bridge was away (or raced it): push our copy; the server keeps the newest.
     dirty = false;
@@ -162,6 +171,7 @@ export const bridge = {
   stop() { host = null; clearTimeout(probeTimer); close(); connected = false; status = 'Off'; },
   connected: () => connected,
   push(op) {
+    if (CANVAS.includes(op.type) && connected && !designs) return;
     if (QUEUED.includes(op.type)) {
       keepQueue([...queued(), { id: uid(), op: op.type === 'wishes.set' ? { ...op, at: Date.now() } : op }]);
       return sendQueued();
@@ -187,6 +197,8 @@ export function bringOver({ btn }) {
     go.textContent = 'Bringing them over…';
     try {
       const held = await api('GET', '/api/state').catch(() => { throw new Error('The older setup isn’t running on this computer. What this browser had is already in your account. Start it and try again to bring the rest.'); });
+      // The state has designs without their shape and sample, and html only for those in use. Bring them whole.
+      held.designs = await Promise.all((held.designs || []).filter((d) => !d.ready).map((d) => api('POST', '/api/tools/get_design', { id: d.id }).then((r) => JSON.parse(r.result)).catch(() => d)));
       await cloud.bring(held);
       saveSettings({ bridge: { ...settings.bridge, enabled: false, token: '', optedOut: true } });
       const n = (list, one) => (list?.length ? `${list.length} ${one}${list.length === 1 ? '' : 's'}` : '');

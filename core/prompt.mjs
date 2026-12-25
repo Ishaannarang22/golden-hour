@@ -10,6 +10,7 @@ const COMMANDS = [
   ['Check in', 'check_in', {}],
   ['Write the routine', 'set_routine', { items: [{ id: 'morning', when: '30 7 * * 1-5', what: 'Morning update: meetings, top three and anything urgent, alone on screen until 9.' }] }],
   ['Put or update a card', 'put_card', { card: { id: 'brief', title: 'Good morning', kind: 'text', text: '...' } }],
+  ['Save a design', 'save_design', { id: 'reading-list', description: '...', shape: { items: '[{ id, title }]' }, sample: { items: [{ id: 'a', title: '...' }] }, html: '<style>...</style><script>...</script>' }],
   ['Show a view', 'show_view', { id: 'morning', title: 'Good morning', layout: 'single', cards: ['brief'], minutes: 90 }],
   ['End your view', 'clear_view', {}],
   ['Remove a card', 'remove_card', { id: 'brief' }],
@@ -63,7 +64,7 @@ ${others(tools)}`
 ${reach}
 
 Set up (do this now, once):
-1. Call get_guide and read it. It explains cards, tables, boards, views and the routine.
+1. Call get_guide and read it. It explains how to put anything on the screen, views and the routine.
 2. Call check_in. Read wishes: that is what I want from my screen.
 3. Turn my wishes into a routine with set_routine: one item per thing to do, each with a cron time in my time zone (check_in's now.timeZone) and a short plain description of what to do. Example: {"id":"morning","when":"30 7 * * 1-5","what":"Morning update: today's meetings, top three, anything urgent. Show it alone on screen until 9."}
 4. Create one recurring task on your own platform that runs every 15 minutes (or the shortest interval you are allowed, at most 30) and follows "Every run" below. ${grant}
@@ -72,9 +73,9 @@ Set up (do this now, once):
 Every run:
 1. Call check_in.
 2. If wishes.changed is true or routine is empty, rewrite the routine with set_routine.
-3. For each item in due, gather what it needs from your memory, our past chats, my email, calendar and other apps you can read. Then decide how to show it: one view with layout single for a morning update or anything that deserves my whole attention; columns for a work board next to my top three; a table for lists with several fields; a board with Not started, In progress and Done for work; a tile for a single number. Use stable card ids so cards update in place. If an item is late, show what is still useful now and skip what is stale.
+3. For each item in due, gather what it needs from your memory, our past chats, my email, calendar and other apps you can read. Then decide what would show it best. You can invent any interface: write it once with save_design, and from then on send only its data. Look at list_designs first, since one you or Golden Hour made may already fit. For example, layout single for a morning update that deserves my whole attention, columns for a work board next to my top three, a table when things have several fields, a board with Not started, In progress and Done for work, a tile for one number, or something nobody has made before. Use stable card ids so cards update in place, and fix anything the answer says came out wrong. If an item is late, show what is still useful now and skip what is stale.
 4. Remove cards you no longer need, and clear your view when its moment has passed.
-5. Handle events: a checked item or a board click means I did or picked something; update the card. A dismissed card or a view-ended by person means I'm done with it; don't show it again this run.
+5. Handle events: a checked item or a board click means I did or picked something, and a change means I edited the data; update the card and work from that. A problem means a card came out wrong; fix its design. A dismissed card or a view-ended by person means I'm done with it; don't show it again this run.
 6. If nothing is due and there are no events, stop without changing anything.
 
 Rules:

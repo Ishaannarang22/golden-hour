@@ -76,13 +76,15 @@ All of that comes from one starting message, which setup and Settings > Agents c
 
 ### What agents can show
 
-- **Cards** anywhere on the dashboard: text, lists, stats, progress, charts, tables, boards, or their own sandboxed HTML UI using the design kit. They can ask questions with buttons and read the answers, and **schedule** cards, messages and tasks with cron.
+- **Cards** anywhere on the dashboard: text, lists, stats, progress, charts, tables, boards, or any interface the agent invents (see Designs). They can ask questions with buttons and read the answers, and **schedule** cards, messages and tasks with cron.
+- **Designs**: your agent writes its own interface once and then only sends new data. Improve it and every card using it follows. A few come ready to use or copy: a work board, one big project, replies waiting, a day plan, the day as the sun's way across the sky, a choice to make, and one step at a time.
+- **Any place, any size**: updates on the right, the center, or a free panel you can drag and resize. Your choice wins and is remembered.
 - **Tables**: up to 8 columns and 50 rows of plain text, like tasks with an owner and a due date.
 - **Boards**: up to 5 columns (Not started, In progress, Done) with up to 30 items each. Clicking an item tells your agent which one. Text from agents in tables and boards always shows as text.
-- **Views**: your agent can take the whole screen for a while. `single` is one large card alone on screen, like a morning update. `columns` is 2 to 4 cards side by side, like a work board next to your top three. `normal` is your usual dashboard with only some pieces kept. The dashboard drifts out and the cards rise in. A "Back to my dashboard" pill is always at the top, and every view ends by itself within 12 hours.
+- **Views**: your agent can take the whole screen for a while. `single` is one large card alone on screen, like a morning update. `columns` is 2 to 4 cards side by side, like a work board next to your top three. `normal` is your usual dashboard with only some pieces kept. `full` gives one card the whole screen, and `grid` arranges up to 8 the way your agent draws it. The dashboard drifts out and the cards rise in. A "Back to my dashboard" pill is always at the top, and every view ends by itself within 12 hours.
 - **Your screen itself**, with `customize`: show or hide any piece, move the glass panels, set the transit agency and stop, and change the theme, font, clock and photos. Ask in your own words, like "show my calendar on the right and hide the quote". Connections, tokens and other private settings stay out of its reach.
 
-You manage all of it in Settings > Agents: hide an agent's cards, turn off HTML cards, remove cards and cancel schedules. Tasks added by an assistant carry a small label (ChatGPT, Claude, Friday) so you can tell where they came from.
+You manage all of it in Settings > Agents: hide an agent's cards, turn off custom interfaces, delete designs, look back at earlier updates, remove cards and cancel schedules. Tasks added by an assistant carry a small label (ChatGPT, Claude, Friday) so you can tell where they came from.
 
 ### Tools
 
@@ -98,7 +100,7 @@ Sign-in uses PKCE, so no client secret is stored anywhere. Assistants can then u
 
 ### The older local bridge
 
-Before the hosted server, each person ran a small server on their own computer (`bridge/server.mjs`). It still works for people who use it, and it will be removed. While it is on, Settings shows a "Local bridge" section. After signing in, "Bring them over" in Settings > Account adds everything from it to your account: tasks, notes, goal, widgets, wishes, cards, schedules and routine. Then the bridge can be turned off. [CONNECTING.md](CONNECTING.md) has how it works.
+Before the hosted server, each person ran a small server on their own computer (`bridge/server.mjs`). It still works for people who use it, and it will be removed. While it is on, Settings shows a "Local bridge" section. After signing in, "Bring them over" in Settings > Account adds everything from it to your account: tasks, notes, goal, widgets, wishes, cards with their designs, schedules and routine. Then the bridge can be turned off. [CONNECTING.md](CONNECTING.md) has how it works.
 
 ## Calendar
 
@@ -116,7 +118,7 @@ Recurring events, time zones, exceptions and moved meetings are handled, and mee
 ```
 extension/            Chrome extension (also served by the bridge at http://localhost:7788)
   index.html          page skeleton
-  card.html           sandboxed frame for agent HTML cards
+  card.html           sandboxed frame for interfaces agents wrote
   css/app.css         all styles
   css/kit.css         design kit for agent UI
   js/app.js           entry point and boot order

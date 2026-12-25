@@ -20,6 +20,37 @@ export function resetPlacement(key) {
   savePlacement(key, { x: null, y: null, scale: 1, ...('rows' in settings[key] && { rows: null }), ...('w' in settings[key] && { w: null, h: null }) });
 }
 
+// Follows the pointer from a pointerdown on `panel` until it lets go. `onEnd` hears whether it really moved; if it did,
+// the click that ends the drag is not a click on `head`. Also used by the agent's free panels (panels.js).
+export function drag(e, panel, head, onMove, onEnd) {
+  e.preventDefault();
+  const sx = e.clientX;
+  const sy = e.clientY;
+  let moved = false;
+  panel.classList.add('dragging');
+  document.body.classList.add('moving-panel');   // frames would swallow the pointer
+  const move = (ev) => {
+    moved ||= Math.abs(ev.clientX - sx) + Math.abs(ev.clientY - sy) > 3;
+    if (moved) onMove(ev.clientX - sx, ev.clientY - sy);
+  };
+  const up = () => {
+    removeEventListener('pointermove', move);
+    removeEventListener('pointerup', up);
+    removeEventListener('pointercancel', up);
+    panel.classList.remove('dragging');
+    document.body.classList.remove('moving-panel');
+    if (moved) {
+      const stop = (ev) => { ev.stopPropagation(); ev.preventDefault(); };
+      head.addEventListener('click', stop, { capture: true, once: true });
+      setTimeout(() => head.removeEventListener('click', stop, { capture: true }));
+    }
+    onEnd(moved);
+  };
+  addEventListener('pointermove', move);
+  addEventListener('pointerup', up);
+  addEventListener('pointercancel', up);
+}
+
 // Builds the panel for settings[key] around a header and its content, and adds it to the page.
 export function glassPanel(key, { label, head, body, rows, size }) {
   head.classList.add('gp-head');
@@ -55,39 +86,13 @@ export function glassPanel(key, { label, head, body, rows, size }) {
     panel.style.left = `${r.left}px`;
     panel.style.top = `${r.top}px`;
   }
-  function drag(e, onMove, onEnd) {
-    e.preventDefault();
-    const sx = e.clientX;
-    const sy = e.clientY;
-    let moved = false;
-    panel.classList.add('dragging');
-    const move = (ev) => {
-      moved ||= Math.abs(ev.clientX - sx) + Math.abs(ev.clientY - sy) > 3;
-      if (moved) onMove(ev.clientX - sx, ev.clientY - sy);
-    };
-    const up = () => {
-      removeEventListener('pointermove', move);
-      removeEventListener('pointerup', up);
-      removeEventListener('pointercancel', up);
-      panel.classList.remove('dragging');
-      if (moved) {   // the click that ends a drag is not a click on the title
-        const stop = (ev) => { ev.stopPropagation(); ev.preventDefault(); };
-        head.addEventListener('click', stop, { capture: true, once: true });
-        setTimeout(() => head.removeEventListener('click', stop, { capture: true }));
-      }
-      onEnd();
-    };
-    addEventListener('pointermove', move);
-    addEventListener('pointerup', up);
-    addEventListener('pointercancel', up);
-  }
   head.addEventListener('pointerdown', (e) => {
     if (e.button !== 0 || e.target.closest('button:not(.gp-title), input, a')) return;   // the title moves the panel and still takes clicks
     const r = panel.getBoundingClientRect();
     let left = r.left;
     let top = r.top;
     pinAt(r);
-    drag(e, (dx, dy) => {
+    drag(e, panel, head, (dx, dy) => {
       left = clamp(r.left + dx, 0, Math.max(0, innerWidth - r.width));
       top = clamp(r.top + dy, 0, Math.max(0, innerHeight - r.height));
       panel.style.left = `${left}px`;
@@ -108,14 +113,14 @@ export function glassPanel(key, { label, head, body, rows, size }) {
       const w0 = r.width / start;
       const h0 = r.height / start;
       let { w, h: tall } = settings[key];
-      drag(e, (dx, dy) => {
+      drag(e, panel, head, (dx, dy) => {
         w = Math.round(clamp(w0 + dx / start, size.w[0], Math.min(size.w[1], (innerWidth - r.left) / start)));
         if (tall || Math.abs(dy) > 8) tall = Math.round(clamp(h0 + dy / start, size.h[0], Math.min(size.h[1], (innerHeight - r.top) / start)));
         setSize(w, tall);
       }, () => savePlacement(key, { w, h: tall, ...spotOf(r.left, r.top) }));
       return;
     }
-    drag(e, (dx, dy) => {
+    drag(e, panel, head, (dx, dy) => {
       scale = clamp((start * (r.width + dx)) / r.width, MIN_SCALE, MAX_SCALE);
       card.style.zoom = String(scale);
       if (!rows) return;

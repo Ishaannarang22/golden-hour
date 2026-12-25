@@ -121,10 +121,12 @@
     function initial(extra = {}) {
       const local = JSON.parse(localStorage.getItem('gh.data') || '{}');
       return { tasks: [], goal: { text: '', date: '', done: false }, top: { items: [], at: 0, source: '' }, focusLog: {}, focusSessions: {},
-        widgets: { clocks: [], countdowns: [], metrics: [] }, notes: [], cards: [], schedules: [], timeZone: '', view: null,
+        widgets: { clocks: [], countdowns: [], metrics: [] }, notes: [], cards: [], schedules: [], timeZone: '', view: null, designs: [], spots: {},
         ...local, wishes: { text: '', updatedAt: 0 }, routine: { owner: '', items: [], lastCheckIn: 0, staleSince: 0 }, ...extra, updatedAt: Date.now() };
     }
     const event = (e) => b.events.push({ ...e, at: new Date().toISOString() });   // what check_in would hand the agent
+    let applyPatch = () => ({});
+    import('/extension/js/patch.js').then((m) => { applyPatch = m.applyPatch; });
     function applyOp(op) {
       const s = b.state;
       switch (op.type) {
@@ -147,6 +149,10 @@
           break;
         case 'card.dismiss': event({ type: 'dismiss', cardId: op.cardId }); s.cards = s.cards.filter((c) => c.id !== op.cardId); break;
         case 'card.event': event({ type: op.eventType, cardId: op.cardId, columnId: op.columnId, itemId: op.itemId, action: op.action, value: op.value }); break;
+        case 'card.data': s.cards = s.cards.map((c) => (c.id === op.cardId ? { ...c, data: applyPatch(c.data, op.patch) } : c)); event({ type: 'change', cardId: op.cardId, patch: op.patch }); break;
+        case 'card.place': if (op.box) s.spots[op.cardId] = op.box; else delete s.spots[op.cardId]; break;
+        case 'card.report': if (op.report.problems.length) event({ type: 'problem', cardId: op.cardId, problems: op.report.problems }); break;
+        case 'design.delete': s.designs = s.designs.filter((x) => x.id !== op.id); s.cards = s.cards.filter((c) => c.design !== op.id); break;
         // The everyday ones, so the dashboard's own changes don't bounce back undone.
         case 'task.add': if (!s.tasks.some((t) => t.id === op.task.id)) s.tasks.push(op.task); break;
         case 'task.update': Object.assign(s.tasks.find((t) => t.id === op.id) || {}, op.patch); break;
@@ -172,6 +178,7 @@
       const key = `${method} ${u.pathname}`;
       if (key === 'GET /api/health') return json(200, { ok: true, version: 'test', dashboards: streams.size, instance: 'pretend' });
       if (key === 'GET /api/state') return json(200, b.state);
+      if (key === 'POST /api/tools/get_design') return json(200, { result: JSON.stringify({ ...b.state.designs.find((x) => x.id === body.id), shape: 'A list', sample: {}, html: '<p>Whole</p>' }) });
       if (key === 'PUT /api/state') {
         if ((body.updatedAt || 0) > b.state.updatedAt) { for (const k of ['tasks', 'goal', 'focusLog', 'focusSessions', 'widgets', 'notes']) if (body[k]) b.state[k] = body[k]; commit(); }
         return json(200, b.state);
@@ -283,7 +290,7 @@
     const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
     const now = () => new Date().toISOString();
     const empty = () => ({ tasks: [], notes: [], goal: { text: '', date: '', done: false }, top: { items: [], at: 0, source: '' }, focusLog: {}, focusSessions: {}, widgets: { clocks: [], countdowns: [], metrics: [] },
-      wishes: { text: '', updatedAt: 0 }, cards: [], schedules: [], timeZone: '', view: null, routine: { owner: '', items: [], lastCheckIn: 0, staleSince: 0 }, updatedAt: 0 });
+      wishes: { text: '', updatedAt: 0 }, cards: [], designs: [], spots: {}, schedules: [], timeZone: '', view: null, routine: { owner: '', items: [], lastCheckIn: 0, staleSince: 0 }, updatedAt: 0 });
     const account = () => ({ user: { email: c.email, name: c.name, timeZone: '', createdAt: now() }, analytics: c.counts, emails: c.emails, agents: c.agents, sessions: c.sessions });
     const commit = () => { c.rev++; c.state.updatedAt = Date.now(); save(); };
 
@@ -358,7 +365,7 @@
       if (key === 'POST /v1/import') {
         const d = body.data;
         if (body.mode === 'replace') c.state = { ...empty(), ...d };
-        else c.state = { ...c.state, tasks: byId(c.state.tasks, d.tasks), notes: byId(c.state.notes, d.notes), cards: byId(c.state.cards, d.cards), goal: c.state.goal.text ? c.state.goal : d.goal || c.state.goal,
+        else c.state = { ...c.state, tasks: byId(c.state.tasks, d.tasks), notes: byId(c.state.notes, d.notes), cards: byId(c.state.cards, d.cards), designs: byId(c.state.designs, d.designs), spots: { ...d.spots, ...c.state.spots }, goal: c.state.goal.text ? c.state.goal : d.goal || c.state.goal,
           wishes: c.state.wishes.text ? c.state.wishes : d.wishes || c.state.wishes, routine: c.state.routine.items.length ? c.state.routine : d.routine || c.state.routine, widgets: d.widgets || c.state.widgets };
         commit();
         return poll();

@@ -36,6 +36,9 @@ export const WIDGETS = {
 };
 const MAX_TILES = 60;
 const goalText = str(1000);
+// A change to a design's data: a few paths and any values. And how a card came out on screen (core cuts long messages).
+const small = (keys, max) => (v, name) => (!isObject(v) ? no(`${name} must be an object`) : Object.keys(v).length > keys ? no(`${name} has over ${keys} entries`) : anything(max)(v, name));
+const seen = (more) => shape({ ...more, width: num(0, 1e6), height: num(0, 1e6), text: maybe(str(1000)), problems: list(shape({ kind: str(20), message: maybe(str(1000), '') }), 6) });
 
 const OPS = {
   'task.add': { task },
@@ -50,6 +53,11 @@ const OPS = {
   'focus.session': { day },
   'card.event': { cardId: id, eventType: str(40, { min: 1 }), action: maybe(str(200)), columnId: maybe(str(200)), itemId: maybe(str(200)), value: maybe(anything(10_000)) },
   'card.dismiss': { cardId: id },
+  'card.data': { cardId: id, patch: small(50, 60_000) },
+  'card.place': { cardId: id, box: maybe(shape({ x: maybe(num(0, 1)), y: maybe(num(0, 1)), w: maybe(num(0, 4000)), h: maybe(num(0, 4000)), over: maybe(bool) }), null) },
+  'card.report': { cardId: id, of: maybe(str(60)), report: seen({}) },
+  'design.report': { id, version: num(1, 1e9), tries: list(seen({ with: str(20) }), 6) },
+  'design.delete': { id },
   'schedule.cancel': { id },
   'view.end': { viewId: maybe(id), startedAt: maybe(str(60)) },
   'wishes.set': { text: str(10_000) },   // core keeps the first 2,000
@@ -99,6 +107,8 @@ export function cleanImport(data) {
     agents: {
       top: keep(data.top?.items, shape({ title: str(300, { min: 1 }), why: maybe(str(300)), done: maybe(bool) }), 3) || [],
       cards: keep(data.cards, made, 40) || [],
+      designs: keep(data.designs, made, 60) || [],
+      spots: isObject(data.spots) ? Object.entries(data.spots).slice(0, 200) : [],
       schedules: keep(data.schedules, made, 100) || [],
       routine: keep(data.routine?.items, made, 20) || [],
       owner: typeof data.routine?.owner === 'string' ? data.routine.owner : '',

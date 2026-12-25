@@ -1,5 +1,6 @@
 // What each change (an op from store.mutate) does to the dashboard's data, the same way the server does it.
 // Changes still waiting to be sent are laid over what the server says with this, and other open tabs follow along.
+import { applyPatch } from './patch.js';
 
 const patch = (list, id, fn) => (list || []).map((x) => (x.id === id ? { ...x, ...fn(x) } : x));
 const without = (list, id) => (list || []).filter((x) => x.id !== id);
@@ -23,6 +24,11 @@ const APPLY = {
     return eventType === 'check' ? { cards: patch(d.cards, cardId, (c) => ({ items: patch(c.items, itemId, () => ({ done: !!value })) })) } : {};
   },
   'card.dismiss': (d, { cardId }) => ({ cards: without(d.cards, cardId) }),
+  // A change that no longer fits, since the agent sent new data meanwhile, is let go.
+  'card.data': (d, { cardId, patch: p }) => ({ cards: patch(d.cards, cardId, (c) => { try { return ['design', 'html'].includes(c.kind) ? { data: applyPatch(c.data, p) } : {}; } catch { return {}; } }) }),
+  'card.place': (d, { cardId, box }) => { const { [cardId]: was, ...rest } = d.spots || {}; return { spots: box ? { ...rest, [cardId]: box } : rest }; },
+  // With the cards that use it. If one that ships takes over again, the server's answer brings them back.
+  'design.delete': (d, { id }) => ({ designs: without(d.designs, id), cards: d.cards.filter((c) => c.design !== id) }),
   'schedule.cancel': (d, { id }) => ({ schedules: without(d.schedules, id) }),
   'view.end': (d, { viewId, startedAt }) => (d.view && (!viewId || viewId === d.view.id) && (!startedAt || startedAt === d.view.startedAt) ? { view: null } : {}),
   'wishes.set': (d, { text }, at) => ({ wishes: { text: text.trim().slice(0, 2000), updatedAt: at } }),
@@ -39,13 +45,15 @@ export function applyOp(data, op, at = Date.now()) {
 }
 
 // Changes that only take something away. They always fit, even when the account is full.
-export const SHRINKS = new Set(['task.delete', 'note.delete', 'card.dismiss', 'schedule.cancel', 'routine.delete', 'view.end']);
+export const SHRINKS = new Set(['task.delete', 'note.delete', 'card.dismiss', 'design.delete', 'schedule.cancel', 'routine.delete', 'view.end']);
+// What the dashboard tells agents by itself, about how something came out. Nothing the person did, so nothing to tell them.
+export const REPORTS = new Set(['card.report', 'design.report']);
 
 // The thing a change is about, so two changes to the same thing keep their order.
 export const about = (op) => op.id || op.cardId || op.task?.id || op.note?.id || op.kind || op.type.split('.')[0];
 
 // Whether `next` makes a change still waiting needless: a later version of the same thing, or it is gone altogether.
-const LATEST = new Set(['note.update', 'widgets.set', 'wishes.set', 'task.order']);
+const LATEST = new Set(['note.update', 'widgets.set', 'wishes.set', 'task.order', 'card.place', ...REPORTS]);
 const GONE = { 'task.delete': ['task.add', 'task.update'], 'note.delete': ['note.add', 'note.update'] };
 export const replaces = (next, waiting) => about(next) === about(waiting)
   && ((LATEST.has(next.type) && next.type === waiting.type) || !!GONE[next.type]?.includes(waiting.type));

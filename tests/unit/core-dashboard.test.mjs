@@ -12,7 +12,7 @@ const titles = (...list) => list.map((title) => ({ title }));
 const read = (file) => fs.readFileSync(new URL(`../../${file}`, import.meta.url), 'utf8');
 
 test('core stays portable: no Node modules, files, environment or requests, and the extension never imports it', () => {
-  for (const f of fs.readdirSync(new URL('../../core/', import.meta.url))) {
+  for (const f of fs.readdirSync(new URL('../../core/', import.meta.url), { recursive: true }).filter((x) => x.endsWith('.mjs'))) {
     assert.doesNotMatch(read(`core/${f}`), /from '(?!\.)|import\(|\bprocess\.|\bBuffer\b|\brequire\(|\bfetch\(/, f);
   }
   for (const f of fs.readdirSync(new URL('../../extension/js/', import.meta.url), { recursive: true }).filter((x) => x.endsWith('.js'))) assert.doesNotMatch(read(`extension/js/${f}`), /(from |import\(|import )'[^']*core\//, f);
@@ -47,7 +47,7 @@ test('publicState leaves out what stays with the server', () => {
   s.top.finished.push({ title: 'Done', at: 1 });
   s.calendarSources.push({ name: 'Work', url: 'https://example.com/secret.ics' });
   const p = publicState(s);
-  assert.deepEqual(Object.keys(p).sort(), ['cards', 'focusLog', 'focusSessions', 'goal', 'notes', 'routine', 'schedules', 'tasks', 'timeZone', 'top', 'transit', 'updatedAt', 'view', 'widgets', 'wishes']);
+  assert.deepEqual(Object.keys(p).sort(), ['cards', 'designs', 'focusLog', 'focusSessions', 'goal', 'notes', 'routine', 'schedules', 'spots', 'tasks', 'timeZone', 'top', 'transit', 'updatedAt', 'view', 'widgets', 'wishes']);
   assert.deepEqual(p.top, { items: [], at: 0, source: '' });
   assert.deepEqual(p.routine, { owner: '', items: [], lastCheckIn: 0, staleSince: 0 });
   assert.doesNotMatch(JSON.stringify(p), /secret/);

@@ -14,6 +14,7 @@ import * as focus from './focus.js';
 import * as sound from './sounds.js';
 import { next as nextPhoto, currentPhoto } from './background.js';
 import { toggleBoard } from './board.js';
+import { tryDesign } from './frames.js';
 import { playSpotifyQuery, stopSpotify, spotifyPlaying } from './soundsui.js';
 
 let keeper = null;
@@ -35,6 +36,7 @@ function command(cmd) {
     case 'board': toggleBoard(cmd.open !== false); break;
     case 'spotify.play': sound.stop(); playSpotifyQuery(cmd.query); break;
     case 'spotify.stop': stopSpotify(); break;
+    case 'design.try': tryDesign(cmd); break;
     case 'notify': toast(cmd.text, { timeout: 7000, kind: 'ai' }); break;
     default: break;
   }

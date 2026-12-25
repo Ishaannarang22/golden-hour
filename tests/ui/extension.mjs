@@ -24,8 +24,10 @@ function devtools(chrome) {
       if (m.id && waiting.has(m.id)) { waiting.get(m.id)(m); waiting.delete(m.id); }
     }
   });
+  // Chrome can lose an answer when a page closes at the wrong moment: that fails the test instead of waiting forever.
   return (method, params = {}, sessionId) => new Promise((resolve, reject) => {
-    waiting.set(++id, (m) => (m.error ? reject(new Error(`${method}: ${m.error.message}`)) : resolve(m.result)));
+    const limit = setTimeout(() => reject(new Error(`${method}: no answer from Chrome in 20 s (${String(params.expression || '').slice(0, 80)})`)), 20_000);
+    waiting.set(++id, (m) => { clearTimeout(limit); if (m.error) reject(new Error(`${method}: ${m.error.message}`)); else resolve(m.result); });
     chrome.stdio[3].write(`${JSON.stringify({ id, method, params, sessionId })}\0`);
   });
 }
