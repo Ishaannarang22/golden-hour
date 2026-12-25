@@ -62,7 +62,6 @@
         precipitation_probability_max: [0, 10, 80, 0, 5], sunrise: ['2026-11-29T07:01'], sunset: ['2026-11-29T16:52'],
       },
     })],
-    [/geocoding-api\.open-meteo\.com\/v1\/reverse/, () => ({ results: [{ name: 'San Francisco' }] })],
     [/geocoding-api\.open-meteo\.com\/v1\/search/, () => ({ results: [{ name: 'Kyoto', admin1: 'Kyoto', country: 'Japan', timezone: 'Asia/Tokyo', latitude: 35, longitude: 135.7 }] })],
   ];
   const HOSTED = 'https://golden-hour-tab.vercel.app';
@@ -84,6 +83,7 @@
   let player = null;   // { hub, ports }
   window.chrome = Object.assign(window.chrome || {}, {
     identity: { getRedirectURL: (path = '') => `https://goldenhourtestextension.chromiumapp.org/${path}` },
+    search: { query: ({ text }) => { window.__ghSearched = text; } },
     offscreen: {
       async createDocument() {
         const [engine, { createHub }] = await Promise.all([import('/extension/js/soundengine.js'), import('/extension/js/soundhub.js')]);

@@ -35,7 +35,7 @@ export function signInButton({ cls = 'btn primary', text = 'Sign in', onDone = (
   });
   return { btn, say };
 }
-export const FINE_PRINT = () => ['Your account counts which features get used, never what you write. You can turn that off any time. ',
+export const FINE_PRINT = () => ['Signing in keeps your tasks, notes, goals, upcoming events and screen settings in your account online, where your agents can reach them. It also counts which features get used, never what you write, and you can turn that off. ',
   h('a', { href: `${SERVER}/privacy`, target: '_blank', rel: 'noopener' }, 'Privacy')];
 
 export const REASONS = [

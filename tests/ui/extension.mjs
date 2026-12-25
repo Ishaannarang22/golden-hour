@@ -187,6 +187,12 @@ export async function runExtensionTests(CHROME) {
         await c.eval(`import('./js/store.js').then((s) => { Object.assign(s.settings.transit, { agency: null, stop: null, own: [] }); s.saveSettings({ show: { ...s.settings.show, transit: false } }); })`);
       }],
 
+      ['Extension: a new install may search and play sound, and nothing that needs asking first', async () => {
+        const c = await open();
+        const has = await c.eval(`({ search: typeof chrome.search?.query, offscreen: !!chrome.offscreen, bookmarks: !!chrome.bookmarks, top: !!chrome.topSites })`);
+        expect(has.search === 'function' && has.offscreen && !has.bookmarks && !has.top, `got ${JSON.stringify(has)}`);
+      }],
+
       ['Extension: signing in through Chrome’s own window, one tab asking for all, and signing out', () => signInTest({ send, open, until, expect, EXT })],
     ];
     const tabs = {};

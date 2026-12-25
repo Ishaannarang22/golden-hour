@@ -40,13 +40,13 @@ function set(path, value) {
 }
 
 // Features that need an optional Chrome permission, asked for the first time they're switched on.
-const NEEDS = { 'linksOpts.bookmarksBar': 'bookmarks', 'linksOpts.topSitesFolder': 'topSites', 'below.launchpad': 'topSites' };
+const NEEDS = { 'linksOpts.bookmarksBar': ['bookmarks', 'favicon'], 'linksOpts.topSitesFolder': ['topSites', 'favicon'], 'below.launchpad': ['topSites', 'favicon'] };
 
 function toggle(path, title, desc) {
   const input = h('input', { type: 'checkbox', class: 'switch', 'aria-label': title });
   input.checked = !!get(path);
   input.addEventListener('change', async () => {
-    if (input.checked && NEEDS[path] && !(await ensurePermission(NEEDS[path]))) {
+    if (input.checked && NEEDS[path] && !(await ensurePermission(...NEEDS[path]))) {
       input.checked = false;
       toast('Chrome permission is needed for that.');
       return;
@@ -110,7 +110,7 @@ const SECTIONS = {
       toggle('below.launchpad', 'Launchpad', 'A row of sites under the clock'),
       seg('below.launchpadSource', 'Launchpad shows', [['top', 'Most visited'], ['links', 'My links']])),
     card('Search',
-      select('search.engine', 'Search engine', [['google', 'Google'], ['duckduckgo', 'DuckDuckGo'], ['bing', 'Bing'], ['chatgpt', 'ChatGPT']])),
+      select('search.engine', 'Search engine', [['browser', 'The one Chrome uses'], ['google', 'Google'], ['duckduckgo', 'DuckDuckGo'], ['bing', 'Bing'], ['chatgpt', 'ChatGPT']])),
     card('Setup',
       h('div', { class: 'row' }, h('div', {}, h('div', { class: 'row-title' }, 'Run setup again'), h('div', { class: 'row-desc' }, 'Your screen, the look and your agent, one step at a time.')),
         h('button', { class: 'btn', onclick: () => { setOpen(panel, false); runOnboarding({ from: 'settings' }); } }, 'Run setup again'))),
@@ -180,7 +180,7 @@ const SECTIONS = {
         h('button', { class: 'btn', onclick: () => { resetPlacement('agenda'); render(); } }, 'Reset'))),
   ],
   weather: () => [
-    ...head('Weather', 'From Open-Meteo, no account needed.'),
+    ...head('Weather', 'From Open-Meteo, which gets your location or the city you pick.'),
     card('Weather',
       select('weather.units', 'Units', [['f', 'Fahrenheit'], ['c', 'Celsius']]),
       h('div', { class: 'row' }, h('div', {}, h('div', { class: 'row-title' }, 'Location'), h('div', { class: 'row-desc' }, settings.weather.place?.name || 'Automatic')),

@@ -484,12 +484,25 @@ export const TESTS = [
     closeAll();
   }],
 
+  ['Search uses the engine Chrome does, until another is picked', async () => {
+    const { DEFAULT_SETTINGS, settings, saveSettings } = await modules('store');
+    expect(DEFAULT_SETTINGS.search.engine === 'browser', 'to begin with');
+    saveSettings({ search: { engine: 'browser' }, show: { ...settings.show, search: true } });
+    type($('#search input'), 'tide tables');
+    $('#search').requestSubmit();
+    await until(() => w.__ghSearched === 'tide tables', 'searched from the corner');
+    saveSettings({ show: { ...settings.show, search: false }, below: { ...settings.below, mode: 'search' } });
+    type(await until(() => $('.big-search'), 'the search under the greeting'), 'moon phase');
+    await until(() => w.__ghSearched === 'moon phase', 'and from there');
+    saveSettings({ below: { ...settings.below, mode: 'goal' } });
+  }],
+
   ['Weather shows the stubbed forecast and switches units', async () => {
     await until(() => $('#weather .big')?.textContent.includes('64'), 'temperature tile');
     click('#weather .tile');
     const pop = await until(() => $('.weather-pop.open'), 'weather popover');
     expect($$('.wx-day', pop).length === 5, '5-day forecast');
-    expect($('.wx-place', pop).textContent.includes('San Francisco'), 'place name');
+    expect($('.wx-place', pop).textContent === 'Your location', 'for where they are');
     click(byText('.chip', 'Switch to', pop));
     const { settings } = await modules('store');
     await until(() => settings.weather.units === 'c', 'celsius');
@@ -2237,6 +2250,8 @@ export const TESTS = [
     expect($('.ob-back').classList.contains('gone') && $('.ob-skip').classList.contains('gone'), 'no Back or Skip before the name');
     expect(d.activeElement === input, 'focus on the name');
     expect($$('.ob-hello .ob-word').length === 5, 'the words rise in one by one');
+    await sleep(100);
+    expect(!localStorage.getItem('gh.autoPlace') && !$('#weather .tile'), 'nobody is located before setup has said what for');
     key('Enter', input);
     await sleep(200);
     expect($('.ob-s-welcome') && !settings.name, 'the name is required');
@@ -2586,6 +2601,7 @@ export const TESTS = [
     await until(() => $('#greeting').textContent.includes('Sam'), 'the dashboard', 10_000);
     await sleep(300);
     expect(!$('.ob'), 'no setup for an existing person');
+    expect(localStorage.getItem('gh.autoPlace') && $('#weather .tile'), 'their weather shows');
     click('.settings-btn');
     await until(() => $('#settings.open'), 'settings open');
     click('#settings nav [data-s="general"]');

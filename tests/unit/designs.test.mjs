@@ -160,9 +160,9 @@ test('tools: the answer says where to look, and list_cards and get_design say ho
   const onScreen = async () => JSON.parse(await callTool('list_cards', {}, ctx))[0].onScreen;
   assert.match(await put(), /within seconds\.\nGive it half a minute, then list_cards says how it came out \(onScreen\)/);
   assert.equal(await onScreen(), undefined, 'nobody has drawn it yet');
+  ctx.state.cards[0].updatedAt = new Date(Date.now() - 5000).toISOString();
   noteReport(ctx.state, 'c', { width: 320, height: 140, text: 'Bike $340', problems: [] }, ctx.state.cards[0].updatedAt);
   assert.deepEqual([(await onScreen()).width, (await onScreen()).text], [320, 'Bike $340']);
-  ctx.state.cards[0].updatedAt = new Date(Date.now() - 5000).toISOString();
   assert.match(await put({ data: { n: 1 }, place: 'overlay' }), /opens when the person clicks its pill/);
   assert.equal(await onScreen(), undefined, 'and not for an older version of the card');
   assert.doesNotMatch(await callTool('put_card', { card: { id: 't', text: 'Hi' } }, ctx), /onScreen/, 'plain cards need no look');

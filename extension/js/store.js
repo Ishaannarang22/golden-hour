@@ -58,7 +58,7 @@ export const DEFAULT_SETTINGS = {
   balance: { enabled: false, hours: '9-5', customStart: 9, customEnd: 17, days: 'weekdays', customDays: [1, 2, 3, 4, 5] },
   linksOpts: { newTab: false, stayOpen: false, bookmarksBar: false, iconsOnly: false, topSitesFolder: true, bookmarksManager: false },
   focusExtras: { showTasks: true, topTaskInCenter: false, countUp: false, showLinks: true, showCalendar: true, showWidgets: false },
-  search: { engine: 'google' },
+  search: { engine: 'browser' },
   agenda: { x: null, y: null, scale: 1, w: null, h: null },   // spot (0-1), text size, and width and height in px (null: its own size) of the calendar panel
   // agency: an id from transit/agencies.js, one of `own` (agencies the person added, with any key), or 'agent'. stop: that
   // agency's stop id. Then the spot (0-1) and size of the panel.

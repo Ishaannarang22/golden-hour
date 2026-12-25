@@ -1,5 +1,6 @@
 // Weather (top right) from Open-Meteo: no API key. Hover/click for a 5-day forecast.
-import { settings, saveSettings } from './store.js';
+import { settings, saveSettings, on } from './store.js';
+import { needsOnboarding } from './onboarding.js';
 import { h, iconEl, setOpen, dismissible, toast, toggleOpen } from './ui.js';
 
 const CACHE = 'gh.weather';
@@ -25,12 +26,7 @@ async function locate() {
   if (cached && Date.now() - cached.at < 6 * 3600_000) return cached;
   const pos = await new Promise((res, rej) => navigator.geolocation.getCurrentPosition(res, rej, { timeout: 8000, maximumAge: 3600_000 }));
   const { latitude: lat, longitude: lon } = pos.coords;
-  let name = '';
-  try {
-    const r = await fetch(`https://geocoding-api.open-meteo.com/v1/reverse?latitude=${lat}&longitude=${lon}&count=1`);
-    name = (await r.json()).results?.[0]?.name || '';
-  } catch { /* reverse lookup is optional */ }
-  const place = { name, lat, lon, at: Date.now() };
+  const place = { lat, lon, at: Date.now() };
   localStorage.setItem('gh.autoPlace', JSON.stringify(place));
   return place;
 }
@@ -97,7 +93,11 @@ function placeSearch() {
   return input;
 }
 
+// Asks for the location only once the person has seen in setup what it is for, and only while weather shows.
+const wanted = () => settings.show.weather && !needsOnboarding(settings);
+
 async function load(force) {
+  if (!wanted()) return;
   try {
     render(await fetchWeather(force));
   } catch {
@@ -114,6 +114,7 @@ export function initWeather() {
   pop = h('div', { class: 'pop weather-pop', hidden: true });
   dismissible(pop, () => setOpen(pop, false), [root]);
   load(false);
+  on('settings', () => { if (!root.childElementCount) load(false); });
   setInterval(() => load(false), TTL);
   addEventListener('online', () => load(true));
 }

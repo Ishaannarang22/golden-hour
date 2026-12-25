@@ -53,7 +53,7 @@ const SLOT = [['goal', 'flag', 'Main goal'], ['top', 'tasks', 'Top three'], ['se
 const TILES = [
   ['todo', 'tasks', 'Tasks', 'Your list for today'],
   ['focus', 'focus', 'Focus', 'A timer, and time focused today'],
-  ['weather', 'partly', 'Weather', 'Now and the days ahead'],
+  ['weather', 'partly', 'Weather', 'Sends your location to Open-Meteo'],
   ['calendar', 'calendar', 'Next event', 'Your next meeting, up top'],
   ['agenda', 'board', 'Calendar panel', 'The day ahead in a glass panel'],
   ['transit', 'bus', 'Bus times', 'The next ones from your stop'],

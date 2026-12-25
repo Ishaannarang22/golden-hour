@@ -24,7 +24,7 @@ export const LAYOUT = {
   'below.mode': pick(['goal', 'top', 'search', 'events'], 'Under the greeting: main goal, top three tasks, search and links, or next events'),
   'below.launchpad': bool('A row of sites under the clock'),
   'below.launchpadSource': pick(['top', 'links'], 'Launchpad shows most visited sites or their own links'),
-  'search.engine': pick(['google', 'duckduckgo', 'bing', 'chatgpt'], 'Search engine'),
+  'search.engine': pick(['browser', 'google', 'duckduckgo', 'bing', 'chatgpt'], 'Search engine; browser is the one the person already uses in Chrome'),
   name: { type: 'string', max: 40, about: 'Name in the greeting' },   // never blank: an empty name would mean setup again
   clockStyle: pick(['digital', 'percent', 'analog'], 'Clock style'),
   clock24: bool('24-hour clock'),
