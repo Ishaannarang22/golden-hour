@@ -14,8 +14,12 @@
 //   calendar(days) their events as { title, start, end, allDay, location, link, calendar } with times in ms,
 //                  soonest first, or null when no calendar is connected
 //   guide, kit, version   the agent guide, the design kit CSS and the server version, as text
+//   wait(check, ms)  optional, for a host that takes dashboards' ops while a tool call runs: resolves with the first
+//                  truthy check(state) on the person's latest state, or null after ms. Lets put_card and save_design
+//                  answer with how a design came out on screen. Without it that arrives as an event
 
 import * as canvas from './canvas.mjs';
+import * as designs from './designs.mjs';
 import * as routine from './routine.mjs';
 import { uid } from './ids.mjs';
 import { isTimeZone, localDate } from './time.mjs';
@@ -32,7 +36,7 @@ export function ensure(saved) {
 }
 
 // What dashboards receive. Events, calendar links, the finished history and the person's routine choices stay behind.
-export const publicState = (state) => ({ tasks: state.tasks, goal: state.goal, top: { items: state.top.items, at: state.top.at, source: state.top.source }, focusLog: state.focusLog, focusSessions: state.focusSessions, widgets: state.widgets, notes: state.notes, cards: state.cards, schedules: state.schedules, timeZone: state.timeZone, view: state.view, wishes: state.wishes, routine: routine.publicRoutine(state), updatedAt: state.updatedAt });
+export const publicState = (state) => ({ tasks: state.tasks, goal: state.goal, top: { items: state.top.items, at: state.top.at, source: state.top.source }, focusLog: state.focusLog, focusSessions: state.focusSessions, widgets: state.widgets, notes: state.notes, cards: state.cards, designs: designs.publicDesigns(state), spots: state.spots, schedules: state.schedules, timeZone: state.timeZone, view: state.view, wishes: state.wishes, routine: routine.publicRoutine(state), updatedAt: state.updatedAt });
 
 // The host's zone counts only until a dashboard has reported the person's own.
 export function useZone(state, timeZone) {
@@ -144,6 +148,12 @@ export function applyClientOp(state, op, { timeZone } = {}) {
     case 'focus.session': state.focusSessions[op.day] = (state.focusSessions[op.day] || 0) + 1; break;
     case 'card.event': canvas.addEvent(state, { cardId: op.cardId, type: op.eventType, action: op.action, columnId: op.columnId, itemId: op.itemId, value: op.value }); break;
     case 'card.dismiss': canvas.addEvent(state, { cardId: op.cardId, type: 'dismiss' }); canvas.removeCard(state, op.cardId); break;
+    // Data changed in a design, a panel moved, how a card or a tried design came out. What no longer fits is let go.
+    case 'card.data': canvas.changeData(state, op.cardId, op.patch); break;
+    case 'card.place': canvas.placeCard(state, op.cardId, op.box); break;
+    case 'card.report': canvas.noteReport(state, op.cardId, op.report); break;
+    case 'design.report': designs.noteTried(state, op); break;
+    case 'design.delete': canvas.dropDesign(state, op.id); break;
     case 'schedule.cancel': canvas.cancelSchedule(state, op.id); break;
     case 'view.end': canvas.endView(state, 'person', op.viewId, op.startedAt); break;
     case 'wishes.set': routine.setWishes(state, op.text); break;
@@ -202,7 +212,7 @@ export async function summary(ctx) {
     inboxCount: ops.listTasks(state, 'inbox').length,
     focusedToday: fmtMin(state.focusLog[date] || 0),
     upcoming: events.map((e) => ({ title: e.title, start: new Date(e.start).toISOString(), allDay: e.allDay, link: e.link || undefined })),
-    cards: state.cards.map(({ id, title, agent, place, kind, expiresAt }) => ({ id, title, agent, place, kind, expiresAt })),
+    cards: state.cards.map(({ id, title, agent, place, kind, design, expiresAt }) => ({ id, title, agent, place, kind, design, expiresAt })),
     dashboard: live ? { open, focusMode: live.focusMode, timer: live.timer, sound: live.sound, photo: live.photo } : { open },
   };
 }
