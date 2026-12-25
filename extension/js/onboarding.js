@@ -5,8 +5,7 @@ import { h, iconEl, toast } from './ui.js';
 import { PHOTOS } from './photos.js';
 import { FONTS } from './appearance.js';
 import { partOfDay } from './clock.js';
-import { cataStops } from './transit.js';
-import { matchStops } from './cata.js';
+import { stopPicker } from './transit/picker.js';
 import { getAgentPrompt, setPublicUrl, isConnected, reconnect } from './bridge.js';
 import { tailscaleHelper } from './tailscale.js';
 import { routineList } from './settings.js';
@@ -37,7 +36,7 @@ const TILES = [
   ['weather', 'partly', 'Weather', 'Now and the days ahead'],
   ['calendar', 'calendar', 'Next event', 'Your next meeting, up top'],
   ['agenda', 'board', 'Calendar panel', 'The day ahead in a glass panel'],
-  ['transit', 'bus', 'Bus times', 'Live departures from your stop'],
+  ['transit', 'bus', 'Bus times', 'The next ones from your stop'],
   ['quote', 'quote', 'Quote', 'A line to start the day'],
   ['sounds', 'sound', 'Sounds', 'Rain, waves and focus music'],
   ['notes', 'note', 'Notes', 'Quick notes, a click away'],
@@ -631,33 +630,15 @@ function loadFonts() {
   document.head.append(h('link', { rel: 'stylesheet', 'data-ob-fonts': '', href: `https://fonts.googleapis.com/css2?${Object.values(FONTS).map((f) => `family=${f.family}`).join('&')}&display=swap` }));
 }
 
-// Bus times opens a stop search: the same CATA stops the Bus settings use.
+// Bus times opens the same agency and stop search as Settings > Bus.
 function busPicker() {
-  const input = h('input', { class: 'ob-field', placeholder: 'Search stops, like Vairo or Pattee', 'aria-label': 'Search bus stops', 'data-own-enter': '' });
-  const results = h('div', { class: 'ob-results' });
-  const picked = h('span', { class: 'ob-picked' });
-  let all = [];
-  const paint = () => {
-    const stop = all.find((x) => x.StopId === settings.transit.stop);
-    picked.replaceChildren(...(settings.transit.stop ? [iconEl('check'), stop ? stop.Name : `Stop ${settings.transit.stop}`] : []));
-  };
-  cataStops().then((list) => { all = list; paint(); }, () => {
-    results.replaceChildren(h('div', { class: 'small' }, 'Can’t reach CATA right now. You can pick a stop later in Settings > Bus.'));
-  });
-  input.addEventListener('input', () => {
-    results.replaceChildren(...matchStops(all, input.value, 5).map((x) => h('button', {
-      onclick: () => { saveSettings({ transit: { ...settings.transit, stop: x.StopId } }); input.value = ''; results.replaceChildren(); paint(); },
-    }, h('span', {}, x.Name), h('small', {}, `#${x.StopId}`))));
-  });
-  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); results.querySelector('button')?.click(); } });
-  paint();
-  const el = h('div', { class: 'ob-bus ob-glass ob-g', hidden: !settings.show.transit },
-    h('div', { class: 'ob-bus-head' }, iconEl('bus'), h('b', {}, 'Which stop?'), picked), input, results);
+  const picker = stopPicker({ showStop: true });
+  const el = h('div', { class: 'ob-bus ob-glass ob-g', hidden: !settings.show.transit }, picker);
   el.toggle = (v) => {
     el.style.setProperty('--i', 0);
     el.hidden = !v;
     if (!v) return;
-    input.focus({ preventScroll: true });
+    picker.focusFirst();
     setTimeout(() => el.scrollIntoView({ block: 'nearest', behavior: calm() ? 'auto' : 'smooth' }), 60);
   };
   return el;

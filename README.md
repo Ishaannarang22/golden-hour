@@ -12,7 +12,7 @@ A calm new-tab dashboard for Chrome, built around vivid photography of Californi
 | Bottom left | Settings, photo location. Hover for photographer, license, favorite, pin, previous/next. Rest the pointer on the location for a moment and everything else fades so you see just the photo |
 | Bottom center | Quote of the day (a focus mantra during focus mode) |
 | Bottom right | Tasks with Today, Inbox and Done |
-| Left (optional) | Bus times: the next CATA buses at a State College stop you pick, live. Move and resize it anywhere, and make it taller to see more buses |
+| Left (optional) | Bus times: the next departures from your stop, live, for almost any transit agency. Move and resize it anywhere, and make it taller to see more |
 | Right (optional) | Calendar: your next events by day, with Join links. Move and resize it anywhere |
 | Right middle | Cards your agent puts up, three at a time |
 | Whole screen (for a while) | A view your agent shows, like a morning update alone on screen, with "Back to my dashboard" at the top |
@@ -27,7 +27,13 @@ A calm new-tab dashboard for Chrome, built around vivid photography of Californi
 
 **Dashboard extras**: clock styles (classic, percent of the day, analog), a switcher under the greeting (your goal, top three, search and links, or next events), a Launchpad of top sites, Focus Stats (click "Focused today" for your week), and Add widgets for world clocks, countdowns and metrics. Notes live in the top left.
 
-**Bus times** (Settings > Bus): a frosted glass panel on the left with the next CATA buses (three until you make it taller) at the State College stop you pick (off until you turn it on; there is no default stop, so pick one in Settings or ask your assistant). It reads CATA's live tracking feed every 15 seconds, counts down to the second, marks buses that are being tracked live and how late they are, and switches between inbound and outbound with one click. Drag its top to move it, drag the bottom-right corner to resize it (drag it down to see more buses, up to ten; double-click the top to put it back), and click the stop name to search for another stop.
+**Bus times** (Settings > Bus): a frosted glass panel on the left with the next departures from your stop (three until you make it taller). It is off until you turn it on. Pick your agency, then find your stop by name or with Near me.
+
+- **On the list, no key needed:** Boston, Seattle, Minneapolis, Denver, State College, Halifax, Edmonton, Kraków, Vilnius, Tokyo (Toei Bus), Jakarta, Brisbane, Adelaide and Wellington. Tokyo, Jakarta and Wellington show the timetable; the others add live times.
+- **Add your own:** any agency with a GTFS timetable link (live times and a key are optional), an InfoPoint bus tracker, or a OneBusAway server and key.
+- **No public data at all?** Pick "My AI agent" and the panel shows the departures your agent sends, with how old they are.
+
+It counts down to the second, marks what is tracked live and how late it is, and switches direction with one click where the agency names its stops that way. Chrome asks before the page reads a new agency's address, and only for that address. Drag the panel's top to move it, drag the bottom-right corner to resize it (down to see more, up to ten; double-click the top to put it back), and click the stop name to change stop or agency.
 
 **Settings** cover General (including Run setup again), Appearance (dark, light, system or photo-matched theme, eight fonts, labels on hover, low performance, contrast boost), Focus Mode (count up, top task in center, what stays visible), Calendar, Mantras (your own, favorites, history, how often they replace the greeting), Photos (history, favorites, upload your own), Quotes (yours, favorites, history), Links & Bookmarks (Chrome bookmarks bar, top sites), Balance (hide work features outside your hours), Weather, Bus, Agents (your day, your agent's routine, the prompt for your agent, and every card and schedule agents placed), Connections, Data and Help.
 
@@ -77,17 +83,17 @@ Copy either form in the last onboarding step or in Settings > Agents, which also
 - **Tables**: up to 8 columns and 50 rows of plain text, like tasks with an owner and a due date.
 - **Boards**: up to 5 columns (Not started, In progress, Done) with up to 30 items each. Clicking an item tells your agent which one. Text from agents in tables and boards always shows as text.
 - **Views**: your agent can take the whole screen for a while. `single` is one large card alone on screen, like a morning update. `columns` is 2 to 4 cards side by side, like a work board next to your top three. `normal` is your usual dashboard with only some pieces kept. The dashboard drifts out and the cards rise in. A "Back to my dashboard" pill is always at the top, and every view ends by itself within 12 hours.
-- **Your screen itself**, with `customize`: show or hide any piece, move the glass panels, set the bus stop, and change the theme, font, clock and photos. Ask in your own words, like "show my calendar on the right and hide the quote". Connections, tokens and other private settings stay out of its reach.
+- **Your screen itself**, with `customize`: show or hide any piece, move the glass panels, set the transit agency and stop, and change the theme, font, clock and photos. Ask in your own words, like "show my calendar on the right and hide the quote". Connections, tokens and other private settings stay out of its reach.
 
 You manage all of it in Settings > Agents: hide an agent's cards, turn off HTML cards, remove cards and cancel schedules. Tasks added by an assistant carry a small label (ChatGPT, Claude, Friday) so you can tell where they came from.
 
 ### Tools
 
-`check_in`, `set_routine`, `get_guide`, `put_card`, `remove_card`, `list_cards`, `show_view`, `clear_view`, `get_events`, `schedule`, `list_schedules`, `cancel_schedule`, `get_dashboard`, `list_tasks`, `add_tasks`, `update_task`, `complete_task`, `delete_task`, `clear_completed`, `set_main_goal`, `complete_main_goal`, `set_top_tasks`, `get_calendar`, `start_focus`, `stop_focus`, `play_sound`, `stop_sound`, `play_spotify`, `stop_spotify`, `set_metric`, `add_countdown`, `add_note`, `list_notes`, `next_photo`, `show_message`, `show_today_board`, `get_layout`, `customize`, `find_bus_stops`
+`check_in`, `set_routine`, `get_guide`, `put_card`, `remove_card`, `list_cards`, `show_view`, `clear_view`, `get_events`, `schedule`, `list_schedules`, `cancel_schedule`, `get_dashboard`, `list_tasks`, `add_tasks`, `update_task`, `complete_task`, `delete_task`, `clear_completed`, `set_main_goal`, `complete_main_goal`, `set_top_tasks`, `get_calendar`, `start_focus`, `stop_focus`, `play_sound`, `stop_sound`, `play_spotify`, `stop_spotify`, `set_metric`, `add_countdown`, `add_note`, `list_notes`, `next_photo`, `show_message`, `show_today_board`, `get_layout`, `customize`, `find_bus_stops`, `set_departures`
 
 ### The agent key
 
-A cloud agent uses its own key instead of the bridge token, as a Bearer header on `POST /api/tools/<name>` only. It can keep your screen: `get_guide`, `get_dashboard`, `check_in`, `set_routine`, `put_card`, `remove_card`, `list_cards`, `get_events`, `show_view`, `clear_view`, `set_top_tasks`, `get_layout`, `customize`, `find_bus_stops`, `list_tasks`, `add_tasks`, `update_task`, `complete_task`, `set_main_goal`, `set_metric`, `add_countdown`, `get_calendar` and `show_message`. It can't read notes, delete tasks, schedule, control focus, sounds or Spotify, read raw state or fetch the prompt, and it doesn't work over MCP. If it leaks, delete `agentKey` from `~/.golden-hour/config.json`, restart the bridge and copy the prompt again.
+A cloud agent uses its own key instead of the bridge token, as a Bearer header on `POST /api/tools/<name>` only. It can keep your screen: `get_guide`, `get_dashboard`, `check_in`, `set_routine`, `put_card`, `remove_card`, `list_cards`, `get_events`, `show_view`, `clear_view`, `set_top_tasks`, `get_layout`, `customize`, `find_bus_stops`, `set_departures`, `list_tasks`, `add_tasks`, `update_task`, `complete_task`, `set_main_goal`, `set_metric`, `add_countdown`, `get_calendar` and `show_message`. It can't read notes, delete tasks, schedule, control focus, sounds or Spotify, read raw state or fetch the prompt, and it doesn't work over MCP. If it leaks, delete `agentKey` from `~/.golden-hour/config.json`, restart the bridge and copy the prompt again.
 
 ### Claude Desktop, Claude Code, Friday (stdio)
 
@@ -205,7 +211,7 @@ extension/            Chrome extension (also served by the bridge at http://loca
   js/panel.js         movable, resizable glass panels
   js/agenda.js        calendar panel
   js/transit.js       bus times panel
-  js/cata.js          CATA live departures feed
+  js/transit/         agencies, the readers for each kind of feed, the agency and stop picker
   js/userphotos.js    your uploaded photos (IndexedDB)
   js/board.js         full-screen Today board
   js/cards.js         agent cards, tables and boards
@@ -249,7 +255,7 @@ No dependencies to install. You need Node 18+ and Google Chrome.
 npm test
 ```
 
-Unit tests cover agent cards, tables and boards, views, events, cron schedules in your time zone (including DST nights), the routine and check-ins, the agent prompt, the iCal parser, the CATA departures parser, and the bridge over HTTP and MCP (including its security checks and the agent key). One test plays a whole agent day against a real bridge: your day, the first check-in, the routine, items coming due, cards and a view, you ending the view, and the agent hearing it. The UI suite opens the dashboard in headless Chrome and clicks through every control: the onboarding (forward and back, a reload in the middle, with and without a bridge), clock menu, greeting, goal, the area under the greeting, Links, Tasks and the Today board, focus mode, Sounds, Notes, widgets, Focus Stats, weather, calendar, photo controls and peek, quotes, every settings section including Agents, keyboard shortcuts, agent cards, tables and boards, every view entering and leaving, Balance mode and bus times. A pretend bridge in `tests/ui/stubs.js` stands in for the real one. To watch it run, start `node tests/ui/serve.mjs` and open the printed URL. Both suites run on GitHub for every push and pull request.
+Unit tests cover agent cards, tables and boards, views, events, cron schedules in your time zone (including DST nights), the routine and check-ins, the agent prompt, the iCal parser, every transit reader (timetables, live updates and an agent's own times), and the bridge over HTTP and MCP (including its security checks and the agent key). One test plays a whole agent day against a real bridge: your day, the first check-in, the routine, items coming due, cards and a view, you ending the view, and the agent hearing it. The UI suite opens the dashboard in headless Chrome and clicks through every control: the onboarding (forward and back, a reload in the middle, with and without a bridge), clock menu, greeting, goal, the area under the greeting, Links, Tasks and the Today board, focus mode, Sounds, Notes, widgets, Focus Stats, weather, calendar, photo controls and peek, quotes, every settings section including Agents, keyboard shortcuts, agent cards, tables and boards, every view entering and leaving, Balance mode and bus times. A pretend bridge in `tests/ui/stubs.js` stands in for the real one. To watch it run, start `node tests/ui/serve.mjs` and open the printed URL. Both suites run on GitHub for every push and pull request.
 
 ## Publish to the Chrome Web Store
 

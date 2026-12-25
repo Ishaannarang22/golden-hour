@@ -130,6 +130,10 @@ test('customize: an agent changes the layout, dashboards get it now or when they
   const entry = JSON.parse(got.split('event: layout\ndata: ')[1].split('\n')[0]).at(-1);
   assert.deepEqual(entry.changes, { 'show.agenda': true, 'appearance.theme': 'light' });
   assert.equal(entry.source, 'Claude');
+  // Stops are looked up at the agency the person chose; without one, it says what to do.
+  assert.match((await tool('find_bus_stops', { query: 'main' })).body.result, /hasn't chosen a transit agency/);
+  await tool('customize', { changes: { 'transit.agency': 'my-abc' } });
+  assert.match((await tool('find_bus_stops', { query: 'main' })).body.result, /my-abc.*stay in their browser/);
   // What the dashboard reports is what get_layout shows.
   await fetch(`${BASE}/api/presence`, { method: 'POST', headers: json, body: JSON.stringify({ layout: { 'show.agenda': true } }) });
   assert.deepEqual(JSON.parse((await tool('get_layout')).body.result).now, { 'show.agenda': true });
