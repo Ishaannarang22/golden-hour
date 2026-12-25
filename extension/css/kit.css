@@ -37,8 +37,21 @@
   --gh-sand: #75603c;
   --gh-panel: #ffffff;
 }
-/* Straight on the photo (surface clear): a soft shadow keeps text readable */
-:root.gh-clear body { text-shadow: 0 1px 10px rgba(0, 0, 0, 0.4); }
+/* Straight on the photo (surface clear): brighter names and a soft shadow, so it reads over any part of a picture */
+:root.gh-clear {
+  --gh-ink-soft: rgba(255, 255, 255, 0.94);
+  --gh-ink-faint: rgba(255, 255, 255, 0.8);
+  --gh-line: rgba(255, 255, 255, 0.4);
+  --gh-fill: rgba(255, 255, 255, 0.18);
+  --gh-fill-strong: rgba(255, 255, 255, 0.28);
+  --gh-sage: #b9e4c6;
+  --gh-sun: #ffd9a3;
+  --gh-sky: #cfeafb;
+  --gh-rose: #ffc4c4;
+  --gh-sand: #f2e2c4;
+}
+:root.gh-clear body { text-shadow: 0 0 2px rgba(0, 0, 0, 0.35), 0 1px 12px rgba(0, 0, 0, 0.6); }
+:root.gh-clear svg { filter: drop-shadow(0 1px 5px rgba(0, 0, 0, 0.45)); }
 
 * { box-sizing: border-box; }
 html, body { margin: 0; background: transparent; color: var(--gh-ink); font: 14px/1.45 var(--gh-sans); -webkit-font-smoothing: antialiased; }

@@ -158,7 +158,8 @@ export function renderUpdates(cards, atOnce) {
     setChildren(stackEl, [head, ...(past ? [] : urgent.map(make)), sheet], off);
     if (!first && !atOnce && !past) for (const c of shown) if (!known.has(c.id)) arrive(els.get(c.id).el);
   });
-  for (const k of [...els.keys()]) if (!last.has(k)) { els.delete(k); opened.delete(k); }
+  for (const k of [...els.keys()]) if (!shown.some((c) => c.id === k)) els.delete(k);   // one that left and comes back starts anew
+  for (const k of [...opened.keys()]) if (!last.has(k)) opened.delete(k);
   first = false;
 
   // On screen for a while means seen: no dot the next time a tab opens.

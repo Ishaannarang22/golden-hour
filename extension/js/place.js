@@ -29,8 +29,9 @@ export const covers = (a, list) => list.some((b) => overlap(a, b) > 1);
 
 // panels: [{ id, left, top, w, h, mine, over }] in the order they should win. `mine`: the person put it there, so it only
 // makes way for the middle of the screen; `over`: they put it over the middle on purpose, so it stays.
-// middle: what may never be covered (the clock, the greeting, what is under it). others: what is better left clear.
-// Gives back { id, left, top } for each, or { id, fold: true } when this window has no room for it.
+// middle: what no panel covers (the clock, the greeting, what is under it). others: what one from an agent doesn't either
+// (the updates, the corners, other panels).
+// Gives back { id, left, top } for each, or { id, fold: true } when this window has no clear room for it.
 export function arrange(panels, { width, height, middle = [], others = [] }) {
   const placed = [];
   return panels.map((p) => {
@@ -38,20 +39,18 @@ export function arrange(panels, { width, height, middle = [], others = [] }) {
     const inX = (v) => clamp(v, MARGIN, width - MARGIN - p.w);
     const inY = (v) => clamp(v, MARGIN, height - MARGIN - p.h);
     const want = at(inX(p.left), inY(p.top));
-    const avoid = p.over ? [] : middle;
-    const soft = p.mine ? [] : [...others, ...placed];
+    const avoid = p.over ? [] : p.mine ? middle : [...middle, ...others, ...placed];
     let best = null;
     const consider = (x, y) => {
       const r = at(inX(x), inY(y));
       if (covers(r, avoid)) return;
-      const cost = Math.hypot(r.left - want.left, r.top - want.top) + soft.reduce((n, o) => n + (overlap(r, o) > 1 ? 400 + overlap(r, o) / 40 : 0), 0);
-      if (!best || cost < best.cost) best = { ...r, cost };
+      const far = Math.hypot(r.left - want.left, r.top - want.top);
+      if (!best || far < best.far) best = { ...r, far };
     };
     consider(want.left, want.top);
-    if (!best || best.cost > 0) {
-      const all = [...avoid, ...soft];
-      const xs = new Set([want.left, MARGIN, width, ...all.flatMap((o) => [o.left - GAP - p.w, o.right + GAP])]);
-      const ys = new Set([want.top, MARGIN, height, ...all.flatMap((o) => [o.top - GAP - p.h, o.bottom + GAP])]);
+    if (!best) {
+      const xs = new Set([want.left, MARGIN, width, ...avoid.flatMap((o) => [o.left - GAP - p.w, o.right + GAP])]);
+      const ys = new Set([want.top, MARGIN, height, ...avoid.flatMap((o) => [o.top - GAP - p.h, o.bottom + GAP])]);
       for (const x of xs) for (const y of ys) consider(x, y);
     }
     if (!best) return { id: p.id, fold: true };

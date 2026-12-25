@@ -134,7 +134,7 @@ Whatever fills it, everything on the screen is a card: a JSON object passed to `
 | `icon` | Optional: `calendar`, `tasks`, `focus`, `sun`, `heart`, `flag`, `clock`, `note`, `spark`, `board`, `links`, `edit` and more. |
 | `priority` | `high` stands out and stays open: only for what can't wait. `low` is one quiet line. |
 | `size` | In the stack: `line` keeps it to one line until opened, `open` always shows it. |
-| `surface` | `clear` draws a design straight on the photo, without glass. |
+| `surface` | `clear` draws a design straight on the photo, without glass. Best for a few large shapes and words. |
 | `height` | A fixed height in px for a design or html. Otherwise it fits its content. |
 | `actions` | Up to 4 buttons: `[{ "id": "approve", "label": "Send it", "style": "primary" }]`. Styles: `primary`, `danger`, or none. |
 | `reply` | `{ "placeholder": "Anything to add?" }` adds a text box; the answer comes back as a `reply` event. |

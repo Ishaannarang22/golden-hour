@@ -18,6 +18,7 @@ import { migrateTransit } from './transit/agencies.js';
 import { getAgentPrompt, setPublicUrl, getPublicUrl, isConnected } from './bridge.js';
 import { tailscaleHelper } from './tailscale.js';
 import { cronWords, sinceWords } from './routine.js';
+import { hasPast, lookBack } from './updates.js';
 import { runOnboarding } from './onboarding.js';
 
 const CATEGORIES = [
@@ -248,6 +249,7 @@ const SECTIONS = {
   agents: () => {
     const cards = data.cards || [];
     const agents = [...new Set(cards.map((c) => c.agent).concat(settings.agents.hidden))];
+    const designs = (data.designs || []).filter((x) => !x.ready);
     const when = (iso) => (iso ? new Date(iso).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' }) : '');
     return [
       ...head('Agents', 'Your day, the routine your agent keeps, and what agents put on your dashboard.'),
@@ -255,7 +257,7 @@ const SECTIONS = {
         h('div', {}, h('div', { class: 'row-title' }, "Your bridge isn't connected"), h('div', { class: 'row-desc' }, "Your day, your agent's routine and its prompt live on your bridge.")),
         h('button', { class: 'btn', onclick: () => { section = 'connections'; render(); } }, 'Open Connections')))]),
       card('Permissions',
-        toggle('agents.allowHtml', 'Allow custom UI cards', 'Agents can show their own HTML, sandboxed from your data'),
+        toggle('agents.allowHtml', 'Allow custom interfaces', 'Agents can design their own. They run closed off from this page and your data'),
         ...agents.map((a) => h('div', { class: 'row' }, h('span', { class: 'row-title' }, a),
           h('button', {
             class: 'btn',
@@ -264,7 +266,13 @@ const SECTIONS = {
       card(`On the dashboard (${cards.length})`, ...(cards.length ? cards.map((c) => h('div', { class: 'row' },
         h('div', {}, h('div', { class: 'row-title' }, c.title || c.id), h('div', { class: 'row-desc' }, `${c.agent} \u00B7 ${c.kind || 'text'} \u00B7 ${c.place || 'stack'}${c.expiresAt ? ` \u00B7 until ${when(c.expiresAt)}` : ''}`)),
         h('button', { class: 'icon-btn', title: 'Remove', onclick: () => { mutate((d) => { d.cards = d.cards.filter((x) => x.id !== c.id); }, { type: 'card.dismiss', cardId: c.id }); render(); } }, iconEl('trash'))))
-        : [h('p', { class: 'muted' }, 'Nothing yet. Connect an agent and it can place cards here.')])),
+        : [h('p', { class: 'muted' }, 'Nothing yet. Connect an agent and it can place cards here.')]),
+        hasPast() && h('div', { class: 'row' }, h('div', {}, h('div', { class: 'row-title' }, 'Earlier updates'), h('div', { class: 'row-desc' }, 'The last ones you dismissed or that ran out')),
+          h('button', { class: 'btn', onclick: () => { setOpen(panel, false); lookBack(); } }, 'Look back'))),
+      card('Designs', ...(designs.length ? designs.map((x) => h('div', { class: 'row', 'data-id': x.id },
+        h('div', {}, h('div', { class: 'row-title' }, x.id.replace(/-/g, ' ').replace(/^./, (c) => c.toUpperCase())), h('div', { class: 'row-desc' }, `${x.description} Made by ${x.agent}.`)),
+        h('button', { class: 'icon-btn', title: 'Delete, with the cards that use it', onclick: () => { mutate((d) => { d.designs = d.designs.filter((y) => y.id !== x.id); }, { type: 'design.delete', id: x.id }); render(); } }, iconEl('trash'))))
+        : [h('p', { class: 'muted' }, 'None yet. When an agent designs something for you, it is kept here to use again.')])),
       card('Schedules', ...((data.schedules || []).length ? data.schedules.map((s) => h('div', { class: 'row' },
         h('div', {}, h('div', { class: 'row-title' }, s.name || `${s.do.type}${s.do.title ? `: ${s.do.title}` : ''}`), h('div', { class: 'row-desc' }, `${s.agent} \u00B7 ${s.cron ? `repeats (${s.cron})` : 'once'} \u00B7 next ${when(s.nextRun)}`)),
         h('button', { class: 'icon-btn', title: 'Cancel', onclick: () => { mutate((d) => { d.schedules = d.schedules.filter((x) => x.id !== s.id); }, { type: 'schedule.cancel', id: s.id }); render(); } }, iconEl('trash'))))

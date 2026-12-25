@@ -52,6 +52,7 @@ function withQueued(server) {
     if (op.type === 'view.end' && out.view && (!op.viewId || op.viewId === out.view.id) && (!op.startedAt || op.startedAt === out.view.startedAt)) out.view = null;
     if (op.type === 'card.data') out.cards = out.cards.map((c) => { try { return c.id === op.cardId ? { ...c, data: applyPatch(c.data, op.patch) } : c; } catch { return c; } });
     if (op.type === 'card.place') { out.spots = { ...out.spots, [op.cardId]: op.box }; if (!op.box) delete out.spots[op.cardId]; }
+    if (op.type === 'design.delete') out.designs = (out.designs || []).filter((x) => x.id !== op.id);
     if (op.type === 'wishes.set') out.wishes = { text: op.text, updatedAt: op.at };
     if (op.type === 'routine.pause' || op.type === 'routine.delete') {
       const r = out.routine || { items: [] };

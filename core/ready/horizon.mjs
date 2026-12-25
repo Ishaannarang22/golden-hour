@@ -61,7 +61,7 @@ gh.render((d) => {
     <path class="path" d="\${arc(up, down)}"/>
     \${now > up && html\`<path class="day" d="\${arc(up, Math.min(now, down))}"/>\`}
     \${events.map((e, i) => {
-      const label = short(e.title, wide ? 22 : 12);
+      const label = short(e.title, W > 420 ? 22 : 12);
       const w = label.length * 6.6;
       const left = Math.max(2, Math.min(W - w - 2, x(e.t) - w / 2));
       const room = left > edgeOfLast + 12 && Math.abs(x(e.t) - x(now)) > (light ? 30 : 0);

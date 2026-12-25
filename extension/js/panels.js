@@ -9,7 +9,7 @@ import { isLive, nameOf, noRoom } from './frames.js';
 import { MARGIN, sizeOf, spotOf, boxOf, arrange, covers } from './place.js';
 
 const HEAD = 34;   // a panel's own header, which its interface doesn't get
-// What a panel never covers, and what it only covers when there is nowhere else. Read from the page each time.
+// What a panel never covers, and what it covers only where the person put it. Read from the page each time.
 const MIDDLE = '#clock-wrap, #greeting, .region.center > :not(.view, #clock-wrap, #greeting), .view-slot > .acard, .view-bar';
 const OTHERS = '.region.top > div > *, .region.bottom > *, .card-stack, .gpanel, .ac-pills';
 const cache = new Map();
@@ -62,7 +62,7 @@ function layout() {
     el.classList.toggle('folded', !!s.fold);
     clearTimeout(waits.get(s.id));
     if (s.fold) {   // told after a moment: pieces of the page may still be settling
-      waits.set(s.id, setTimeout(() => el.isConnected && el.classList.contains('folded') && noRoom(el.querySelector('.ac-live'), `a ${innerWidth} x ${innerHeight} window has no room for ${el.offsetWidth} x ${el.offsetHeight} px clear of the clock, so it waits behind a button. Make it smaller`), 1500));
+      waits.set(s.id, setTimeout(() => el.isConnected && el.classList.contains('folded') && noRoom(el.querySelector('.ac-live'), `a ${innerWidth} x ${innerHeight} window has no room for ${el.offsetWidth} x ${el.offsetHeight} px clear of everything else, so it waits behind a button. Make it smaller`), 1500));
       continue;
     }
     el.style.left = `${s.left}px`;

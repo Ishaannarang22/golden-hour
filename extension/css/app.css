@@ -709,6 +709,8 @@ body.theme-light :is(.acard, .up-sheet, .ac-pill) { --accent-sage: #2f6b45; --ac
   position: fixed; right: 26px; top: 50%; transform: translateY(-50%); z-index: 3; width: 340px; max-height: calc(100vh - 210px); overflow: auto;
   display: flex; flex-direction: column; gap: 10px; text-shadow: none; scrollbar-width: none;
 }
+/* A long greeting wraps between the updates and their mirror image instead of running under them */
+@media (min-width: 901px) { body:not(.view-on, .focus-mode):has(.card-stack:not([hidden], .view-hide)) .greeting { max-width: calc(100vw - 780px); font-size: clamp(30px, 3.5vw, 60px); text-wrap: balance; } }
 .card-stack.more { mask-image: linear-gradient(to top, transparent, #000 70px); }
 .card-stack > * { flex: none; }
 .up-head { display: none; align-items: baseline; gap: 14px; padding: 0 6px; font-size: 12.5px; text-shadow: var(--shadow-text); }
@@ -1107,6 +1109,7 @@ body:has(.tasks-pop.open) .card-stack { right: auto; left: 26px; }
   .up-head { padding: 0; }
   .up-count { cursor: pointer; padding: 7px 14px; border-radius: 999px; background: var(--panel); border: 1px solid var(--line); text-shadow: none; }
   .unfolded .up-count { flex: none; margin-right: auto; }
+  body.theme-light .up-count { color: #1d1f1e !important; }
   .news .up-count::before { content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 8px; border-radius: 50%; background: var(--accent-sun); vertical-align: 1px; }
   .card-stack.unfolded { max-height: 70vh; width: min(340px, calc(100vw - 52px)); z-index: 6; }
 }

@@ -123,7 +123,7 @@ const seenNow = (state, c) => (state.reports[c.id]?.of === c.updatedAt ? state.r
 // `since`: only a report from after that time counts, unless none comes (a card that looks as it did isn't reported again).
 async function seenAs(ctx, card, since = '') {
   const latest = (s) => { const c = s.cards.find((x) => x.id === card.id); return c && seenNow(s, c); };
-  const r = await ctx.wait((s) => { const x = latest(s); return x?.at >= since && x; }, since ? 2500 : 4000) || latest(ctx.state);
+  const r = await ctx.wait((s) => { const x = latest(s); return x?.at >= since && x; }, since ? 5000 : 4000) || latest(ctx.state);
   if (!r) return 'No dashboard has drawn it yet (its tab may be in the background). A problem would reach you as an event.';
   const told = r.problems.length && ctx.state.events.findLast((e) => e.cardId === card.id && e.type === 'problem');
   if (told) told.delivered = true;

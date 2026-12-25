@@ -26,7 +26,8 @@ const ready = Promise.all([
 
 export const isLive = (card) => card.kind === 'html' || card.kind === 'design';
 // A card's title, or what its design is called.
-export const nameOf = (card) => card.title || (card.design ? card.design.replace(/-/g, ' ').replace(/^./, (c) => c.toUpperCase()) : card.agent);
+export const nameOf = (card) => card.title || (card.design ? card.design.replace(/-/g, ' ').replace(/^./, (c) => c.toUpperCase()) : firstWords(card.html) || card.agent);
+const firstWords = (html = '') => html.replace(/<(style|script)[\s\S]*?<\/\1>|<[^>]*>|&\w+;/gi, ' ').trim().split(/\s+/).slice(0, 3).join(' ').slice(0, 28);
 export const designOf = (card) => (data.designs || []).find((d) => d.id === card.design);
 const markupOf = (card) => (card.kind === 'html' ? card.html || '' : designOf(card)?.html);
 
@@ -85,13 +86,13 @@ export function liveEl(card, how) {
   load(r);
   return r.host;
 }
+const given = (card) => JSON.stringify([card.updatedAt, card.data]);   // what the frame was last given; the card itself may be changed in place
 export function update(host, card, how) {
   const r = host.live;
-  const was = { card: r.card, how: r.how };
   r.card = card;
   r.how = { ...r.how, ...how };
   if (markupOf(card) !== r.markup) { if (!r.stopped || r.markup !== undefined) reload(r); return; }
-  if (card.updatedAt !== was.card.updatedAt || JSON.stringify(card.data) !== JSON.stringify(was.card.data)) { r.touched = Date.now(); tell(r, { type: 'gh-data', data: card.data || {}, of: card.updatedAt }); }
+  if (r.begun && r.gave !== given(card)) { r.touched = Date.now(); r.gave = given(card); tell(r, { type: 'gh-data', data: card.data || {}, of: card.updatedAt }); }
   dress(r);
 }
 const placed = (r) => ({ look: lookFor(r.card), place: r.how.place, fill: !!r.how.fill || !!r.card.height, room: r.how.room });
@@ -99,13 +100,14 @@ const placed = (r) => ({ look: lookFor(r.card), place: r.how.place, fill: !!r.ho
 function begin(r) {
   const { card } = r;
   r.begun = true;
+  r.gave = given(card);
   r.looks = JSON.stringify(placed(r));
   tell(r, { type: 'gh-render', cardId: card.id, of: card.updatedAt, html: r.markup, data: card.data || {}, css: kitCss, icons: icon, clock24: settings.clock24, state: keep(card.id).mem || {}, paused: !r.trial && (document.hidden || !r.visible), ...placed(r) });
 }
 function dress(r) {
   const look = placed(r);
   const key = JSON.stringify(look);
-  if (r.looks === key) return;
+  if (!r.begun || r.looks === key) return;
   r.looks = key;
   tell(r, { type: 'gh-look', ...look });
   if (r.sized) size(r, r.sized);
@@ -127,7 +129,7 @@ function load(r) {
   }
   const iframe = h('iframe', { class: 'ac-frame', sandbox: 'allow-scripts allow-popups allow-popups-to-escape-sandbox', title: r.card.title || 'Agent card' });
   if (inExtension) iframe.src = 'card.html'; else iframe.srcdoc = frameDoc;
-  Object.assign(r, { iframe, begun: false, awaiting: 0, busy: 0, loads: 0, looks: '', touched: Date.now() });
+  Object.assign(r, { iframe, begun: false, awaiting: 0, busy: 0, loads: 0, looks: '', touched: r.touched || Date.now() });
   iframe.addEventListener('load', () => {
     if (r.iframe !== iframe || (r.loads += 1) === 1) return;
     // Loaded again: it was moved on the page, or it tried to go to another page. Either way it starts over as itself.
@@ -187,39 +189,43 @@ document.addEventListener('visibilitychange', () => {
   for (const r of live) { r.awaiting = 0; tell(r, { type: 'gh-pause', on: document.hidden || !r.visible }); }
 });
 
-// Nothing answers: close every frame (which ends their process), then open them one at a time.
+// Nothing answers: close every frame (which ends their process), then try them alone, the last one to change first, until
+// the one that hangs shows itself. The others come back together.
+const WATCH = 2500;
 let lastFind = 0;
 async function find() {
   finding = true;
   const all = [...live].filter((r) => r.iframe).sort((a, b) => b.touched - a.touched);
   const again = Date.now() - lastFind < 60_000;
-  lastFind = Date.now();
-  const clear = () => all.forEach((r) => { r.held = true; unload(r); });
-  clear();
   const why = 'It stopped answering for 6 seconds, as a script that never ends does';
+  const close = (r) => { r.held = true; unload(r); };
+  all.forEach(close);
   if (again) stop(all.shift(), why);   // it only hangs later on, so the last one to change is the likely one
-  await wait(400);
-  for (const r of all) {
-    if (!live.has(r)) continue;
-    r.held = false;
-    load(r);
-    const from = performance.now();
-    while (!r.begun && performance.now() - from < 4000) await wait(50);
-    await wait(700);
-    r.awaiting = 1;
-    tell(r, { type: 'gh-ping' });
-    while (r.awaiting && r.iframe && performance.now() - from < 6000) await wait(50);
-    if (!r.awaiting || !r.iframe) continue;
-    stop(r, why);
-    const left = all.slice(all.indexOf(r) + 1);
-    const back = all.slice(0, all.indexOf(r));
-    back.forEach((x) => { x.held = true; unload(x); });
+  for (const r of again ? [] : all) {
     await wait(400);
-    back.forEach((x) => { x.held = false; load(x); });
-    left.forEach((x) => { x.held = true; });
+    if (await hangs(r)) { stop(r, why); break; }
+    close(r);
   }
+  await wait(400);
   all.forEach((r) => { r.held = false; r.awaiting = 0; load(r); });
+  lastFind = Date.now();
   finding = false;
+}
+async function hangs(r) {
+  r.held = false;
+  // While its page doesn't start, the process that hung is still on its way out, and no other card would start either.
+  for (const first = performance.now(); !r.begun && live.has(r) && performance.now() - first < 60_000;) {
+    load(r);
+    for (const from = performance.now(); !r.begun && performance.now() - from < 2000;) await wait(50);
+    if (!r.begun) { unload(r); await wait(500); }
+  }
+  for (const from = performance.now(); r.begun && performance.now() - from < WATCH;) {
+    r.awaiting = performance.now();
+    tell(r, { type: 'gh-ping' });
+    while (r.awaiting && r.iframe) { if (performance.now() - r.awaiting > 3000) return true; await wait(50); }
+    await wait(200);
+  }
+  return false;
 }
 const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
 

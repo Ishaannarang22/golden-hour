@@ -153,14 +153,17 @@
   const learn = (node) => { if (node.nodeType === 1) for (const el of [node, ...node.querySelectorAll('*')]) given.set(el, Object.fromEntries([...el.attributes].map((a) => [a.name, a.value]))); };
   const EASE = 'cubic-bezier(0.22, 0.7, 0.18, 1)';
   const counts = new WeakMap();
+  let counting = 0;   // until when
   function count(el, text) {
     const num = (s) => Number(String(s).replace(/[^\d.-]/g, ''));
+    const first = !counts.has(el);
     const [a, b] = [num(counts.get(el)), num(text)];
     counts.set(el, text);
-    if (calm() || paused || !Number.isFinite(a) || !Number.isFinite(b) || a === b || !/\d/.test(text)) return;
+    if (first || calm() || paused || !Number.isFinite(a) || !Number.isFinite(b) || a === b || !/\d/.test(text)) return;
     const body = /-?[\d,]*\.?\d+/.exec(text)[0];
     const places = (body.split('.')[1] || '').length;
     const t0 = performance.now();
+    counting = t0 + 720;
     const step = (t) => {
       if (counts.get(el) !== text) return;
       const p = Math.min(1, (t - t0) / 700);
@@ -394,11 +397,11 @@
       if (!card) return;
       await Promise.race([document.fonts.ready, new Promise((r) => real.timeout(r, 1200))]);
       const report = measure();
-      const key = JSON.stringify([card.cardId, card.of, report.width, report.problems]);
+      const key = JSON.stringify([card.cardId, card.of, card.place, card.fill, report.width, report.problems]);
       if (key === told) return;
       told = key;
       post({ type: 'gh-report', of: card.of, report });
-    }, 350);
+    }, Math.max(350, counting - performance.now()));
   }
   let sent = 0;
   let scrolling;

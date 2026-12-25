@@ -119,10 +119,12 @@
     function initial(extra = {}) {
       const local = JSON.parse(localStorage.getItem('gh.data') || '{}');
       return { tasks: [], goal: { text: '', date: '', done: false }, top: { items: [], at: 0, source: '' }, focusLog: {}, focusSessions: {},
-        widgets: { clocks: [], countdowns: [], metrics: [] }, notes: [], cards: [], schedules: [], timeZone: '', view: null,
+        widgets: { clocks: [], countdowns: [], metrics: [] }, notes: [], cards: [], schedules: [], timeZone: '', view: null, designs: [], spots: {},
         ...local, wishes: { text: '', updatedAt: 0 }, routine: { owner: '', items: [], lastCheckIn: 0, staleSince: 0 }, ...extra, updatedAt: Date.now() };
     }
     const event = (e) => b.events.push({ ...e, at: new Date().toISOString() });   // what check_in would hand the agent
+    let applyPatch = () => ({});
+    import('/extension/js/patch.js').then((m) => { applyPatch = m.applyPatch; });
     function applyOp(op) {
       const s = b.state;
       switch (op.type) {
@@ -145,6 +147,10 @@
           break;
         case 'card.dismiss': event({ type: 'dismiss', cardId: op.cardId }); s.cards = s.cards.filter((c) => c.id !== op.cardId); break;
         case 'card.event': event({ type: op.eventType, cardId: op.cardId, columnId: op.columnId, itemId: op.itemId, action: op.action, value: op.value }); break;
+        case 'card.data': s.cards = s.cards.map((c) => (c.id === op.cardId ? { ...c, data: applyPatch(c.data, op.patch) } : c)); event({ type: 'change', cardId: op.cardId, patch: op.patch }); break;
+        case 'card.place': if (op.box) s.spots[op.cardId] = op.box; else delete s.spots[op.cardId]; break;
+        case 'card.report': if (op.report.problems.length) event({ type: 'problem', cardId: op.cardId, problems: op.report.problems }); break;
+        case 'design.delete': s.designs = s.designs.filter((x) => x.id !== op.id); s.cards = s.cards.filter((c) => c.design !== op.id); break;
         // The everyday ones, so the dashboard's own changes don't bounce back undone.
         case 'task.add': if (!s.tasks.some((t) => t.id === op.task.id)) s.tasks.push(op.task); break;
         case 'task.update': Object.assign(s.tasks.find((t) => t.id === op.id) || {}, op.patch); break;
