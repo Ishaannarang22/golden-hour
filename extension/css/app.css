@@ -1499,6 +1499,7 @@ body.theme-light .ob-glass .ob-prompt-text { scrollbar-color: rgba(0, 0, 0, 0.3)
   .ob-panel { min-height: 0; }
 }
 @media (max-width: 960px) { .ob-steps { grid-template-columns: 1fr; gap: 8px; } }
+@media (max-height: 940px) { .ob-font-sample { font-size: 17px; } }
 @media (max-height: 780px) {
   .ob-title { font-size: clamp(32px, 3.6vw, 50px); }
   .ob-eyebrow { margin-bottom: 10px; }

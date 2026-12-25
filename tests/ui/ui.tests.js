@@ -2154,15 +2154,17 @@ export const TESTS = [
     await until(() => !$('.ob'), 'done', 8000);
   })],
 
-  ['Onboarding fits at 1280x720: long names, quiet focus, every scene without scrolling', inSetup(async () => {
+  ['Onboarding fits at 1440x900 and 1280x720: long names, quiet focus, every scene without scrolling', inSetup(async () => {
     const fits = async (what) => {
       await sleep(1100);
       d.getAnimations().filter((a) => a.timeline === d.timeline && a.effect?.getTiming().iterations !== Infinity).forEach((a) => a.finish());
       const s = $('.ob-stage');
-      expect(s.scrollHeight <= s.clientHeight + 1, `${what} fits without scrolling, ${s.scrollHeight - s.clientHeight}px over`);
+      for (const [width, height] of [[1440, 900], [1280, 720]]) {
+        frame.style.width = `${width}px`; frame.style.height = `${height}px`;
+        expect(w.innerHeight === height && s.scrollHeight <= s.clientHeight + 1, `${what} fits without scrolling at ${width}x${height}, ${s.scrollHeight - s.clientHeight}px over`);
+      }
     };
     const scene = (name) => until(() => $(`.ob-s-${name}`) && !$('.ob-scene.leaving'), name, 8000);
-    frame.style.width = '1280px'; frame.style.height = '720px';
     const { settings } = await modules('store');
     const c = await atScene('screen', 1, { signedIn: false }, {}, { name: 'Alexandra Montgomery-Whitfield', show: { ...settings.show, transit: false } });
     await fits('Your screen');
@@ -2273,8 +2275,8 @@ export const TESTS = [
     const items = (n) => Array.from({ length: n }, (_, i) => routineItem(`i${i}`, `${(i * 7) % 60} ${7 + (i % 12)} * * 1-5`, `Item ${i + 1}: meetings, the top three and anything urgent`));
     const box = (el) => el.getBoundingClientRect();
       for (const [width, height, n] of [[1280, 720, 5], [1440, 900, 8], [1440, 900, 20]]) {
-        frame.style.width = `${width}px`; frame.style.height = `${height}px`;
         const c = await atScene('hand', 6, {}, { agent: 'app' }, { appearance: { ...(await modules('store')).settings.appearance, lowPerformance: true } });
+        frame.style.width = `${width}px`; frame.style.height = `${height}px`;
         const text = await until(() => $('.ob-s-hand .ob-prompt-text')?.textContent.includes('check_in') && !$('.ob-scene.leaving') && $('.ob-prompt-text'), 'hand it to your agent', 8000);
         text.textContent = 'The real prompt runs to about a hundred lines. '.repeat(120);
         c.push({ routine: { owner: 'ChatGPT', items: items(n), lastCheckIn: Date.now(), staleSince: 0 } });
