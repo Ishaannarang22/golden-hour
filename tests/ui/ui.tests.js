@@ -51,7 +51,7 @@ async function busPanel(agency = null, stop = null) {
   if ($('.transit .tr-pick.open')) click('.transit .tr-stop');
   await until(() => !$('.transit').classList.contains('off') && $('.transit .tr-stop'), 'the bus panel');
 }
-// Agent cards and views, as the bridge sends them.
+// Agent cards and views, as the server sends them.
 const card = (id, extra) => {
   const at = new Date().toISOString();
   return { id, agent: 'QA', title: `Card ${id}`, kind: 'text', text: `About ${id}`, place: 'stack', createdAt: at, updatedAt: at, ...extra };
@@ -66,7 +66,7 @@ async function openFrame(where) {
   w.postMessage = (msg) => frames.get(msg.cardId)?.(msg);
   const el = d.createElement('iframe');
   el.className = 'ac-frame';
-  el.srcdoc = was.srcdoc;
+  el.src = was.src;
   was.replaceWith(el);
   const win = await until(() => el.contentWindow?.gh && el.contentWindow, 'the frame page');
   const got = [];
@@ -98,13 +98,6 @@ const rect = (sel) => $(sel).getBoundingClientRect();
 // Headless frames are sparse, so a transition left from an earlier test can still be at its start: jump those to their end.
 const settle = () => d.getAnimations().filter((a) => a instanceof w.CSSTransition).forEach((a) => a.finish());
 function closeAll() { key('Escape'); d.body.dispatchEvent(new w.PointerEvent('pointerdown', { bubbles: true })); }
-// The pretend bridge in stubs.js: switched on, then the page reloads and finds it the way it finds a real one.
-async function withBridge(opts) {
-  w.__ghBridge.start(opts);
-  await load();
-  await until(() => w.__ghBridge.connected, 'connected to the pretend bridge');
-  return w.__ghBridge;
-}
 const agentsSection = () => section('agents', 'Agents');
 const routineItem = (id, when, what, enabled = true) => ({ id, when, what, enabled, createdAt: Date.now(), handedAt: 0 });
 const ROUTINE = [
@@ -123,30 +116,29 @@ async function stopSound() {
   click('.sound-pill [title="Stop"]');
   await until(() => !isOpen($('.sound-pill')), 'stopped', 3000);
 }
-// A test of Settings > Agents: its own pretend bridge with a routine, the section open, and everything put back after.
-const inAgents = (test) => async () => {
-  const b = await withBridge({ state: { routine: { owner: 'ChatGPT', items: ROUTINE, lastCheckIn: Date.now() - 600_000, staleSince: 0 } } });
-  try {
-    await agentsSection();
-    await test(b);
-  } finally {
-    b.stop();
-    await load();
-  }
-  expect(!w.__ghBridge.on, 'the pretend bridge is off again');
-};
-// The pretend server in stubs.js, the same way. signedIn: false is the extension before anyone signs in.
+// The pretend server in stubs.js: switched on, then the page reloads and finds it. signedIn: false is the extension before anyone signs in.
 const theCloud = new Proxy({}, { get: (_, k) => w.__ghCloud[k] });   // the one in the page as it is now, also after a reload
 async function withCloud(opts) {
-  w.__ghBridge.stop();
   w.__ghCloud.start({ signedIn: true, ...opts });
   await load();
   await until(() => $('.settings-btn'), 'the page');
   if (opts?.signedIn !== false) await until(() => theCloud.requests.length, 'the pretend server was asked');
   return theCloud;
 }
-const withoutCloud = async () => { w.__ghCloud.stop(); w.__ghBridge.stop(); frame.style.width = '1440px'; frame.style.height = '900px'; await load(); };
+const withoutCloud = async () => { w.__ghCloud.stop(); frame.style.width = '1440px'; frame.style.height = '900px'; await load(); };
 const onCloud = (opts, test) => async () => { try { await test(await withCloud(opts)); } finally { await withoutCloud(); } };
+// A test with this in the account, as agents left it. What this browser had is put back after.
+const withAgent = (state, test) => async () => {
+  const mine = localStorage.getItem('gh.data');
+  try { await onCloud({ state }, test)(); } finally {
+    if (mine) localStorage.setItem('gh.data', mine);
+    await load();
+    await until(() => $('.settings-btn'), 'the dashboard as it was');
+  }
+};
+// The same in Settings > Agents, with a routine.
+const routineOf = (owner, items, more) => ({ routine: { owner, items, lastCheckIn: Date.now() - 600_000, staleSince: 0, ...more } });
+const inAgents = (test) => withAgent(routineOf('ChatGPT', ROUTINE), async (c) => { await agentsSection(); await test(c); });
 // Opens setup at this scene, with Sam's choices already made and the pretend server.
 async function atScene(name, step, opts = {}, onboarding = {}, more = {}) {
   const { settings: s, saveSettings } = await modules('store');
@@ -217,6 +209,7 @@ async function load() {
   await new Promise((r) => frame.addEventListener('load', r, { once: true }));
   w = frame.contentWindow;
   d = frame.contentDocument;
+  w.dispatchEvent(new w.Event('resize'));   // the frame can start out at another size, and a page that draws no frames isn't told
 }
 // Reloads the dashboard in place, as the reload button does (a fresh frame from load() is a new visit, not a reload).
 async function reload() {
@@ -240,6 +233,15 @@ export const TESTS = [
     click(byText('.ob-skip', 'Skip setup'));
     await until(() => !$('.ob'), 'setup ends and the dashboard shows', 10_000);
     await until(() => $('#greeting').textContent.includes('Sam'), 'greeting with the name');
+    // Skipping setup skipped the line about location too, so weather asks.
+    expect(!localStorage.getItem('gh.autoPlace') && !$('#weather .big'), 'nobody is located without a word about it');
+    click('#weather .tile');
+    expect($('.weather-pop').textContent.includes('gets your location'), 'it says where that goes');
+    click(byText('.weather-pop .btn', 'Use my location'));
+    await until(() => $('#weather .big'), 'then the forecast shows');
+    const { lat, lon } = JSON.parse(localStorage.getItem('gh.autoPlace'));
+    expect(lat === 37.77 && lon === -122.42, `rounded to about a kilometer, got ${lat}, ${lon}`);
+    closeAll();
   }],
 
   ['Clock shows the time; menu switches 24h, percent and analog', async () => {
@@ -309,7 +311,7 @@ export const TESTS = [
     click('.top-row .check');
     await until(() => $('.top-row').classList.contains('done'), 'checked off');
     off();
-    expect(op.type === 'top.done' && op.id === 't1' && op.done === true, 'tells the bridge');
+    expect(op.type === 'top.done' && op.id === 't1' && op.done === true, 'tells the server');
     click('.below-switch [data-mode="goal"]');
     await until(() => isOpen($('#focus')) && $('.below.top-mode').hidden, 'back to the goal');
   }],
@@ -427,21 +429,6 @@ export const TESTS = [
     expect(!isOpen($('.sound-pill')) && !(await modules('soundengine')).state().id, 'a stopped sound stays stopped after a reload');
   }],
 
-  ['Sounds: if the browser holds audio back after a reload, the first click brings it back', async () => {
-    await playScene('Forest');
-    closeAll();
-    w.sessionStorage.setItem('gh-test-hold-audio', '1');
-    await reload();
-    w.sessionStorage.removeItem('gh-test-hold-audio');
-    const sounds = await modules('sounds');
-    const engine = await modules('soundengine');
-    await until(() => sounds.playing() === 'forest' && sounds.isPaused() && isOpen($('.sound-pill')), 'shown waiting, with a play button');
-    expect(!engine.state().running, 'the browser is holding it');
-    d.body.dispatchEvent(new w.PointerEvent('pointerdown', { bubbles: true }));
-    await until(() => engine.state().running && !sounds.isPaused(), 'playing after the first click');
-    await stopSound();
-  }],
-
   ['Sounds: focus mode’s sound carries on after a reload', async () => {
     const { settings, saveSettings } = await modules('store');
     settings.timer.focusSound = 'rain';
@@ -507,12 +494,25 @@ export const TESTS = [
     closeAll();
   }],
 
+  ['Search uses the engine Chrome does, until another is picked', async () => {
+    const { DEFAULT_SETTINGS, settings, saveSettings } = await modules('store');
+    expect(DEFAULT_SETTINGS.search.engine === 'browser', 'to begin with');
+    saveSettings({ search: { engine: 'browser' }, show: { ...settings.show, search: true } });
+    type($('#search input'), 'tide tables');
+    $('#search').requestSubmit();
+    await until(() => w.__ghSearched === 'tide tables', 'searched from the corner');
+    saveSettings({ show: { ...settings.show, search: false }, below: { ...settings.below, mode: 'search' } });
+    type(await until(() => $('.big-search'), 'the search under the greeting'), 'moon phase');
+    await until(() => w.__ghSearched === 'moon phase', 'and from there');
+    saveSettings({ below: { ...settings.below, mode: 'goal' } });
+  }],
+
   ['Weather shows the stubbed forecast and switches units', async () => {
     await until(() => $('#weather .big')?.textContent.includes('64'), 'temperature tile');
     click('#weather .tile');
     const pop = await until(() => $('.weather-pop.open'), 'weather popover');
     expect($$('.wx-day', pop).length === 5, '5-day forecast');
-    expect($('.wx-place', pop).textContent.includes('San Francisco'), 'place name');
+    expect($('.wx-place', pop).textContent === 'Your location', 'for where they are');
     click(byText('.chip', 'Switch to', pop));
     const { settings } = await modules('store');
     await until(() => settings.weather.units === 'c', 'celsius');
@@ -677,7 +677,7 @@ export const TESTS = [
     click('.ac-pill');
     const sheetFrame = await until(() => isOpen($('.ac-sheet')) && $('.ac-sheet iframe'), 'overlay with frame');
     expect(sheetFrame.getAttribute('sandbox')?.includes('allow-scripts') && !sheetFrame.getAttribute('sandbox').includes('allow-same-origin'), 'frame is sandboxed');
-    expect(sheetFrame.srcdoc.includes('gh-render'), 'frame runtime inlined');
+    expect(sheetFrame.src.endsWith('/card.html'), 'its own page');
     // Headless Chrome under virtual time doesn't deliver messages from a sandboxed frame nested this deep;
     // in a real browser, check the full render-and-resize handshake.
     if (!navigator.userAgent.includes('HeadlessChrome')) {
@@ -897,6 +897,130 @@ export const TESTS = [
     }
   }],
 
+  ['Small windows: whatever is under the greeting stays clear of the bus times, the calendar and the updates', async () => {
+    await clearCards();
+    await busPanel('cata', '511');
+    const store = await modules('store');
+    const { settings, saveSettings, replaceData } = store;
+    const was = structuredClone({ show: settings.show, below: settings.below, agenda: settings.agenda, calendar: settings.calendar, transit: settings.transit });
+    const goal = { text: 'Finish the first chapter of the long book', date: store.today(), done: false };
+    const top = { items: ['Review the launch plan', 'Finish the first chapter', 'Reply to the editor'].map((title, i) => ({ id: `t${i}`, title, why: i ? '' : 'Due Friday' })), at: Date.now(), source: 'claude' };
+    const UNDER = { goal: '.goal-row', top: '.top-card', search: '.big-search, .quick-links', events: '.events-mode .nu, .events-mode .below-hint' };
+    const seen = (sel) => $$(sel).filter((el) => el.getClientRects().length && getComputedStyle(el).opacity !== '0');
+    const check = (where, middle, sides) => {
+      for (const m of middle) {
+        const els = seen(m);
+        expect(els.length, `${where}: ${m} is there`);
+        for (const el of els) for (const s of sides) {
+          const all = d.createRange();   // text too wide for its box counts
+          all.selectNodeContents(el);
+          const [a, b] = [m === '#clock' ? all.getBoundingClientRect() : el.getBoundingClientRect(), rect(s)];
+          expect(b.width, `${where}: ${s} is there`);
+          expect(!overlaps(a, b), `${where}: ${m} (${Math.round(a.left)} to ${Math.round(a.right)}) runs under ${s} (${Math.round(b.left)} to ${Math.round(b.right)})`);
+        }
+      }
+    };
+    try {
+      for (const [size, w0, h0] of [['a day', null, null], ['a week', 756, 520]]) {
+        settings.agenda = { ...settings.agenda, x: null, y: null, scale: 1, w: w0, h: h0 };
+        saveSettings({ show: { transit: true, agenda: true, goal: true, greeting: true }, below: { launchpad: true, launchpadSource: 'links' }, calendar: { sources: [{ name: 'Test', url: 'https://calendar.google.com/calendar/ical/test/basic.ics', color: '#9cc3e6' }] } });
+        replaceData({ ...store.data, goal, top, cards: [card('s'), card('u')] });
+        await until(() => $('.card-stack .acard') && $('.agenda .ev, .agenda .tl-ev'), 'updates and events');
+        for (const width of [901, 1000, 1100, 1101, 1200, 1280]) {
+          frame.style.width = `${width}px`;
+          w.dispatchEvent(new w.Event('resize'));   // this page draws no frames, so it sends none itself
+          for (const mode of Object.keys(UNDER)) {
+            saveSettings({ below: { mode } });
+            await sleep(20);
+            d.getAnimations().filter((x) => x.effect?.getTiming().iterations !== Infinity).forEach((x) => x.finish());   // risen into place
+            check(`${mode} at ${width} with ${size}`, ['#clock', '#greeting', '.launchpad', ...UNDER[mode].split(', ').filter((s) => seen(s).length || !s.includes('hint'))], ['.transit', '.agenda', '.card-stack']);
+          }
+        }
+      }
+      // With one side taken, a small window gives the middle the rest of its width.
+      saveSettings({ show: { transit: false, agenda: false }, below: { mode: 'top' } });
+      frame.style.width = '1000px';
+      await sleep(20);
+      check('updates only', ['.top-card'], ['.card-stack']);
+      expect(rect('.top-card').width === 560, `and the top three keeps its size, got ${rect('.top-card').width}`);
+    } finally {
+      frame.style.width = '1440px';
+      w.dispatchEvent(new w.Event('resize'));
+      settings.agenda = was.agenda;
+      settings.calendar = was.calendar;
+      Object.assign(settings.transit, { ...was.transit, agency: null, stop: null });
+      saveSettings({ show: was.show, below: was.below });
+      replaceData({ ...store.data, goal: { text: '', date: '', done: false }, top: { items: [], at: 0, source: '' } });
+      await clearCards();
+    }
+  }],
+
+  ['Bookmarks and top sites: icons are asked for together with them, and a site without one shows its letter', async () => {
+    const { settings, saveSettings } = await modules('store');
+    const was = structuredClone({ linksOpts: settings.linksOpts, below: settings.below });
+    const sites = [{ title: 'Example', url: 'https://www.example.com/a' }, { title: 'Maps', url: 'https://maps.test/' }];
+    const asked = [];
+    let granted = ['bookmarks', 'topSites'];   // from before icons came from Chrome
+    let answer = false;
+    const quiet = { addListener() {} };
+    Object.assign(w.chrome, {
+      runtime: { ...w.chrome.runtime, id: 'test', getURL: (p) => `/missing${p}` },   // no icons: as without the permission
+      permissions: { contains: async ({ permissions }) => permissions.every((p) => granted.includes(p)), request: async ({ permissions }) => { asked.push(permissions.join()); if (answer) granted = [...granted, ...permissions]; return answer; } },
+      bookmarks: { onChanged: quiet, onCreated: quiet, onRemoved: quiet, getTree: async () => [{ children: [{ id: '1', children: [sites[0], { title: 'Trips', children: [sites[1]] }] }] }] },
+      topSites: { get: async () => sites },
+    });
+    const letters = (sel) => $$(`${sel} .site-letter`).map((el) => el.textContent).join('');
+    const whole = (sel) => !$$(`${sel} img`).some((img) => img.complete && !img.naturalWidth);
+    try {
+      (await modules('bookmarks')).initBookmarks();
+      saveSettings({ linksOpts: { bookmarksBar: true, topSitesFolder: true }, below: { launchpad: true, launchpadSource: 'top' } });
+      await until(() => letters('.bookmarks-bar') === 'emem' && whole('.bookmarks-bar'), 'a letter for each bookmark and top site');
+      await until(() => letters('.launchpad') === 'em' && whole('.launchpad'), 'and on the Launchpad');
+      expect(rect('.launchpad .site-letter').width === 36, 'as large as an icon');
+      expect(!asked.length, 'nothing is asked until it is turned on');
+      const flip = async (id, title, name) => {
+        const s = await section(id, title);
+        const input = $(`input[aria-label="${name}"]`, s?.querySelector ? s : d);
+        if (input.checked) { click(input); await sleep(20); }
+        click(input);
+        await sleep(40);
+        return input;
+      };
+      const bar = await flip('links', 'Links & Bookmarks', 'Show bookmarks bar');
+      expect(asked.join('|') === 'bookmarks,favicon', `both at once, got ${asked.join('|')}`);
+      expect(bar.checked && settings.linksOpts.bookmarksBar, 'without the icons the bar still shows');
+      answer = true;
+      await flip('links', 'Links & Bookmarks', 'Top sites folder');
+      expect(asked.at(-1) === 'topSites,favicon' && granted.includes('favicon'), 'the same for top sites');
+      granted = [];
+      answer = false;
+      const no = await flip('links', 'Links & Bookmarks', 'Show bookmarks bar');
+      expect(!no.checked && !settings.linksOpts.bookmarksBar, 'without the bookmarks themselves it stays off');
+    } finally {
+      saveSettings(was);
+      await load();
+      await until(() => $('.scene'), 'the dashboard again');
+    }
+  }],
+
+  ['Focus: the photo dims by its middle tones, and low performance does without the blending', async () => {
+    const { settings, saveSettings } = await modules('store');
+    const focus = await modules('focus');
+    const over = (sel) => w.getComputedStyle($(sel), '::after');
+    try {
+      focus.enter({ minutes: 25, intent: 'Write' });
+      await until(() => d.body.classList.contains('focus-mode'), 'focus');
+      settle();
+      expect(over('#bg').mixBlendMode === 'soft-light' && over('#bg').display === 'block' && over('#scrim').backgroundImage.includes('radial-gradient'), 'deeper tones, and a shade behind the timer');
+      saveSettings({ appearance: { ...settings.appearance, lowPerformance: true } });
+      expect(over('#bg').display === 'none' && over('#scrim').backgroundImage.includes('radial-gradient'), 'only the shade');
+    } finally {
+      saveSettings({ appearance: { ...settings.appearance, lowPerformance: false } });
+      focus.exit();
+      await until(() => !d.body.classList.contains('focus-mode'), 'out of focus');
+    }
+  }],
+
   ['Updates: urgent first, the newest open, the rest in a line each, and many fold into a summary', async () => {
     await clearCards();
     const store = await modules('store');
@@ -929,6 +1053,9 @@ export const TESTS = [
       expect(rect('.up-sheet').bottom <= rect('.card-stack').bottom + 1, 'which keeps its bottom edge');
       scrollTo(glass.scrollHeight);
       expect(!glass.classList.contains('more'), 'nothing fades at the end');
+      glass.classList.add('more');   // as measured while the glass still rises
+      glass.dispatchEvent(new w.Event('animationend'));
+      expect(!glass.classList.contains('more'), 'also once it has risen');
     } finally { frame.style.height = '900px'; }
     click(more);
     await clearCards();
@@ -1012,7 +1139,7 @@ export const TESTS = [
     const row = await until(() => $('.settings-body .row[data-id="reading-list"]'), 'the design');
     expect(row.textContent.includes('Reading list') && !$('.settings-body .row[data-id="steps"]'), 'by its name, without the ones that ship');
     click($('.icon-btn', row));
-    await until(() => b.ops.some((o) => o.type === 'design.delete' && o.id === 'reading-list') && !b.state.cards.length, 'deleted on the bridge, with its card');
+    await until(() => b.ops.some((o) => o.type === 'design.delete' && o.id === 'reading-list') && !b.state.cards.length, 'deleted on the server, with its card');
     expect(!$('.settings-body .row[data-id="reading-list"]'), 'and gone here');
   })],
 
@@ -1260,28 +1387,26 @@ export const TESTS = [
     expect($('.transit .tr-foot').classList.contains('stale') && $('.transit .tr-foot').textContent.includes('3h ago'), 'marked old');
   }],
 
-  ['Bus times from your agent arrive with everything else it sends, and an empty list clears them', async () => {
-    const bridge = await withBridge();
+  ['Bus times from your agent arrive with everything else it sends, and an empty list clears them', withAgent({}, async (c) => {
     await busPanel('agent');
     const at = new Date(Date.now() + 9 * 60_000).toISOString();
     const state = { title: 'Maple City', stop: 'Main St', source: 'Dot', updatedAt: Date.now(), departures: [{ id: 'a', route: '10', headsign: 'Harbor', at }] };
-    bridge.push({ transit: state });
+    c.push({ transit: state });
     await until(() => $('.transit .tr-row:not(.leave, .tr-ghost) .tr-dest')?.textContent === 'Harbor' && $('.transit .tr-foot').textContent.includes('From Dot'), 'the times it sent');
     const { settings, saveSettings, data } = await modules('store');
     expect(data.transit.stop === 'Main St', 'kept with the rest of the synced data');
-    bridge.push({ transit: { title: '', stop: '', source: '', updatedAt: 0, departures: [] } });
+    c.push({ transit: { title: '', stop: '', source: '', updatedAt: 0, departures: [] } });
     await until(() => byText('.transit .tr-say', 'Nothing from your agent yet') && !$('.transit .tr-row:not(.leave, .tr-ghost)'), 'cleared');
     saveSettings({ show: { ...settings.show, transit: false } });
-    bridge.stop();
-  }],
+  })],
 
   ['Agent layout changes apply once, and the user can change them back', async () => {
     const { settings, saveSettings } = await modules('store');
     const { applyLayout } = await modules('sync');
     const at = Date.now();
-    applyLayout([{ at, source: 'Claude', changes: { 'appearance.theme': 'light', 'show.quote': false, 'bridge.token': 'stolen' } }]);
+    applyLayout([{ at, source: 'Claude', changes: { 'appearance.theme': 'light', 'show.quote': false, 'spotify.clientId': 'stolen' } }]);
     await until(() => d.body.classList.contains('theme-light') && $('#quote').classList.contains('off'), 'light theme, quote hidden');
-    expect(settings.bridge.token !== 'stolen' && settings.layoutAt === at, 'private settings are not touched');
+    expect(settings.spotify.clientId !== 'stolen' && settings.layoutAt === at, 'private settings are not touched');
     await until(() => byText('.toast', 'Claude changed your dashboard'), 'says who changed it');
     saveSettings({ show: { ...settings.show, quote: true } });
     applyLayout([{ at, source: 'Claude', changes: { 'appearance.theme': 'light', 'show.quote': false } }]);
@@ -1521,7 +1646,7 @@ export const TESTS = [
     click(byText('.view-back', 'Back to my dashboard'));
     expect(ops.some((o) => o.type === 'view.end' && o.viewId === 'v') && store.data.view === null, 'view.end sent, naming the view, and ended here at once');
     off();
-    store.replaceData({ ...store.data, view: v });   // the bridge sends it once more before it hears
+    store.replaceData({ ...store.data, view: v });   // the server sends it once more before it hears
     await until(() => !d.body.classList.contains('viewing') && $('.card-stack .acard[data-id="m"]'), 'dashboard and card back');
     await sleep(100);
     expect(!d.body.classList.contains('viewing'), 'a view the person closed does not come back');
@@ -1540,7 +1665,7 @@ export const TESTS = [
     expect($('#quote').classList.contains('off') && getComputedStyle($('#quote')).display === 'none', 'keep never shows a piece that is switched off');
     store.replaceData({ ...store.data, view: { ...store.data.view, until: new Date(Date.now() + 300).toISOString() } });
     await until(() => !d.body.classList.contains('viewing'), 'ended by itself', 6000);
-    expect(store.data.view && !$('.view .acard') && $('.center-card .acard[data-id="c"]'), 'without waiting for the bridge');
+    expect(store.data.view && !$('.view .acard') && $('.center-card .acard[data-id="c"]'), 'without waiting for the server');
     saveSettings({ show: { ...settings.show, quote: true } });
   }],
 
@@ -1826,42 +1951,31 @@ export const TESTS = [
     s.replaceData({ ...s.data, cards: [] });
   }],
 
-  ['Ending a view names it, so an end that races a newer view leaves the newer one', async () => {
-    const b = await withBridge({ state: { cards: [card('m')], view: view({ id: 'old', cards: ['m'] }) } });
+  ['Ending a view names it, so an end that races a newer view leaves the newer one', withAgent({ cards: [card('m')], view: view({ id: 'old', cards: ['m'] }) }, async (c) => {
     await until(() => d.body.classList.contains('view-on') && $('.view .acard[data-id="m"]'), 'the view');
+    const { startedAt } = c.state.view;
     click(byText('.view-back', 'Back to my dashboard'));
-    await until(() => b.events.some((e) => e.type === 'view-ended' && e.viewId === 'old' && e.by === 'person'), 'the bridge hears which view ended');
-    expect(b.ops.some((o) => o.type === 'view.end' && o.viewId === 'old' && o.startedAt) && !b.state.view, 'view.end names the view and its showing');
-    b.push({ view: view({ id: 'new', cards: ['m'] }) });
+    await until(() => c.ops.some((o) => o.type === 'view.end' && o.viewId === 'old' && o.startedAt === startedAt) && !c.state.view, 'the server hears which view ended, and which showing of it');
+    c.push({ view: view({ id: 'new', cards: ['m'] }) });
     await until(() => d.body.classList.contains('view-on'), 'a newer view');
-    await w.fetch(`${w.location.origin}/api/ops`, { method: 'POST', body: JSON.stringify({ op: { type: 'view.end', viewId: 'old' } }) });
-    expect(b.state.view?.id === 'new' && b.events.filter((e) => e.type === 'view-ended').length === 1, 'a late end for the old view leaves the new one');
-    await w.fetch(`${w.location.origin}/api/ops`, { method: 'POST', body: JSON.stringify({ op: { type: 'view.end', viewId: 'new', startedAt: '2020-01-01T00:00:00.000Z' } }) });
-    expect(b.state.view?.id === 'new', 'an end for an earlier showing of the same id leaves this one');
-    b.push({ cards: [], view: null });
-    await until(() => !d.body.classList.contains('viewing'), 'view over');
-    b.stop();
-    await load();
-    await until(() => $('.settings-btn') && !w.__ghBridge.on, 'the dashboard without the bridge');
-  }],
+    const { applyOp } = await modules('ops');
+    expect(applyOp(c.state, { type: 'view.end', viewId: 'old' }).view?.id === 'new', 'a late end for the old view leaves the new one');
+    expect(applyOp(c.state, { type: 'view.end', viewId: 'new', startedAt: '2020-01-01T00:00:00.000Z' }).view?.id === 'new', 'and so does one for an earlier showing of the same id');
+  })],
 
-  ['A view ended while the bridge is away stays ended, and the bridge hears when it is back', async () => {
-    const b = await withBridge({ state: { cards: [card('m')], view: view({ id: 'away', cards: ['m'] }) } });
+  ['A view ended without a connection stays ended, and the server hears when it is back', withAgent({ cards: [card('m')], view: view({ id: 'away', cards: ['m'] }) }, async (c) => {
     await until(() => d.body.classList.contains('view-on') && $('.view .acard[data-id="m"]'), 'the view');
-    b.setUp(false);
-    await until(() => !b.connected, 'the bridge gone');
+    const { cloud } = await modules('cloud');
+    c.set({ up: false });
+    await until(() => !cloud.connected(), 'the server gone');
     click(byText('.view-back', 'Back to my dashboard'));
     await until(() => !d.body.classList.contains('viewing'), 'the dashboard back');
-    expect(b.state.view?.id === 'away' && !b.ops.some((o) => o.type === 'view.end'), 'the bridge has not heard yet');
-    b.setUp(true);
-    await until(() => b.connected && !b.state.view, 'the bridge hears on reconnect', 20_000);
-    expect(b.events.some((e) => e.type === 'view-ended' && e.viewId === 'away' && e.by === 'person'), 'ended by the person');
-    expect(!d.body.classList.contains('viewing') && !w.localStorage.getItem('gh.viewEnd'), 'it never came back, and nothing is left waiting');
-    b.push({ cards: [] });
-    b.stop();
-    await load();
-    await until(() => $('.settings-btn') && !w.__ghBridge.on, 'the dashboard without the bridge');
-  }],
+    expect(c.state.view?.id === 'away' && !c.ops.length, 'the server has not heard yet');
+    c.set({ up: true });
+    await until(() => cloud.connected() && !c.state.view, 'it hears', 20_000);
+    await until(() => !cloud.unsent(), 'nothing is left waiting');
+    expect(!d.body.classList.contains('viewing'), 'it never came back');
+  })],
 
   ['Settings > Agents: signed out, a calm line leads to signing in', async () => {
     await agentsSection();
@@ -1874,7 +1988,7 @@ export const TESTS = [
     await until(() => $('#settings').hidden, 'settings closed', 2000);
   }],
 
-  ['Settings > Agents: the routine reads in plain words; pause and delete reach the bridge', inAgents(async (b) => {
+  ['Settings > Agents: the routine reads in plain words; pause and delete reach the server', inAgents(async (b) => {
     const row = (id) => $(`.settings-body .rt-item[data-id="${id}"]`);
     await until(() => $$('.settings-body .rt-item').length === 3, 'three rows');
     expect($('.rt-head').textContent.includes('ChatGPT keeps your routine') && $('.rt-head').textContent.includes('Last check-in'), `owner and check-in, got ${$('.rt-head').textContent}`);
@@ -1887,7 +2001,7 @@ export const TESTS = [
     const morning = row('morning');
     click($('.switch', morning));
     await until(() => b.ops.some((o) => o.type === 'routine.pause' && o.id === 'morning' && o.enabled === false), 'pause op');
-    await until(() => b.state.routine.items.find((x) => x.id === 'morning').enabled === false, 'paused on the bridge');
+    await until(() => b.state.routine.items.find((x) => x.id === 'morning').enabled === false, 'paused on the server');
     expect(row('morning') === morning && morning.classList.contains('paused'), 'the same row quiets down');
     click($('.switch', morning));
     await until(() => b.ops.some((o) => o.type === 'routine.pause' && o.id === 'morning' && o.enabled === true) && !morning.classList.contains('paused'), 'resumed');
@@ -1895,7 +2009,7 @@ export const TESTS = [
     click($('.icon-btn', board));
     await until(() => b.ops.some((o) => o.type === 'routine.delete' && o.id === 'board'), 'delete op');
     expect(board.classList.contains('leaving'), 'the row leaves gracefully');
-    await until(() => !board.isConnected && !b.state.routine.items.some((x) => x.id === 'board'), 'gone here and on the bridge');
+    await until(() => !board.isConnected && !b.state.routine.items.some((x) => x.id === 'board'), 'gone here and on the server');
     expect(byText('.toast', 'Deleted'), 'a note on delete');
     const { settings, saveSettings } = await modules('store');
     saveSettings({ clock24: true });
@@ -1914,7 +2028,7 @@ export const TESTS = [
     type(input, text, false);
     expect(!save.disabled, 'save is ready after typing');
     click(save);
-    await until(() => b.state.wishes.text === text && b.ops.some((o) => o.type === 'wishes.set' && o.text === text), 'wishes on the bridge');
+    await until(() => b.state.wishes.text === text && b.ops.some((o) => o.type === 'wishes.set' && o.text === text), 'wishes on the server');
     await until(() => save.disabled && $('.day-note').textContent.startsWith('Saved'), 'saved');
     type(input, 'x'.repeat(1900), false);
     expect($('.day-note').textContent === '100 characters left' && input.maxLength === 2000, 'a counter near the limit');
@@ -1943,13 +2057,13 @@ export const TESTS = [
     expect(empty.textContent.includes('No routine yet') && empty.textContent.includes('Connect an agent'), 'it says what to do');
     const { settings, saveSettings } = await modules('store');
     saveSettings({ appearance: { ...settings.appearance, lowPerformance: true } });
-    b.setRoutine(ROUTINE.filter((x) => x.id !== 'board'), 'ChatGPT');
+    b.push(routineOf('ChatGPT', ROUTINE.filter((x) => x.id !== 'board')));
     await until(() => $$('.settings-body .rt-item.arrive').length === 2 && empty.hidden, 'rows arrive');
     expect(getComputedStyle($('.settings-body .rt-item')).animationName === 'gh-fade', 'low performance: they only fade in');
     saveSettings({ appearance: { ...settings.appearance, lowPerformance: false } });
     await sleep(150);
     expect(!byText('.toast', 'keeps your routine'), 'no toast for the first routine');
-    b.setRoutine(ROUTINE.filter((x) => x.id !== 'board'), 'Claude');
+    b.push(routineOf('Claude', ROUTINE.filter((x) => x.id !== 'board')));
     const t = await until(() => byText('.toast', 'Claude now keeps your routine'), 'the owner toast');
     expect(t.classList.contains('ai'), 'a quiet agent toast');
     await until(() => $('.rt-head').textContent.includes('Claude keeps your routine'), 'the new keeper');
@@ -1958,108 +2072,56 @@ export const TESTS = [
     expect($$('.rt-item', readOnly).length === 2 && !$('.switch, .icon-btn', readOnly) && readOnly.textContent.includes('Sundays at 6:00 PM'), 'a read-only list for onboarding');
   })],
 
-  ['Settings > Local bridge: the prompts copy, asking once for the public address, which then shows and changes through the same check', inAgents(async (b) => {
-    const copied = clipboard();
-    await section('bridge', 'Local bridge');
-    const [tools, commands] = $$('.settings-body .pr');
-    click($('.btn', tools));
-    await until(() => copied.length === 1 && byText('.btn', 'Copied', tools) && byText('.toast', 'Paste it into a new chat'), 'tools prompt copied');
-    expect(copied[0].includes('check_in') && !copied[0].includes('Bearer'), 'the tools form');
-    b.set({ refuse: "That address doesn't reach this bridge" });
-    click($('.btn', commands));
-    const box = await until(() => !$('.pa-box', commands).hidden && $('.pa-box', commands), 'asks for the public address');
-    expect(copied.length === 1, 'nothing copied without the address');
-    type($('input', box), 'not an address');
-    await until(() => $('.pa-error', box).textContent.startsWith('Use the https address'), 'a bad address');
-    type($('input', box), 'https://sams-mac.example.ts.net');
-    await until(() => $('.pa-error', box).textContent === "That address doesn't reach this bridge", "the bridge's own words");
-    expect(!b.publicUrl, 'not saved');
-    b.set({ refuse: '' });
-    click(byText('.btn', 'Save and copy', box));
-    await until(() => copied.length === 2, 'commands prompt copied');
-    expect(b.publicUrl === 'https://sams-mac.example.ts.net' && copied[1].includes(`${b.publicUrl}/api/tools`) && copied[1].includes('Bearer test-agent-key'), 'saved, and the commands form copied');
-    expect(box.hidden && byText('.toast', 'agent key') && !d.body.textContent.includes('test-agent-key'), 'confirmed, and the key never shows');
-    await sleep(100);
-    click($('.btn', commands));
-    await until(() => copied.length === 3, 'copies straight away now');
-    expect(b.requests.filter((r) => r.path === '/api/agent-prompt?form=commands').length === 3, 'every copy asks the bridge');
-
-    // The saved address shows quietly on the cloud row.
-    copied.length = 0;
-    click('#settings nav [data-s="bridge"]');   // drawn again, as when Settings opens
-    const row = await until(() => $$('.settings-body .pr')[1], 'the cloud agent row');
-    const where = await until(() => !$('.pa-where', row).hidden && $('.pa-where', row), 'the address under its title');
-    const field = $('.pa-box', row);
-    expect(where.textContent.includes('sams-mac.example.ts.net') && !where.textContent.includes('this computer') && field.hidden, `the address, and no field in the way, got ${where.textContent}`);
-    click(byText('.pa-change', 'Change', where));
-    expect(!field.hidden && $('input', field).value === 'https://sams-mac.example.ts.net', 'Change opens the field with the address in it');
-    type($('input', field), 'https://sams-mini.example.ts.net');
-    await until(() => copied.length === 1 && b.publicUrl === 'https://sams-mini.example.ts.net', 'checked, saved and copied');
-    expect(copied[0].includes('https://sams-mini.example.ts.net/api/tools') && field.hidden && where.textContent.includes('sams-mini.example.ts.net'), 'the new address everywhere');
-    click(byText('.pa-change', 'Change', where));
-    type($('input', field), 'http://localhost:7788');
-    await until(() => b.publicUrl === 'http://localhost:7788' && where.textContent.includes('works only for an agent on this computer'), 'a local address says so');
-    click(byText('.pa-change', 'Change', where));
-    type($('input', field), 'https://sams-mac.example.ts.net');
-    await until(() => b.publicUrl === 'https://sams-mac.example.ts.net' && copied.length === 3, 'back to the first address');
-  })],
-
-  ['Settings > Agents: an unsaved draft of your day survives the bridge going and coming back', inAgents(async (b) => {
+  ['Settings > Agents: an unsaved draft of your day survives being signed out and in again', inAgents(async (c) => {
     type(await until(() => $('.settings-body .wishes'), 'the wishes field'), 'My unsaved plan for the mornings', false);
-    b.setUp(false);
-    await until(() => byText('.settings-body .rt-empty', 'Let your own agent keep this screen'), 'the calm line');
-    b.setUp(true);
-    const input = await until(() => $('.settings-body .wishes'), 'back with the bridge', 20_000);
+    c.signOutEverywhere();
+    await until(() => byText('.settings-body .rt-empty', 'Let your own agent keep this screen'), 'the calm line', 20_000);
+    await (await modules('cloud')).cloud.signIn();
+    const input = await until(() => $('.settings-body .wishes'), 'signed in again', 20_000);
     expect(input.value === 'My unsaved plan for the mornings' && !byText('.settings-body .day-foot .btn', 'Save').disabled, `the draft is still there, got "${input.value}"`);
   })],
 
-  ['Settings > Agents: a pause the bridge could not take stays paused, and is sent again', inAgents(async (b) => {
-    const store = await modules('store');
+  ['Settings > Agents: without a connection everything stays, and a pause is kept and sent again', inAgents(async (c) => {
+    const { cloud } = await modules('cloud');
     const row = await until(() => $('.settings-body .rt-item[data-id="morning"]'), 'the morning row');
-    expect(!row.classList.contains('paused'), 'on to start');
-    b.set({ failOps: true });
-    const asked = b.requests.length;
+    c.set({ up: false });
+    await until(() => !cloud.connected(), 'the server gone');
+    expect($('.settings-body .wishes') && row.isConnected && !row.classList.contains('paused'), 'the section stays as it was');
     click($('.switch', row));
-    await until(() => b.requests.slice(asked).some((r) => r.path === '/api/ops'), 'the bridge was asked');
-    await sleep(100);
-    b.push({ routine: { ...b.state.routine } });   // any state it sends still has the item on
     await sleep(300);
-    expect(row.classList.contains('paused') && !$('.switch', row).checked && !store.data.routine.items.find((x) => x.id === 'morning').enabled, 'it never flips back');
-    expect(w.localStorage.getItem('gh.opQueue')?.includes('routine.pause'), 'kept to send again');
-    b.set({ failOps: false });
-    await until(() => !b.state.routine.items.find((x) => x.id === 'morning').enabled && !w.localStorage.getItem('gh.opQueue'), 'sent again and taken', 10_000);
+    expect(row.classList.contains('paused') && !$('.switch', row).checked && cloud.unsent() === 1, 'paused here, and kept to send');
+    c.set({ up: true });
+    await until(() => !c.state.routine.items.find((x) => x.id === 'morning').enabled && !cloud.unsent(), 'sent again and taken', 20_000);
     click($('.switch', row));
-    await until(() => b.state.routine.items.find((x) => x.id === 'morning').enabled && !row.classList.contains('paused'), 'on again');
-  })],
-
-  ['Settings > Agents: when the bridge quits the calm line shows, and it comes back by itself', inAgents(async (b) => {
-    b.setUp(false);
-    await until(() => byText('.settings-body .rt-empty', 'Let your own agent keep this screen'), 'the calm line');
-    b.setUp(true);
-    await until(() => $('.settings-body .wishes') && $('.settings-body .rt-list'), 'back with the bridge', 20_000);
-    key('Escape');
-    await until(() => $('#settings').hidden, 'settings closed', 2000);
+    await until(() => c.state.routine.items.find((x) => x.id === 'morning').enabled && !row.classList.contains('paused'), 'on again');
     const errors = (w.__ghErrors || []).filter((e) => !/AudioContext|play\(\) failed|NotAllowedError/i.test(e));
     expect(!errors.length, `Errors: ${errors.join(' | ')}`);
   })],
 
-  ['Settings > Local bridge: Tailscale on this computer gives a public address in one click, and the dashboard keeps the token', inAgents(async (b) => {
-    const { settings, saveSettings } = await modules('store');
-    b.set({ tailscale: { found: true, running: true, address: 'https://sams-mac.tail1.ts.net', funnel: false }, setupFail: { error: 'Allow Funnel for your tailnet, then try again', step: 'allow', url: 'https://login.tailscale.com/f/funnel?node=abc' } });
-    const copied = clipboard();
-    await section('bridge', 'Local bridge');
-    click($('.btn', $$('.settings-body .pr')[1]));
-    const ts = await until(() => $('.ts') && !$('.ts').hidden && $('.ts'), 'the Tailscale panel');
-    expect(ts.textContent.includes('sams-mac.tail1.ts.net') && ts.textContent.includes('Every request then needs your token'), 'found, with what turning it on does');
-    click(byText('.btn', 'Turn on public address', ts));
-    await until(() => ts.textContent.includes('Allow Funnel for your tailnet') && $('a[href="https://login.tailscale.com/f/funnel?node=abc"]', ts), 'a link to allow Funnel');
-    b.set({ setupFail: null });
-    click(byText('.btn', 'Try again', ts));
-    click(await until(() => byText('.btn', 'Turn on public address', ts), 'the button again'));
-    await until(() => b.publicUrl === 'https://sams-mac.tail1.ts.net' && copied.length === 1, 'saved and copied');
-    expect(settings.bridge.token === 'token-from-the-bridge', 'the dashboard keeps the token it needs from now on');
-    saveSettings({ bridge: { ...settings.bridge, token: '' } });
-  })],
+  ['Settings saved when each person ran their own server still load, without its address and key', async () => {
+    const kept = localStorage.getItem('gh.settings');
+    const old = { ...JSON.parse(kept), bridge: { url: 'http://localhost:7788', token: 'old-token', enabled: true, optedOut: false } };
+    localStorage.setItem('gh.settings', JSON.stringify(old));
+    localStorage.setItem('gh.opQueue', JSON.stringify([{ type: 'goal.clear' }]));
+    await load();
+    await until(() => $('#clock').textContent.trim() && $('.settings-btn'), 'the dashboard');
+    const { settings } = await modules('store');
+    expect(!settings.bridge && !localStorage.getItem('gh.settings').includes('old-token') && !localStorage.getItem('gh.opQueue'), 'the old server is forgotten');
+    expect(settings.name === old.name && settings.appearance.theme === old.appearance.theme, 'everything else stays');
+    await section('data', 'Data');
+    const file = new w.DataTransfer();
+    file.items.add(new w.File([JSON.stringify({ settings: old })], 'backup.json', { type: 'application/json' }));
+    const input = $('.settings-body input[type="file"]');
+    input.files = file.files;
+    input.dispatchEvent(new w.Event('change'));
+    await until(() => byText('.toast', 'Backup imported'), 'an old backup restored');
+    expect(!settings.bridge && !localStorage.getItem('gh.settings').includes('old-token'), 'nor does a backup bring it back');
+    const errors = (w.__ghErrors || []).filter((e) => !/AudioContext/.test(e));
+    expect(!errors.length, `Errors: ${errors.join(' | ')}`);
+    key('Escape');
+    localStorage.setItem('gh.settings', kept);
+    await load();
+  }],
 
   // ---------- The account ----------
   ['Settings > Account: signing in brings what is here, and signing out keeps it', onCloud({ signedIn: false }, async (c) => {
@@ -2214,7 +2276,8 @@ export const TESTS = [
     await load();
     await until(() => $('.panel[data-id="pan"]'), 'the panel after a reload', 8000);
     settle();
-    expect(Math.abs(rect('.panel[data-id="pan"]').left - put.left) < 3 && !c.state.spots.pan, 'still there, not sent yet');
+    await until(() => { settle(); return Math.abs(rect('.panel[data-id="pan"]').left - put.left) < 3; }, 'still there');
+    expect(!c.state.spots.pan, 'not sent yet');
     c.push({ cards: [{ ...c.state.cards[0], text: 'New words', updatedAt: new Date().toISOString() }] });   // an agent, meanwhile
     c.set({ up: true });
     await until(() => c.state.spots.pan, 'it follows', 20_000);
@@ -2315,43 +2378,6 @@ export const TESTS = [
     (await modules('store')).mutate((x) => { x.tasks = []; });
   })],
 
-  ['Moving from a local bridge: one click brings everything into the account, then the bridge is left alone', async () => {
-    const store = await modules('store');
-    const was = { ...store.settings.bridge };
-    await withBridge({ state: { tasks: [{ id: 'b1', text: 'From the bridge', done: false, createdAt: 1, bucket: 'today' }], cards: [card('fromBridge')], wishes: { text: 'A calm morning', updatedAt: 1 },
-      designs: [design('spare'), design('shipped', undefined, { ready: true })], spots: { fromBridge: { x: 1, y: 0 } },
-      routine: { owner: 'ChatGPT', items: ROUTINE, lastCheckIn: Date.now(), staleSince: 0 } } });
-    (await modules('store')).saveSettings({ bridge: { ...was, enabled: true, optedOut: false } });
-    try {
-      w.__ghCloud.start({ signedIn: true });
-      const c = theCloud;
-      await load();
-      const b = w.__ghBridge;
-      await until(() => c.requests.length && !b.connected, 'the account takes over from the bridge', 8000);
-      await section('account', 'Account');
-      const move = await until(() => $('.settings-body .cn-move'), 'the offer');
-      b.setUp(false);
-      click(byText('.btn', 'Bring them over', move));
-      await until(() => byText('.cn-move', 'isn’t running on this computer') && byText('.btn', 'Try again', move), 'explained when it is off');
-      b.setUp(true);
-      const before = b.requests.length;
-      click(byText('.btn', 'Try again', move));
-      await until(() => byText('.cn-move', 'Everything is in your account'), 'done');
-      expect(move.textContent.includes('1 task') && move.textContent.includes('1 card') && move.textContent.includes('your routine') && move.textContent.includes('Connect your agent again'), `says what came, got ${move.textContent}`);
-      expect(c.state.tasks[0].id === 'b1' && c.state.cards[0].id === 'fromBridge' && c.state.routine.items.length === 3 && c.state.wishes.text === 'A calm morning', 'all of it');
-      expect(c.state.designs.map((x) => `${x.id} ${x.shape} ${x.html}`).join() === 'spare A list <p>Whole</p>' && c.state.spots.fromBridge.x === 1, 'designs whole, without the ones that ship, and where panels were put');
-      expect(b.requests.slice(before).every((r) => r.method === 'GET' || r.path === '/api/tools/get_design'), 'the bridge is only read');
-      const { settings } = await modules('store');
-      expect(!settings.bridge.enabled && settings.bridge.optedOut, 'and not used any more');
-    } finally {
-      w.__ghCloud.stop();
-      w.__ghBridge.stop();
-      const { settings, saveSettings } = await modules('store');
-      saveSettings({ bridge: { ...settings.bridge, ...was } });
-      await load();
-    }
-  }],
-
   // ---------- Onboarding ----------
   ['Onboarding: forward and back through the scenes keeps every choice and applies it', inSetup(async () => {
     localStorage.clear();
@@ -2362,6 +2388,8 @@ export const TESTS = [
     expect($('.ob-back').classList.contains('gone') && $('.ob-skip').classList.contains('gone'), 'no Back or Skip before the name');
     expect(d.activeElement === input, 'focus on the name');
     expect($$('.ob-hello .ob-word').length === 5, 'the words rise in one by one');
+    await sleep(100);
+    expect(!localStorage.getItem('gh.autoPlace'), 'nobody is located before setup has said what for');
     key('Enter', input);
     await sleep(200);
     expect($('.ob-s-welcome') && !settings.name, 'the name is required');
@@ -2408,9 +2436,12 @@ export const TESTS = [
     expect(byText('.ob-slot button', 'Top three').classList.contains('on') && tile('Weather').getAttribute('aria-pressed') === 'false'
       && tile('Bus times').classList.contains('on') && !$('.ob-bus').hidden, 'choices kept');
     await until(() => $('.ob-bus .tp-picked').textContent.includes('Vairo'), 'and the stop');
+    expect(!settings.weather.auto, 'without weather nobody is located');
+    click(tile('Weather'));
     key('Enter', $('.ob-tile'));   // Enter on a control presses it; it doesn't move on
     key('Enter');
     await until(() => $('.ob-s-look') && !$('.ob-scene.leaving'), 'Enter continues');
+    expect(settings.show.weather && settings.weather.auto, 'weather may use where they are, as its tile said');
     expect(byText('.ob-theme', 'Light').getAttribute('aria-pressed') === 'true' && byText('.ob-font', 'Modern').classList.contains('on'), 'look kept');
     click('.ob-cta');
     await until(() => $('.ob-s-account') && byText('.ob-cta', 'Sign in'), 'your account');
@@ -2435,7 +2466,7 @@ export const TESTS = [
 
   ['Onboarding without an account: Not now leads straight to the dashboard, and nothing is sent', inSetup(async () => {
     const c = await atScene('account', 3, { signedIn: false });
-    expect(!/localhost|bridge|npm|token|tailscale/i.test($('.ob').textContent), 'no talk of servers');
+    expect(!/localhost|npm|token|server/i.test($('.ob').textContent), 'no talk of servers');
     expect($('.ob-fine').textContent.includes('counts which features get used') && $('.ob-fine a').href.endsWith('/privacy'), 'usage counts are explained before signing in');
     const seen = new Set();
     const watch = new w.MutationObserver(() => $$('.ob-scene').forEach((el) => seen.add(el.className)));
@@ -2705,13 +2736,14 @@ export const TESTS = [
   })],
 
   ['Onboarding: Run setup again from Settings; people with a name from before never see it', async () => {
-    w.__ghBridge.stop();
     localStorage.clear();
     localStorage.setItem('gh.settings', JSON.stringify({ name: 'Sam', mantras: { enabled: false } }));   // so no mantra takes the greeting's place
+    localStorage.setItem('gh.autoPlace', JSON.stringify({ lat: 37.77, lon: -122.42, at: 0 }));   // weather was already using their location
     await load();
     await until(() => $('#greeting').textContent.includes('Sam'), 'the dashboard', 10_000);
     await sleep(300);
     expect(!$('.ob'), 'no setup for an existing person');
+    await until(() => $('#weather .big'), 'their weather still shows');
     click('.settings-btn');
     await until(() => $('#settings.open'), 'settings open');
     click('#settings nav [data-s="general"]');
@@ -2738,7 +2770,7 @@ export const TESTS = [
     const { applyLayout } = await modules('sync');
     applyLayout([{ at: settings.layoutAt + 1, changes: { name: '​', 'show.quote': true }, source: 'Your agent' }]);
     expect(settings.name === 'Sam' && settings.show.quote, 'a blank name is refused here too; the rest applies');
-    saveSettings({ name: '' });   // as an older bridge might have let through
+    saveSettings({ name: '' });   // as an older version might have let through
     await load();
     await until(() => $('.settings-btn') && $('#greeting')?.textContent.startsWith('Good'), 'the dashboard', 10_000);
     await sleep(500);

@@ -1,9 +1,9 @@
-// Stop search for whoever runs core/ (ctx.stops in core/dashboard.mjs): the bridge and the hosted server. The page
-// doesn't use it. Only agencies from the shipped list are ever read, so nobody can point it at an address of their own.
-import { AGENT, OWN_ID, PRESETS } from './agencies.js';
-import { openZip, pickable, readStops } from './feed.js';
-import { allStops } from './infopoint.js';
-import { TransitError, matchStops } from './times.js';
+// Stop search for agents (ctx.stops in core/dashboard.mjs), with the extension's own readers.
+// Only agencies from the shipped list are ever read, so nobody can point it at an address of their own.
+import { AGENT, OWN_ID, PRESETS } from '../../extension/js/transit/agencies.js';
+import { openZip, pickable, readStops } from '../../extension/js/transit/feed.js';
+import { allStops } from '../../extension/js/transit/infopoint.js';
+import { TransitError, matchStops } from '../../extension/js/transit/times.js';
 
 const DAY = 86_400_000;
 const RETRY = 60_000;   // an agency that failed is left alone this long

@@ -260,14 +260,13 @@ test('client: agencies the person added, and their keys, never leave the browser
   const b = chrome('joy@example.com');
   const secret = 'key-that-stays-home';
   const settings = { clock24: false, transit: { agency: 'own-1', stop: '7', own: [{ id: 'own-1', name: 'Village Bus', url: `https://bus.example.test/?key=${secret}`, key: secret }] } };
-  const tab = await b.tab({ data: { ...emptyData(), tasks: [task('One')] }, status: () => ({ presence: { focusMode: false }, layout: currentLayout(settings), calendar: null }) });
+  const tab = await b.tab({ data: { ...emptyData(), tasks: [task('One')], settings }, status: () => ({ presence: { focusMode: false }, layout: currentLayout(settings), calendar: null }) });
   await tab.cloud.signIn();
   await until(() => tab.cloud.connected());
   tab.do(addTask('Two'));
   await until(() => !tab.cloud.unsent());
   tab.cloud.pushAll();
   await until(() => !tab.cloud.unsent());
-  await tab.cloud.bring({ ...tab.data, settings });
   await until(() => b.requests.some((r) => r.body?.layout));
   const sent = b.requests.map((r) => r.url + (r.text || '')).join('\n');
   assert.ok(!sent.includes(secret) && !sent.includes('Village Bus') && !/"own"|"key"/.test(sent));

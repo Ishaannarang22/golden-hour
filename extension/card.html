@@ -2,10 +2,9 @@
 <html>
 <head>
   <meta charset="utf-8">
-  <!-- Sandboxed frame for interfaces agents make (kind html and design). Self-contained on purpose: sandboxed
-       (opaque-origin) documents may be blocked from loading files from a local server, so the runtime is inline and
-       the design kit CSS, icons, data and look are sent by the dashboard (frames.js). The rules below are the same in the
-       extension and on the bridge page: scripts only inline, everything else only over https, and no pages inside. -->
+  <!-- Sandboxed frame for interfaces agents make (kind html and design). It can't reach the extension's
+       files, so the runtime is inline, and the design kit CSS, icons, data and look are sent by the dashboard (frames.js).
+       The rules below: scripts only inline, everything else only over https, and no pages inside. -->
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' https:; font-src https: data:; img-src https: data: blob:; connect-src https:; form-action 'none'; base-uri 'none'">
   <style>
     html { overflow: hidden; scrollbar-width: thin; scrollbar-color: color-mix(in srgb, currentColor 25%, transparent) transparent; }
@@ -17,7 +16,7 @@
   </style>
   <script>
 // The runtime: window.gh, the only thing a design has besides its own HTML. No access to the dashboard, storage or
-// extension APIs; every message to the dashboard is checked there again. bridge/AGENT_GUIDE.md documents gh for agents.
+// extension APIs; every message to the dashboard is checked there again. core/AGENT_GUIDE.md documents gh for agents.
 (() => {
   const root = document.documentElement;
   let card = null;          // what gh-render said: cardId, place, fill, room, icons, clock24, state

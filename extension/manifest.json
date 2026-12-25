@@ -24,28 +24,23 @@
     "identity",
     "storage",
     "declarativeNetRequest",
-    "offscreen"
+    "offscreen",
+    "search"
   ],
   "optional_permissions": [
     "bookmarks",
     "topSites",
+    "favicon",
     "tabs"
   ],
   "optional_host_permissions": [
-    "https://*/*",
-    "http://*/*"
+    "https://*/*"
   ],
   "host_permissions": [
     "https://golden-hour-tab.vercel.app/*",
-    "http://localhost:7788/*",
-    "http://127.0.0.1:7788/*",
-    "https://api.open-meteo.com/*",
-    "https://geocoding-api.open-meteo.com/*",
     "https://calendar.google.com/*",
     "https://outlook.office365.com/*",
     "https://outlook.live.com/*",
-    "https://api.spotify.com/*",
-    "https://accounts.spotify.com/*",
     "https://*.icloud.com/*"
   ],
   "sandbox": {
@@ -54,7 +49,7 @@
     ]
   },
   "content_security_policy": {
-    "extension_pages": "script-src 'self'; object-src 'self'; frame-src 'self'",
+    "extension_pages": "script-src 'self'; object-src 'self'; frame-src 'self' https://open.spotify.com",
     "sandbox": "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox; default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https:; font-src https: data:; img-src https: data: blob:; connect-src https:"
   }
 }

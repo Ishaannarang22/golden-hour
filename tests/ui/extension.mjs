@@ -9,11 +9,11 @@ import { fileURLToPath } from 'node:url';
 import { signInTest } from './signin.mjs';
 import { makeZip, makeUpdates, mapleCity } from '../fixtures/transit.js';
 
-const EXT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../extension');
+const EXT = path.resolve(process.env.EXTENSION_DIR || path.join(path.dirname(fileURLToPath(import.meta.url)), '../../extension'));   // EXTENSION_DIR: another copy, as unpacked from the store package
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 function expect(cond, msg) { if (!cond) throw new Error(msg); }
 
-function devtools(chrome) {
+export function devtools(chrome) {
   let id = 0;
   let buf = '';
   const waiting = new Map();
@@ -185,6 +185,30 @@ export async function runExtensionTests(CHROME) {
         const kept = await c.eval(`new Promise((done) => { const r = indexedDB.open('gh-transit'); r.onsuccess = () => { const g = r.result.transaction('timetable').objectStore('timetable').getAll(); g.onsuccess = () => { r.result.close(); done(g.result.map((x) => x.stop)); }; }; })`);
         expect(kept.join() === 'main-e', `one stop's timetable is kept, got ${kept}`);
         await c.eval(`import('./js/store.js').then((s) => { Object.assign(s.settings.transit, { agency: null, stop: null, own: [] }); s.saveSettings({ show: { ...s.settings.show, transit: false } }); })`);
+      }],
+
+      ['Extension: a new install may search and play sound, and nothing that needs asking first', async () => {
+        const c = await open();
+        const has = await c.eval(`({ search: typeof chrome.search?.query, offscreen: !!chrome.offscreen, bookmarks: !!chrome.bookmarks, top: !!chrome.topSites })`);
+        expect(has.search === 'function' && has.offscreen && !has.bookmarks && !has.top, `got ${JSON.stringify(has)}`);
+      }],
+
+      ['Extension: bookmarks granted before icons came from Chrome show a letter, never a broken image', async () => {
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gh-icons-'));
+        try {
+          fs.cpSync(EXT, dir, { recursive: true });
+          const file = path.join(dir, 'manifest.json');
+          const manifest = JSON.parse(fs.readFileSync(file, 'utf8'));
+          manifest.permissions.push('bookmarks', 'topSites');   // held already; the icons still have to be asked for
+          manifest.optional_permissions = ['favicon', 'tabs'];
+          fs.writeFileSync(file, JSON.stringify(manifest));
+          const { id } = await send('Extensions.loadUnpacked', { path: dir });
+          const c = await open(`chrome-extension://${id}/index.html`);
+          await c.eval(`chrome.bookmarks.create({ parentId: '1', title: 'Example', url: 'https://www.example.com/' })
+            .then(() => import('./js/store.js')).then((s) => s.saveSettings({ linksOpts: { ...s.settings.linksOpts, bookmarksBar: true } }))`);
+          await until(() => c.eval(`document.querySelector('.bookmarks-bar a.bm .site-letter')?.textContent === 'e' && !document.querySelector('.bookmarks-bar img')`), 'the letter in the bar');
+          await send('Target.closeTarget', { targetId: c.targetId });
+        } finally { fs.rmSync(dir, { recursive: true, force: true }); }
       }],
 
       ['Extension: signing in through Chrome’s own window, one tab asking for all, and signing out', () => signInTest({ send, open, until, expect, EXT })],

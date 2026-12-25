@@ -4,7 +4,7 @@
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
-// The values one field allows, in order. Same syntax the bridge accepts: * , - and /.
+// The values one field allows, in order. Same syntax the server accepts: * , - and /.
 function field(spec, min, max) {
   const out = new Set();
   for (const part of spec.split(',')) {

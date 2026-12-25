@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@800&display=block">
+  <style>
+    body { margin: 0; height: 100vh; overflow: hidden; position: relative; background: #14100c center / cover; color: #fff; font: 800 58px/1 'Playfair Display', serif; }
+    h1 { position: absolute; inset: 0; margin: 0; display: grid; place-content: center; font: inherit; text-shadow: 0 2px 18px rgba(0, 0, 0, 0.55); }
+    img { display: none; }
+    .wide h1 { inset: 0 auto 0 72px; font-size: 92px; }
+    .wide img { display: block; position: absolute; width: 800px; border-radius: 14px; box-shadow: 0 24px 70px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(255, 255, 255, 0.25); }
+  </style>
+</head>
+<body>
+  <img alt="" src="/store/screenshot-2-agents.png" style="left: 560px; top: 68px">
+  <h1></h1>
+  <script type="module">
+    import { PHOTOS } from '/extension/js/photos.js';
+    const wide = location.search === '?wide';
+    document.body.classList.toggle('wide', wide);
+    document.querySelector('h1').innerHTML = wide ? 'Golden<br>Hour' : 'Golden Hour';
+    const id = wide ? 'mount-fuji-at-sunset-march-2025-jpg' : 'okavango-delta-sunrise-april-2025-jpg';
+    document.body.style.backgroundImage = `url("${PHOTOS.find((p) => p.id === id).src}")`;
+  </script>
+</body>
+</html>

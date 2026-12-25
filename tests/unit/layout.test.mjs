@@ -5,15 +5,15 @@ import { LAYOUT, checkChanges, applyChanges, currentLayout } from '../../extensi
 test('layout: allowed changes pass, the rest come back with a reason', () => {
   const { ok, errors } = checkChanges({
     'show.agenda': true, 'appearance.theme': 'light', 'transit.x': null, 'transit.rows': 5,
-    'appearance.font': 'comic', 'bridge.token': 'x', 'calendar.sources': [], 'transit.scale': 3,
+    'appearance.font': 'comic', 'spotify.clientId': 'x', 'calendar.sources': [], 'transit.scale': 3,
   });
   assert.deepEqual(ok, { 'show.agenda': true, 'appearance.theme': 'light', 'transit.x': null, 'transit.rows': 5 });
   assert.equal(errors.length, 4);
   assert.match(errors.join('|'), /appearance\.font: one of classic/);
-  assert.match(errors.join('|'), /bridge\.token can't be changed/);
+  assert.match(errors.join('|'), /spotify\.clientId can't be changed/);
   assert.match(errors.join('|'), /transit\.scale: a number from 0\.75 to 1\.6/);
   assert.deepEqual(checkChanges([1]).errors.length, 1);
-  for (const key of Object.keys(LAYOUT)) assert.ok(!/^(bridge|calendar|spotify|agents)\./.test(key), `${key} must stay private`);
+  for (const key of Object.keys(LAYOUT)) assert.ok(!/^(calendar|spotify|agents)\./.test(key), `${key} must stay private`);
 });
 
 test('layout: changes land in nested settings and read back', () => {

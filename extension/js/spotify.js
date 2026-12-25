@@ -1,21 +1,15 @@
 // Spotify: sign-in with PKCE (no client secret), Web API calls, token refresh.
-// In the extension, sign-in uses chrome.identity; on the bridge page it uses a full-page redirect.
 import { settings, emit } from './store.js';
 
 const TOKEN_KEY = 'gh.spotify';
-const VERIFIER_KEY = 'gh.spotifyVerifier';
 const SCOPES = [
   'user-read-private', 'playlist-read-private', 'playlist-read-collaborative', 'user-library-read',
   'user-read-recently-played', 'user-read-playback-state', 'user-modify-playback-state', 'user-read-currently-playing',
 ].join(' ');
-const inExtension = typeof chrome !== 'undefined' && !!chrome.identity?.launchWebAuthFlow;
 
 let profile = null;
 
-export function redirectUri() {
-  if (inExtension) return chrome.identity.getRedirectURL('spotify');
-  return `http://127.0.0.1:${location.port || 7788}/spotify`;
-}
+export const redirectUri = () => chrome.identity.getRedirectURL('spotify');
 
 const tokens = () => JSON.parse(localStorage.getItem(TOKEN_KEY) || 'null');
 const saveTokens = (t) => localStorage.setItem(TOKEN_KEY, JSON.stringify(t));
@@ -45,41 +39,17 @@ async function exchange(body) {
 
 export async function login() {
   if (!settings.spotify.clientId) throw new Error('Add your Spotify Client ID first');
-  // Spotify only accepts loopback IPs, not "localhost", so the bridge page signs in from 127.0.0.1.
-  if (!inExtension && location.hostname === 'localhost') {
-    location.href = location.href.replace('//localhost', '//127.0.0.1');
-    return;
-  }
   const { verifier, challenge } = await pkce();
   const state = b64url(crypto.getRandomValues(new Uint8Array(12)));
   const url = `https://accounts.spotify.com/authorize?${new URLSearchParams({
     client_id: settings.spotify.clientId, response_type: 'code', redirect_uri: redirectUri(),
     code_challenge_method: 'S256', code_challenge: challenge, scope: SCOPES, state,
   })}`;
-  if (inExtension) {
-    const back = await chrome.identity.launchWebAuthFlow({ url, interactive: true });
-    const p = new URL(back).searchParams;
-    if (p.get('state') !== state) throw new Error('Sign-in was interrupted');
-    if (p.get('error')) throw new Error(p.get('error'));
-    await exchange({ grant_type: 'authorization_code', code: p.get('code'), redirect_uri: redirectUri(), code_verifier: verifier });
-    await loadProfile();
-  } else {
-    sessionStorage.setItem(VERIFIER_KEY, JSON.stringify({ verifier, state }));
-    location.href = url;
-  }
-}
-
-// Bridge page: finish the redirect flow when Spotify sends us back to /spotify.
-export async function completeRedirect() {
-  if (location.pathname !== '/spotify') return false;
-  const p = new URLSearchParams(location.search);
-  const saved = JSON.parse(sessionStorage.getItem(VERIFIER_KEY) || 'null');
-  sessionStorage.removeItem(VERIFIER_KEY);
-  history.replaceState(null, '', '/');
-  if (!saved || p.get('state') !== saved.state || !p.get('code')) return false;
-  await exchange({ grant_type: 'authorization_code', code: p.get('code'), redirect_uri: redirectUri(), code_verifier: saved.verifier });
+  const p = new URL(await chrome.identity.launchWebAuthFlow({ url, interactive: true })).searchParams;
+  if (p.get('state') !== state) throw new Error('Sign-in was interrupted');
+  if (p.get('error')) throw new Error(p.get('error'));
+  await exchange({ grant_type: 'authorization_code', code: p.get('code'), redirect_uri: redirectUri(), code_verifier: verifier });
   await loadProfile();
-  return true;
 }
 
 export function logout() {

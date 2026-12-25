@@ -5,7 +5,7 @@
 //   type 'gtfs'        A timetable zip (url) and a GTFS-Realtime TripUpdates address (realtime, optional).
 //                      A key goes in a header or a query parameter called keyName (keyIn: 'header' | 'query').
 //   type 'agent'       Departures the person's AI agent sends (agent.js).
-// Pure: no DOM, so the bridge can import it.
+// Pure: no DOM, so core/ can import it.
 import { plain } from './times.js';
 
 // `origins` lists the other addresses a link hands over to. `open` servers let any page read them, so Chrome has nothing to ask. The others need the

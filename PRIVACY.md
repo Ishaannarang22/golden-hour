@@ -1,62 +1,76 @@
 # Golden Hour privacy policy
 
-Last updated: December 25, 2026
+Golden Hour is a new tab page for Chrome. Without an account, what you write stays in your browser. If you sign in, your dashboard is also kept on our server, so that your agents and your other browsers can reach it. There are no ads, and nothing is sold.
 
-Golden Hour is a new-tab page for Chrome. It works without an account, and then the developer receives nothing you type or set. If you choose to sign in, your dashboard is kept on Golden Hour's server so your AI agents and your other browsers can reach it. There are no ads, and nothing is sold.
+Last changed on December 25, 2026.
 
 ## Without an account
 
-Everything you type or set (your name, main goal, tasks, notes, quotes, mantras, links, settings, focus history, uploaded photos) is stored in your browser: in the extension's local storage and IndexedDB, with a copy in Chrome's extension storage as a backup. It doesn't go to the developer unless you sign in. No usage is counted either.
+Everything you write or set is kept in Chrome's storage for the extension, on your computer: your name, goal, tasks, notes, links, settings, focus time and the photos you add. None of it comes to us, and nothing is counted. The page still asks a few other services for what it shows, such as photos and weather. They are listed below.
 
-## When you sign in
+## What we store when you sign in
 
-Signing in is your choice, in setup or in Settings > Account. The first time, what is already in this browser is added to your account. The [privacy page](https://golden-hour-tab.vercel.app/privacy) says what the server does in full. In short:
+Signing in is your choice, in setup or in Settings > Account. The first time, what is already in your browser is added to your account.
 
-- **Kept on the server:** your email address, your name if you give one, and your time zone; your tasks, goal, notes, wishes, routine, focus time, widgets, and the cards, designs, views, schedules and bus times your agents make; where you put their panels, and how their cards came out on your screen (size, the card's own text and any errors), so they can fix them; the names of your agents and browsers.
-- **Sent while a tab is open:** whether a tab is open, the focus timer, the sound and photo that are on, your screen settings, and upcoming events from calendars you connected (title, time, place, meeting link and which calendar), so your agents can plan around them.
-- **Stays in this browser:** private calendar links, blocked sites, bookmarks, uploaded photos, your quotes and mantras, saved links, Spotify sign-in, your location, and transit agencies you added with their keys. If your browser may not read a calendar link itself, the server reads it for you once and keeps neither the link nor the calendar file.
-- **Usage counts:** which features get used, such as "a focus session was started", with a random number and never what you write, your name or your email. They start only after you sign in, go through PostHog, and stop when you turn them off in Settings > Account or when your browser sends Do Not Track or Global Privacy Control.
-- **Emails:** a sign-in code and one welcome email. The morning summary and weekly recap are off until you turn them on.
-- **Who handles it:** Vercel runs the server, Neon keeps the database and sign-in, and Resend delivers emails, only to do that work.
-- **Leaving:** Settings > Account can download everything, sign out, or delete your account, which removes your data from the server. What is in your browser stays there.
+- **You.** Your email address, your name if you give one, and your time zone.
+- **Your dashboard.** Tasks, goal, notes, wishes, routine, focus time, tiles, and the cards, designs, views, schedules and bus times your agents make. Also where you put their panels, and how their cards came out on your screen (size, the card's own text and any errors), so they can fix them.
+- **What your open tab reports.** Whether a tab is open, the focus timer, the sound or song that is playing, the title of the photo, your screen settings, and upcoming events from calendars you connected (title, time, place, meeting link and which calendar), so your agents can plan around them.
+- **Your agents and browsers.** Their names, what each may do and when it was last used. Keys and sign-ins are stored only as fingerprints that cannot be turned back into the key.
 
-Your sign-in is kept in the extension's own storage, apart from your dashboard, and is never part of a backup you export.
+These stay in your browser even then: private calendar links, the sites you block, your bookmarks and most visited sites, your saved links, photos you add, your own quotes and mantras, your Spotify sign-in, your location, and transit agencies you added with their keys. If your browser may not read a calendar link itself, our server reads it for you and keeps neither the link nor the calendar file.
 
-## Services the page talks to
+## Who can see it
 
-To show its content, Golden Hour requests data from these services, with or without an account. None of them receive your tasks, notes or name.
+- **Agents you connect,** as far as the level you chose allows: look only, show things, or full help. What an agent reads goes to the company that runs it, under that company's own terms. You can change the level or disconnect the agent at any time in Settings > Agents.
+- **The companies that run our server.** Vercel runs the server and Neon keeps the database and sign-in, both in the United States. Resend delivers our emails, and PostHog receives the usage counts. They handle your data only to do that work for us.
+- **Google,** only if you choose to sign in with it.
 
-| Service | Why | What is sent |
-| --- | --- | --- |
-| Wikimedia Commons (upload.wikimedia.org) | Background photos | A normal image request |
-| Open-Meteo (open-meteo.com) | Weather and city search | Your approximate coordinates, or the city name you typed |
-| Google Fonts and Google's favicon service | Fonts and link icons | A normal font or icon request, including the domain of a link you saved |
-| Your calendar provider (Google, Outlook, iCloud) | Upcoming events, only if you add a private calendar link | A request to that link |
-| The transit agency you pick or add in Settings > Bus | Bus times, only if you turn them on | A request for its timetable, stops or live times, with the stop you picked where the agency works that way, and its key if you gave one. With Near me on a OneBusAway agency, your approximate coordinates |
-| Spotify | Music, only if you sign in to Spotify | Spotify sign-in and playback requests, handled under Spotify's privacy policy |
+We don't read what is on your dashboard, unless you ask us to while we help you, or when security or the law requires it. We don't sell data, show ads, use your data to judge credit, or train models with what you write. Data travels over encrypted connections. It is not end-to-end encrypted, because the server has to read your dashboard to run your agents' tools.
 
-Location is used to look up local weather, and to list stops close to you when you click Near me. For most agencies the closest stops are worked out on your computer; a OneBusAway agency is sent the coordinates. You can type a city or a stop name instead.
+The use of information received from Chrome's APIs follows the [Chrome Web Store User Data Policy](https://developer.chrome.com/docs/webstore/program-policies/user-data-faq), including the Limited Use requirements.
 
-## Optional connections you control
+## Services your browser talks to
 
-- **AI agents.** Agents reach your dashboard only after you sign in and connect them. You choose how much each may do: look only, show things, or full help. You can change that or disconnect it at any time in Settings > Agents. What an agent reads goes to the company that runs it, under that company's own terms. Cards an agent makes run in a sandboxed frame that cannot read your data or your sign-in.
-- **The older local bridge.** People who ran Golden Hour's own small server (`bridge/server.mjs`) can keep using it until they sign in, and bring everything over to their account in one step. It runs on a computer or server they chose, and the developer never receives that data.
+To show its content, the page asks these services directly, with or without an account. They see the address of your internet connection, as any website you visit does. None of them get your tasks or notes.
 
-## Permissions
+- **Wikimedia** for the photos.
+- **Google Fonts** for the lettering, and **Google's icon service** for the icons next to your saved links, which tells it the domains of those links. Icons for bookmarks and most visited sites come from Chrome itself.
+- **Open-Meteo** for the weather and for finding a city. It gets your location rounded to about a kilometer, or the city you typed.
+- **The transit agency you pick,** only if you turn on bus times. Some agencies are told which stop you picked, or get a key you gave us for them. If you click Near me, stops are usually found on your own computer, but an agency that runs a OneBusAway server gets your location.
+- **Your calendar provider,** only if you add a calendar link.
+- **Spotify,** only if you sign in to it.
+- **Your search engine,** when you search from the page.
+- **An audio address you paste,** when you play it.
+- **Addresses in an interface your agent made.** Agents can design their own cards. They run in a closed-off frame that can't reach the rest of your dashboard or your sign-in, but an agent can have one load a picture or data from the web. You can turn off custom interfaces in Settings > Agents.
 
-The extension asks for some permissions only when you turn on the feature that needs them: bookmarks (bookmarks bar), top sites (Launchpad), tabs (tab stash), and access to a transit agency's own address when you pick or add that agency. You can say no, and removing an agency you added gives its access back. Site blocking is granted at install, because Chrome does not let it be asked for later, but it only blocks the sites you list, during focus sessions you start with the blocker on. See the store listing for why each permission is needed.
+## Location
 
-## Your setup and other services
+We use your location only to show the weather and, when you click Near me, the stops around you. For the weather, setup says so and you choose; before that nothing is looked up. You can type a city or a stop instead. It is never sent to our server.
 
-- The services listed above, Spotify, your calendar provider and any AI agent you connect are run by others under their own terms and privacy policies. The developer does not control them and is not responsible for how they handle your data.
-- You are responsible for the agents you connect and what you let them do, and for keeping their keys safe.
-- Golden Hour is provided as is, without warranty of any kind. To the extent the law allows, the developer is not liable for lost data or for any harm from using the extension. Export a backup from Settings > Data if your data matters to you.
-- Golden Hour is not directed at children under 13 and does not knowingly collect data from them.
+## Usage counts
 
-## Changes to this policy
+To learn which features are worth keeping, we count things like "a focus session was started" or "an agent used the put_card tool". This starts only after you sign in. A count has the name of the feature and a random number, and goes through PostHog. It never has your words, tasks, cards, calendar, email address, name, sites or internet address. You can turn it off in Settings > Account, and we also respect your browser's Do Not Track and Global Privacy Control signals.
 
-This policy describes what Golden Hour does today. Before any update changes what data is collected, where it is sent or how it is used, this policy will be updated first, and the date above will change with it. The developer receives your dashboard only if you sign in, and never before.
+## Emails
 
-## Contact
+You get a code when you sign in with your email address, and one welcome email. The morning summary and weekly recap are off unless you turn them on. They contain your tasks, goal, events and focus time, because that is what they are for. Every one has a link that turns it off.
 
-Questions: use the support link on the Golden Hour page in the Chrome Web Store.
+## Cookies
+
+Our website uses cookies only to keep you signed in and to finish signing in. There are none for ads or tracking.
+
+## How long we keep it
+
+Your dashboard stays until you delete it or your account. A browser you don't use for 60 days is signed out. Counters that stop abuse are cleared within a day or two.
+
+## Taking it with you, and deleting it
+
+In Settings > Account or in [your account](https://golden-hour-tab.vercel.app/account) on the web you can download everything as one file, or delete your account. Deleting removes your data from our database at once. Copies our database provider keeps to recover from failures disappear within days, and our email provider keeps delivered emails for about 30 days. What is in your browser stays until you reset it in Settings > Data or remove the extension.
+
+## Children
+
+Golden Hour accounts are for people aged 13 and over, or older where the law asks for it.
+
+## Changes and questions
+
+If this page changes in a way that matters, we will say so before it takes effect. For questions, see [support](https://golden-hour-tab.vercel.app/support).

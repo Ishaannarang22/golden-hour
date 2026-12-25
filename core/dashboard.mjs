@@ -1,31 +1,28 @@
 // Dashboard core: one person's state, the ops their dashboards send, the overview and the timed work.
-// Shared by the bridge (one person, a file) and a server with many people. Nothing here knows about HTTP,
-// files or accounts, and nothing about a person is kept between calls: it all arrives in `state` and `ctx`.
+// Nothing here knows about HTTP, files or accounts, and nothing about a person is kept between calls: it all
+// arrives in `state` and `ctx`.
 //
 // ctx, made by the host for one person (every function may be async):
 //   state          the person's state, from ensure(). Changed in place, so keep passing the same object
-//   timeZone       optional: their zone, used only until a dashboard reports one (then state.timeZone wins)
-//   agent, source  who is calling, from caller(clientName) in tools.mjs. handleMcp fills them in itself
-//   commit(change) store the state and send publicState(state) to open dashboards. With change.layout, send
-//                  only that entry, as a layout event
-//   command(cmd)   send a command to the open dashboards; returns how many got it
+//   agent, source  the name of the agent that is calling, and sourceFor(name) from tools.mjs
+//   commit(change) store the state and give publicState(state) to open dashboards. With change.layout, only that
+//                  layout entry is new
+//   command(cmd)   send a command to the open dashboards; returns how many are open
 //   tabsOpen()     how many dashboards are open
-//   presence()     what notePresence last returned for this person, or null
+//   presence()     what a dashboard last said about itself, or null: { at, focusMode, timer, sound, photo, layout },
+//                  where layout is { at, values } from the last one that sent it, also after it closed
 //   calendar(days) their events as { title, start, end, allDay, location, link, calendar } with times in ms,
 //                  soonest first, or null when no calendar is connected
 //   stops({ agency, query })   optional: transit stops matching query, as { agency, stops: [{ stop, name,
 //                  direction? }] }, or a sentence that says why there are none. agency is an id from
 //                  extension/js/transit/agencies.js, or undefined when the person hasn't chosen one
-//   guide, kit, version   the agent guide, the design kit CSS and the server version, as text
-//   wait(check, ms)  optional, for a host that takes dashboards' ops while a tool call runs: resolves with the first
-//                  truthy check(state) on the person's latest state, or null after ms. Lets put_card and save_design
-//                  answer with how a design came out on screen. Without it that arrives as an event
+//   guide          the agent guide, as text
 
 import * as canvas from './canvas.mjs';
 import * as designs from './designs.mjs';
 import * as routine from './routine.mjs';
 import { uid } from './ids.mjs';
-import { isTimeZone, localDate } from './time.mjs';
+import { localDate } from './time.mjs';
 import { NO_TRANSIT, checkTransit, stillToCome } from '../extension/js/transit/agent.js';
 
 // ---------------------------------------------------------------- state
@@ -33,23 +30,18 @@ export const createState = () => ensure({});
 
 // Takes a saved state from any earlier version and fills in what it lacks.
 export function ensure(saved) {
-  const state = Object.assign({ tasks: [], goal: { text: '', date: '', done: false }, focusLog: {}, focusSessions: {}, widgets: { clocks: [], countdowns: [], metrics: [] }, notes: [], top: { items: [], at: 0, source: '', finished: [] }, layout: [], updatedAt: 0, calendarSources: [], transit: { ...NO_TRANSIT, departures: [] } }, saved);
+  const state = Object.assign({ tasks: [], goal: { text: '', date: '', done: false }, focusLog: {}, focusSessions: {}, widgets: { clocks: [], countdowns: [], metrics: [] }, notes: [], top: { items: [], at: 0, source: '', finished: [] }, layout: [], updatedAt: 0, transit: { ...NO_TRANSIT, departures: [] } }, saved);
   canvas.ensure(state);
   routine.ensure(state);
   return state;
 }
 
-// What dashboards receive. Events, calendar links, the finished history and the person's routine choices stay behind.
+// What dashboards receive. Events, the finished history and the person's routine choices stay behind.
 export const publicState = (state) => ({ tasks: state.tasks, goal: state.goal, top: { items: state.top.items, at: state.top.at, source: state.top.source }, focusLog: state.focusLog, focusSessions: state.focusSessions, widgets: state.widgets, notes: state.notes, cards: state.cards, designs: designs.publicDesigns(state), spots: state.spots, schedules: state.schedules, timeZone: state.timeZone, view: state.view, wishes: state.wishes, routine: routine.publicRoutine(state), transit: stillToCome(state.transit), updatedAt: state.updatedAt });
 
-// The host's zone counts only until a dashboard has reported the person's own.
-export function useZone(state, timeZone) {
-  if (!state.timeZone && isTimeZone(timeZone)) state.timeZone = timeZone;
-}
 const today = (state) => localDate(Date.now(), state.timeZone);
 
-// Saves and sends a change to the person's data. updatedAt marks it, and a dashboard that was offline only pushes
-// its own copy (tasks, goal, notes, widgets) if it is newer, so bookkeeping that isn't the person's data uses save().
+// Saves and sends a change to the person's data, which updatedAt marks. Bookkeeping that isn't their data uses save().
 export async function commit(ctx) {
   canvas.settleView(ctx.state);   // a view whose cards just went away ends now
   ctx.state.updatedAt = Date.now();
@@ -61,7 +53,7 @@ export async function save(ctx) {
   await ctx.commit();
 }
 
-// ---------------------------------------------------------------- operations (shared by REST, dashboard sync and tools)
+// ---------------------------------------------------------------- operations (shared by dashboard sync and tools)
 function findTask(state, ref) {
   if (!ref) return null;
   return state.tasks.find((t) => t.id === ref)
@@ -147,8 +139,7 @@ export const ops = {
 };
 
 // Applies one op sent by a dashboard as it changes things locally. The caller commits.
-export function applyClientOp(state, op, { timeZone } = {}) {
-  useZone(state, timeZone);
+export function applyClientOp(state, op) {
   switch (op.type) {
     case 'task.add': if (!state.tasks.some((t) => t.id === op.task.id)) state.tasks.push(op.task); break;
     case 'task.update': try { ops.updateTask(state, { id: op.id, ...op.patch }); } catch { /* already gone */ } break;
@@ -181,26 +172,11 @@ export function applyClientOp(state, op, { timeZone } = {}) {
   }
 }
 
-// Takes a dashboard's whole copy after it worked offline, if it is newer. True if it was; the caller commits.
-export function mergeOffline(state, copy) {
-  if (!((copy.updatedAt || 0) > state.updatedAt)) return false;
-  Object.assign(state, { tasks: copy.tasks || [], goal: copy.goal || state.goal, focusLog: copy.focusLog || state.focusLog, focusSessions: copy.focusSessions || state.focusSessions, widgets: copy.widgets || state.widgets, notes: copy.notes || state.notes });
-  for (const t of copy.top?.items || []) ops.topDone(state, { id: t.id, done: t.done });   // the agent owns the list; only checks come from the dashboard
-  return true;
-}
-
 // ---------------------------------------------------------------- open dashboards
-// What ctx.presence() should return after a dashboard's status report. The layout is kept from the last
-// dashboard that reported one, also after it closes.
-export function notePresence(last, body) {
-  const at = Date.now();
-  return { ...body, at, layout: body.layout && typeof body.layout === 'object' ? { values: body.layout, at } : last?.layout || null };
-}
-
 // Sends a command to the open dashboards and says what happened.
 export async function sendCommand(ctx, cmd) {
   const n = await ctx.command(cmd);
-  if (!n) return 'No dashboard is open right now, so nothing happened on screen. Open a new tab to see it.';
+  if (!n) return 'No dashboard is open right now, so nothing happened on screen. It works only while the person has a new tab open.';
   return `Sent to ${n} open dashboard${n > 1 ? 's' : ''}.`;
 }
 
@@ -210,7 +186,6 @@ function fmtMin(sec) {
 }
 export async function summary(ctx) {
   const { state } = ctx;
-  useZone(state, ctx.timeZone);
   const events = (await ctx.calendar(2) || []).filter((e) => e.end > Date.now()).slice(0, 5);
   const presence = await ctx.presence();
   const live = presence && Date.now() - presence.at < 90_000 ? presence : null;
@@ -232,16 +207,15 @@ export async function summary(ctx) {
 }
 
 // ---------------------------------------------------------------- timed work
-// Card expiry, the end of a view, the overdue flag and due schedules. The host calls it every so often (the
-// bridge every 20 s). Commits by itself and returns true if anything changed.
+// Card expiry, the end of a view, the overdue flag and due schedules. The host calls it once
+// something is due. Commits by itself and returns true if anything changed.
 export async function runDue(ctx) {
   const { state } = ctx;
-  useZone(state, ctx.timeZone);
   const tabs = await ctx.tabsOpen();
   const messages = [];
   const expired = canvas.pruneExpired(state);
   const ended = canvas.settleView(state);
-  const stale = routine.updateStale(state);   // so open dashboards and the status page see it
+  const stale = routine.updateStale(state);
   const ran = canvas.runDue(state, (s) => {
     const d = s.do;
     if (d.type === 'card') canvas.putCard(state, d.card, s.agent);

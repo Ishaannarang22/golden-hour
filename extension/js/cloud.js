@@ -31,7 +31,6 @@ export const backoff = (n, random = Math.random) => Math.min(300_000, 1000 * 2 *
 export function createCloud(env) {
   let host = null;                // what the dashboard gives us, see sync.js
   let session = null;
-  let ready = false;              // the saved session has been read
   const tab = b64(env.randomBytes(12));
   let channel = null;
 
@@ -326,13 +325,11 @@ export function createCloud(env) {
       channel.onmessage = (e) => heard(e.data);
       env.session.onChange((changes) => { if (changes[SESSION]) use(changes[SESSION].newValue); });
       env.onSeen(() => { if (!session) return; if (env.visible()) soon(0, true); else if (leading && !fails && sendable().length) turn(); else standDown(); });
-      ready = true;
       use((await env.session.get(SESSION).catch(() => ({})))[SESSION]);
     },
     stop() { standDown(); channel?.close(); session = null; host = null; },
 
     available: () => env.available(),
-    ready: () => ready,
     account: () => (session ? { email: session.email, name: session.name, counts: session.counts } : null),
     connected: () => !!session && online,
     full: () => !!session && full,
@@ -355,8 +352,6 @@ export function createCloud(env) {
     syncNow() { soon(0, true); },
 
     signIn, signOut, api,
-    // Adds someone's data from elsewhere to the account.
-    async bring(data) { take(await api('POST', '/v1/import', { mode: 'merge', data: copyOf(data) }, { timeout: 60_000 })); },
     // Changes to the account come back to every tab through the saved session.
     async updateAccount(change) {
       const account = await api('PATCH', '/v1/account', change);

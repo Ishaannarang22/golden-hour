@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import * as canvas from '../../core/canvas.mjs';
 import { applyClientOp, commit, createState, ensure, ops, publicState, runDue } from '../../core/dashboard.mjs';
 import { saveDesign } from '../../core/designs.mjs';
-import { handleMcp } from '../../core/mcp.mjs';
+import { answer } from '../../core/mcp.mjs';
 import { agentPrompt } from '../../core/prompt.mjs';
 import { pauseItem, setRoutine } from '../../core/routine.mjs';
 import { isTimeZone, localDate, nextCron } from '../../core/time.mjs';
@@ -19,13 +19,7 @@ export { callTool, createState, ensure, isTimeZone, localDate, runDue, sourceFor
 // Each path is written out in full, so Vercel sees which files outside this folder the function needs.
 const kit = fs.readFileSync(new URL('../../extension/css/kit.css', import.meta.url), 'utf8');
 const { version } = JSON.parse(fs.readFileSync(new URL('../../extension/manifest.json', import.meta.url), 'utf8'));
-// The bridge's guide, with the two parts that are about the bridge said for this server.
-const guide = fs.readFileSync(new URL('../../bridge/AGENT_GUIDE.md', import.meta.url), 'utf8')
-  .replace(/## With the agent key\n[\s\S]*?(?=\n## )/, `## With an agent key
-
-An agent with a key calls \`POST <address>/v1/tools/<name>\` with \`Authorization: Bearer <key>\` and the tool's input as the JSON body. \`GET <address>/v1/tools\` lists the tools your key may call: the person chose how much you may do. If a tool is refused because of that, don't try it again. Keep the key private: never put it on the screen or send it anywhere else.
-`)
-  .replace('Schedules run wherever the bridge runs, while it is running.', 'Schedules run the next time a dashboard is open or an agent calls after they are due.');
+const guide = fs.readFileSync(new URL('../../core/AGENT_GUIDE.md', import.meta.url), 'utf8');
 export const context = { guide, kit, version };
 
 export const findTool = (name) => TOOLS.find((t) => t.name === name) || null;
@@ -86,8 +80,8 @@ export function importData(state, mode, data) {
   if (mode === 'merge') bringAgentWork(state, agents);
 }
 
-// The cards with their designs and places, schedules, routine, top three and bus times from someone's own server. What this account already has stays as it is,
-// and one that core won't take is left out.
+// What agents made that this browser still shows: cards with their designs and places, schedules, the routine, the top three
+// and bus times. What this account already has stays as it is, and one that core won't take is left out.
 const CARD_KEYS = Object.keys(TOOLS.find((t) => t.name === 'put_card').inputSchema.properties.card.properties);
 const UNSAID = 'See the data of a card that uses it.';   // a browser knows a design's html, not its shape
 function bringAgentWork(state, { top, source, cards, designs, spots, schedules, routine, owner, transit }) {
@@ -98,8 +92,7 @@ function bringAgentWork(state, { top, source, cards, designs, spots, schedules, 
   }
   if (!state.transit.departures.length) each(transit ? [transit] : [], (t) => ops.setDepartures(state, t, t.source));
   each(designs, (d) => {
-    const mine = state.designs.find((x) => x.id === d.id);
-    if (d.ready || (mine && (mine.shape !== UNSAID || !d.shape))) return;
+    if (d.ready || state.designs.some((x) => x.id === d.id)) return;
     saveDesign(state, { id: d.id, description: d.description, shape: d.shape || UNSAID, sample: d.sample || {}, html: d.html }, text(d.agent, 40));
   });
   each(cards.filter((c) => !state.cards.some((x) => x.id === c.id)), (c) => canvas.putCard(state, Object.fromEntries(Object.entries(c).filter(([k]) => CARD_KEYS.includes(k))), text(c.owner || c.agent, 40)));
@@ -113,7 +106,7 @@ function bringAgentWork(state, { top, source, cards, designs, spots, schedules, 
 }
 
 // ---------------------------------------------------------------- agents
-export const promptWithKey = ({ origin, key, level }) => agentPrompt({ form: 'commands', base: origin, path: '/v1/tools/', agentKey: key, tools: toolsFor(level).map((t) => t.name) });
+export const promptWithKey = ({ origin, key, level }) => agentPrompt({ form: 'commands', base: origin, agentKey: key, tools: toolsFor(level).map((t) => t.name) });
 export const promptForTools = () => agentPrompt({ form: 'tools' });
 
 // Answers MCP messages. Tools are listed and called here, by this agent's level; everything else is core's.
@@ -123,7 +116,7 @@ export async function answerMcp(body, { level, call }) {
     if (!isObject(msg)) return { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Not a JSON-RPC message' } };
     const { id, method, params } = msg;
     if (method === 'tools/list') return { jsonrpc: '2.0', id, result: { tools: toolsFor(level) } };
-    if (method !== 'tools/call') return isObject(params ?? {}) ? handleMcp(msg, {}, context) : { jsonrpc: '2.0', id, error: { code: -32602, message: 'params must be an object' } };
+    if (method !== 'tools/call') return isObject(params ?? {}) ? answer({ ...msg, params: params ?? {} }, context) : { jsonrpc: '2.0', id, error: { code: -32602, message: 'params must be an object' } };
     const say = (words, isError) => ({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: words }], ...(isError ? { isError } : {}) } });
     try { return say(await call(String(params?.name ?? ''), params?.arguments)); } catch (e) {
       if (e instanceof HttpError && e.status >= 500) throw e;

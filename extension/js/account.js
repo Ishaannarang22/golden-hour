@@ -2,7 +2,6 @@
 import { cloud, SERVER } from './cloud.js';
 import { settings } from './store.js';
 import { h, iconEl, toast } from './ui.js';
-import { bringOver } from './bridge.js';
 import { sinceWords } from './routine.js';
 import { count } from './usage.js';
 
@@ -36,7 +35,7 @@ export function signInButton({ cls = 'btn primary', text = 'Sign in', onDone = (
   });
   return { btn, say };
 }
-export const FINE_PRINT = () => ['Your account counts which features get used, never what you write. You can turn that off any time. ',
+export const FINE_PRINT = () => ['Signing in keeps your tasks, notes, goals, upcoming events and screen settings in your account online, where your agents can reach them. It also counts which features get used, never what you write, and you can turn that off. ',
   h('a', { href: `${SERVER}/privacy`, target: '_blank', rel: 'noopener' }, 'Privacy')];
 
 export const REASONS = [
@@ -146,5 +145,5 @@ export function accountSection(ui) {
   });
   if (knownAccount()) paint(knownAccount()); else rest.append(h('div', { class: 'ac-wait', 'aria-label': 'Loading' }));
   setTimeout(load, 0);
-  return [...ui.head('Account', 'Your things, on every browser you sign in to.'), mine, bringOver({ btn: 'btn primary' }) || '', rest];
+  return [...ui.head('Account', 'Your things, on every browser you sign in to.'), mine, rest];
 }

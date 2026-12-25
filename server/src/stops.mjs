@@ -1,6 +1,6 @@
 // Bus stop search for agents (ctx.stops in core/dashboard.mjs). Reads public feeds of the agencies the extension ships
 // with, never an address from a caller, and never while a person's row is locked (see callTool in dashboards.mjs).
-import { createStopSearch } from '../../extension/js/transit/findstops.js';
+import { createStopSearch } from './findstops.mjs';
 
 const TIMEOUT = 15_000;       // well inside the function's 60 seconds
 const MAX_ZIP = 40e6;         // most kept in memory from an agency that only sends its whole timetable

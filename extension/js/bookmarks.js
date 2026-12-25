@@ -1,21 +1,23 @@
-// Bookmarks bar along the top of the dashboard (extension only, uses chrome.bookmarks and chrome.topSites).
+// Bookmarks bar along the top of the dashboard (chrome.bookmarks and chrome.topSites).
 import { settings, on } from './store.js';
 import { h, iconEl, setOpen, dismissible, toggleOpen } from './ui.js';
+import { siteIcon } from './links.js';
 
 let bar;
 let cleanups = [];
 let listening = false;
-const favicon = (url) => { try { return `https://www.google.com/s2/favicons?sz=32&domain=${new URL(url).hostname}`; } catch { return ''; } };
+// From Chrome's own icons, so no other service learns which sites someone visits.
+export const ownIcon = (url) => `${chrome.runtime.getURL('/_favicon/')}?size=32&pageUrl=${encodeURIComponent(url)}`;
 const target = () => (settings.linksOpts.newTab ? '_blank' : '_self');
 
 function link(node) {
   return h('a', { class: 'bm', href: node.url, target: target(), title: node.title || node.url },
-    h('img', { src: favicon(node.url), alt: '' }), settings.linksOpts.iconsOnly ? '' : h('span', {}, node.title || new URL(node.url).hostname));
+    siteIcon(node.url, ownIcon), settings.linksOpts.iconsOnly ? '' : h('span', {}, node.title || new URL(node.url).hostname));
 }
 
 function folder(title, children, icon = 'board') {
   const pop = h('div', { class: 'pop bm-pop', hidden: true }, ...children.map((c) => (c.url ? h('a', { class: 'link-row', href: c.url, target: target() },
-    h('img', { src: favicon(c.url), alt: '' }), c.title || c.url) : '')));
+    siteIcon(c.url, ownIcon), c.title || c.url) : '')));
   const btn = h('button', { class: 'bm', onclick: () => toggleOpen(pop) }, iconEl(icon), settings.linksOpts.iconsOnly ? '' : h('span', {}, title));
   const wrap = h('div', { class: 'anchor' }, btn, pop);
   cleanups.push(dismissible(pop, () => setOpen(pop, false), [btn]));

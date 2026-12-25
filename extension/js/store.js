@@ -43,9 +43,8 @@ export const DEFAULT_SETTINGS = {
     mantras: true,
     stashes: [],
   },
-  weather: { units: fahrenheit ? 'f' : 'c', place: null },   // place: {name, lat, lon} or null for auto
+  weather: { units: fahrenheit ? 'f' : 'c', place: null, auto: false },   // place: {name, lat, lon}; auto: may use where they are, once they said so
   calendar: { sources: [] },               // [{name, url, color}]
-  bridge: { url: 'http://localhost:7788', token: '', enabled: false },
   agents: { allowHtml: true, hidden: [] },
   links: [
     { title: 'Gmail', url: 'https://mail.google.com' },
@@ -59,7 +58,7 @@ export const DEFAULT_SETTINGS = {
   balance: { enabled: false, hours: '9-5', customStart: 9, customEnd: 17, days: 'weekdays', customDays: [1, 2, 3, 4, 5] },
   linksOpts: { newTab: false, stayOpen: false, bookmarksBar: false, iconsOnly: false, topSitesFolder: true, bookmarksManager: false },
   focusExtras: { showTasks: true, topTaskInCenter: false, countUp: false, showLinks: true, showCalendar: true, showWidgets: false },
-  search: { engine: 'google' },
+  search: { engine: 'browser' },
   agenda: { x: null, y: null, scale: 1, w: null, h: null },   // spot (0-1), text size, and width and height in px (null: its own size) of the calendar panel
   // agency: an id from transit/agencies.js, one of `own` (agencies the person added, with any key), or 'agent'. stop: that
   // agency's stop id. Then the spot (0-1) and size of the panel.
@@ -133,6 +132,9 @@ function merge(base, extra) {
 }
 
 export const settings = merge(DEFAULT_SETTINGS, read('settings', {}));
+// From when each person ran their own server: its address and key go.
+if (settings.bridge) { delete settings.bridge; write('settings', settings); }
+localStorage.removeItem('gh.opQueue');
 // Photos used to come from one or two states: that choice keeps working.
 migratePhotos(settings.photos);
 // Before other agencies existed only a CATA stop number was saved: that stop keeps working.
@@ -160,15 +162,6 @@ export function mutate(fn, op) {
   write('data', data);
   emit('data', data);
   if (op) emit('op', op);
-}
-
-// The page served by the bridge (http/https) connects to its own origin by default.
-const DEFAULT_BRIDGE = 'http://localhost:7788';
-const servedByBridge = /^https?:$/.test(location.protocol);
-export function bridgeConfig() {
-  const b = settings.bridge;
-  const url = (servedByBridge && b.url === DEFAULT_BRIDGE ? location.origin : b.url).replace(/\/$/, '');
-  return { url, token: b.token, enabled: b.enabled || (servedByBridge && !b.optedOut) };
 }
 
 export const today = () => {

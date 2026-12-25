@@ -1,6 +1,5 @@
 // The soundscape synthesizer: Web Audio scenes (no audio files) and a custom stream URL, one at a time.
-// It runs where the sound should live: in the extension, the offscreen document (offscreen.js), so it outlasts a
-// reload of the tab; on the bridge-served page, the page itself. The dashboard talks to sounds.js, never to this.
+// It runs in the offscreen document (offscreen.js), so it outlasts a reload of the tab. The dashboard talks to sounds.js.
 
 export const SCENES = [
   { id: 'rain', label: 'Rainfall', color: '#2f5560' },
@@ -302,20 +301,13 @@ export function pause() {
   ctx.suspend();
   active.el?.pause();
 }
-export function resume() {
+function resume() {
   if (!active || !paused) return;
   paused = false;
   ctx.resume();
   active.el?.play().catch(() => {});
 }
 
-// True while a scene should be sounding but the browser holds the audio back until the person clicks or types.
-export async function held() {
-  if (!active || paused) return false;
-  await Promise.race([ctx.resume(), new Promise((r) => setTimeout(r, 300))]);
-  return ctx.state !== 'running';
-}
-
-// running: the audio clock is moving (false while paused, or held back by the browser).
+// running: the audio clock is moving (false while paused).
 export const state = () => ({ id: active?.id || null, url: active?.url || '', paused, volume, startedAt: active?.startedAt || 0, running: ctx?.state === 'running' });
 export const sceneLabel = (id) => (id === 'custom' ? 'Custom' : SCENES.find((s) => s.id === id)?.label || id);

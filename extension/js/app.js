@@ -14,7 +14,6 @@ import { initSettings, openSettings } from './settings.js';
 import { initBoard, toggleBoard } from './board.js';
 import { initSync } from './sync.js';
 import { initUsage } from './usage.js';
-import { completeRedirect } from './spotify.js';
 import { initWidgets } from './widgets.js';
 import { initBelow } from './below.js';
 import { initAppearance } from './appearance.js';
@@ -27,7 +26,6 @@ import { initTransit } from './transit.js';
 import { initAgenda } from './agenda.js';
 import { needsOnboarding, runOnboarding } from './onboarding.js';
 import { initFooterTip } from './footertip.js';
-import { toast } from './ui.js';
 
 function applyVisibility() {
   document.querySelectorAll('[data-widget]').forEach((el) => {
@@ -54,8 +52,6 @@ function shortcuts() {
 
 async function start() {
   if (await restoreFromBackup()) { location.reload(); return; }
-  // Returning from Spotify sign-in on the bridge page.
-  completeRedirect().then((ok) => ok && toast('Spotify connected')).catch((e) => toast(e.message));
   await initBackground();
   initAppearance();
   initBalance();

@@ -65,8 +65,9 @@ export function glassPanel(key, { label, head, body, rows, size }) {
   function place() {
     const scale = savedScale();
     card.style.zoom = scale === 1 ? '' : String(scale);
+    card.style.setProperty('--zoom', scale);
     if (rows) card.style.setProperty('--rows', rowCount());
-    if (size) { card.style.setProperty('--zoom', scale); setSize(settings[key].w, settings[key].h); }
+    if (size) setSize(settings[key].w, settings[key].h);
     const { x, y } = settings[key];
     const free = x != null && y != null;
     panel.classList.toggle('placed', free);

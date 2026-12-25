@@ -1,5 +1,5 @@
 // The one source of calendar events for the page. Reads the person's private iCal links, falls back to their account's
-// server and then the bridge, and keeps the last good copy, so a calendar that fails to load still shows what it had.
+// server, and keeps the last good copy, so a calendar that fails to load still shows what it had.
 // Everything that shows events (the tile, the calendar panel, Next events, the Today board) reads from here and
 // listens for the `events` event.
 //
@@ -8,10 +8,9 @@
 //   calendarState() { connected, loading, loadedAt, failed: [names], from, to }. from and to are the loaded window.
 //   showRange(a, b) makes sure a stretch of time is loaded, for looking at another month.
 //   refreshEvents(force), colorOf(name)
-import { settings, saveSettings, on, emit, bridgeConfig } from './store.js';
+import { settings, saveSettings, on, emit } from './store.js';
 import { cloud, fetchCalendar as throughAccount } from './cloud.js';
 import { localDay, parseICS } from './ics.js';
-import { dayDiff, dayStart } from './dayplan.js';
 
 const CACHE = 'gh.events';
 const TTL = 10 * 60_000;
@@ -53,17 +52,6 @@ function usualRange() {
   return { from: new Date(d.getFullYear(), d.getMonth(), -6).getTime(), to: new Date(d.getFullYear(), d.getMonth() + 2, 8).getTime() };
 }
 
-async function fromBridge({ to }) {
-  const b = bridgeConfig();
-  if (!b.enabled) throw new Error('off');
-  const r = await fetch(`${b.url}/api/calendar/events?days=${dayDiff(to, Date.now()) + 1}`, {
-    headers: settings.bridge.token ? { Authorization: `Bearer ${settings.bridge.token}` } : {},
-    signal: AbortSignal.timeout(12_000),
-  });
-  if (!r.ok) throw new Error('bridge');
-  return (await r.json()).events;
-}
-
 // The text of the file behind a calendar link. How it is fetched is only known here; reading it is parseICS's job.
 // Some calendars don't let a browser read them directly. For someone signed in, their account's server then reads the link.
 async function fetchCalendar(url) {
@@ -92,15 +80,11 @@ async function load(want) {
   const mine = ++run;
   const sources = [...settings.calendar.sources];
   triedAt = Date.now();
-  const direct = await Promise.all(sources.map((s) => fetchCalendar(s.url).then((text) => parseICS(text, { fromMs: want.from, toMs: want.to, calendar: s.name })).catch(() => null)));
-  const bridge = direct.includes(null) ? await fromBridge(want).catch(() => null) : null;
+  const loaded = await Promise.all(sources.map((s) => fetchCalendar(s.url).then((text) => parseICS(text, { fromMs: want.from, toMs: want.to, calendar: s.name })).catch(() => null)));
   if (mine !== run) return;   // the calendars changed while this was loading
-  const servedByBridge = /^https?:$/.test(location.protocol);
   const missing = [];
   const all = sources.flatMap((s, i) => {
-    const viaBridge = bridge?.filter((e) => e.calendar === s.name);
-    const got = direct[i] || (viaBridge && (viaBridge.length || servedByBridge) ? viaBridge : null);
-    if (got) return got;
+    if (loaded[i]) return loaded[i];
     missing.push(s.name);
     return list.filter((e) => e.calendar === s.name);
   });
@@ -108,8 +92,7 @@ async function load(want) {
   if (missing.length === sources.length) return;
   list = settle(all);
   loadedAt = Date.now();
-  // The bridge only looks ahead, from yesterday on.
-  range = { ...want, from: bridge ? Math.max(want.from, dayStart(Date.now(), -1)) : want.from };
+  range = want;
   try { localStorage.setItem(CACHE, JSON.stringify({ at: loadedAt, events: list, ...range })); } catch { localStorage.removeItem(CACHE); }   // too big to keep
 }
 
@@ -158,7 +141,6 @@ export function initEvents() {
   document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshEvents(); });
   addEventListener('online', () => refreshEvents(true));
   on('calendar-sources', () => { tidySources(); refreshEvents(true); });
-  on('bridge', (connected) => { if (connected && failed.length) refreshEvents(true); });
   let signedIn = false;
   on('sync', () => { const was = signedIn; signedIn = !!cloud.account(); if (signedIn && !was && failed.length) refreshEvents(true); });
 }

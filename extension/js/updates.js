@@ -176,7 +176,7 @@ export function initUpdates(app) {
   head.append(head.count, head.back, head.clear);
   more = h('button', { class: 'up-more', onclick: () => { all = !all; emit('data', data); } });
   sheet = h('div');
-  glass = h('div', { class: 'up-sheet', hidden: true, onscroll: edge }, sheet);
+  glass = h('div', { class: 'up-sheet', hidden: true, onscroll: edge, onanimationend: edge }, sheet);
   stackEl = h('aside', { class: 'card-stack', 'aria-label': 'Updates', hidden: true, onscroll: edge }, head, glass);
   app.append(stackEl);
   const seen = new ResizeObserver(edge);

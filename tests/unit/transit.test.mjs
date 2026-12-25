@@ -7,7 +7,7 @@ import * as ip from '../../extension/js/transit/infopoint.js';
 import * as oba from '../../extension/js/transit/onebusaway.js';
 import { providerFor } from '../../extension/js/transit/provider.js';
 import { checkTransit, agentProvider, NO_TRANSIT, MAX_DEPARTURES } from '../../extension/js/transit/agent.js';
-import { createStopSearch } from '../../extension/js/transit/findstops.js';
+import { createStopSearch } from '../../server/src/findstops.mjs';
 import { makeZip, mapleCity } from '../fixtures/transit.js';
 
 const now = Date.UTC(2026, 11, 2, 0, 30);
@@ -234,7 +234,7 @@ test('agent provider: the same shape as any other, with how old it is', async ()
   assert.equal((await p.stop()).stop.name, 'Main St');
 });
 
-// ---------- the stop search the bridge and the server share ----------
+// ---------- the stop search on the server ----------
 test('find_bus_stops: from the shipped agencies only, or a clear answer', async () => {
   await withFetch([[/catabus\.com.*GetAllStops/, [{ StopId: 511, Name: 'Vairo Blvd at The Pointe Inbound' }]]], async (asked) => {
     const find = createStopSearch();

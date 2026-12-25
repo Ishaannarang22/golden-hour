@@ -9,7 +9,6 @@ import { partOfDay } from './clock.js';
 import { stopPicker } from './transit/picker.js';
 import { cloud } from './cloud.js';
 import { FINE_PRINT, REASONS, signInButton } from './account.js';
-import { bringOver } from './bridge.js';
 import { connectAgent, copyButton, startingMessage } from './connect.js';
 import { count } from './usage.js';
 import { routineList } from './settings.js';
@@ -54,7 +53,7 @@ const SLOT = [['goal', 'flag', 'Main goal'], ['top', 'tasks', 'Top three'], ['se
 const TILES = [
   ['todo', 'tasks', 'Tasks', 'Your list for today'],
   ['focus', 'focus', 'Focus', 'A timer, and time focused today'],
-  ['weather', 'partly', 'Weather', 'Now and the days ahead'],
+  ['weather', 'partly', 'Weather', 'Sends your location to Open-Meteo'],
   ['calendar', 'calendar', 'Next event', 'Your next meeting, up top'],
   ['agenda', 'board', 'Calendar panel', 'The day ahead in a glass panel'],
   ['transit', 'bus', 'Bus times', 'The next ones from your stop'],
@@ -344,10 +343,14 @@ const SCENES = {
       });
       return t;
     });
+    const next = () => {
+      if (settings.show.weather) saveSettings({ weather: { ...settings.weather, auto: true } });   // the tile says what that sends
+      go(2);
+    };
     const el = h('section', {}, ...intro('Your screen', 'What do you want to see?', 'Pick what sits under the greeting, then everything else. You can change any of it later in Settings.'),
       label('Under the greeting'), slot, label('On your screen'), h('div', { class: 'ob-tiles' }, ...tiles), bus,
-      actions(cta('Continue', () => go(2))));
-    return { el, photo: pickFor('screen'), focus: slot.querySelector('.on'), next: () => go(2) };
+      actions(cta('Continue', next)));
+    return { el, photo: pickFor('screen'), focus: slot.querySelector('.on'), next };
   },
 
   look() {
@@ -386,8 +389,7 @@ const SCENES = {
     function paint(now) {
       const me = cloud.account();
       if (me) {
-        const move = bringOver({ btn: 'ob-btn' });
-        panel.replaceChildren(h('div', { class: 'cn-done' }, h('span', { class: 'cn-mark' }, iconEl('check')), h('b', {}, 'You’re signed in'), h('span', { class: 'cn-small' }, me.email)), move || '');
+        panel.replaceChildren(h('div', { class: 'cn-done' }, h('span', { class: 'cn-mark' }, iconEl('check')), h('b', {}, 'You’re signed in'), h('span', { class: 'cn-small' }, me.email)));
         const cont = cta('Continue', onward);
         acts.replaceChildren(cont);
         if (now) { spring(panel); cont.focus({ preventScroll: true }); }

@@ -14,15 +14,8 @@ const MAX_MESSAGES = 300;      // a second, before a card counts as flooding
 const MAX_EVENTS = 20;         // to the agent, in 10 seconds
 const PING = 2000;
 const HUNG = 6000;
-const inExtension = location.protocol === 'chrome-extension:';
 let kitCss = '';
-let frameDoc = '';
-const ready = Promise.all([
-  fetch('css/kit.css').then((r) => r.text()).then((t) => { kitCss = t; }),
-  // In the extension, card.html is a registered sandbox page. On the bridge page, sandboxed frames can't load documents
-  // from the local server, so the same page is inlined with srcdoc.
-  inExtension || fetch('card.html').then((r) => r.text()).then((t) => { frameDoc = t; }),
-]).catch(() => {});
+const ready = fetch('css/kit.css').then((r) => r.text()).then((t) => { kitCss = t; }).catch(() => {});
 
 export const isLive = (card) => card.kind === 'html' || card.kind === 'design';
 // A card's title, or what its design is called.
@@ -119,7 +112,6 @@ function load(r) {
   r.markup = markup;
   r.host.replaceChildren();
   if (markup === undefined) return words(r, 'The design for this card is missing.');
-  if (!inExtension && !frameDoc) { ready.then(() => { if (frameDoc) load(r); }); return; }
   if (keep(r.card.id).stopped === sign(markup)) return rest(r);
   const others = [...live].filter((x) => x.iframe);
   if (others.length >= MAX_LIVE) {
@@ -128,7 +120,7 @@ function load(r) {
     unload(spare);
   }
   const iframe = h('iframe', { class: 'ac-frame', sandbox: 'allow-scripts allow-popups allow-popups-to-escape-sandbox', title: r.card.title || 'Agent card' });
-  if (inExtension) iframe.src = 'card.html'; else iframe.srcdoc = frameDoc;
+  iframe.src = 'card.html';
   Object.assign(r, { iframe, begun: false, awaiting: 0, busy: 0, loads: 0, looks: '', touched: r.touched || Date.now() });
   iframe.addEventListener('load', () => {
     if (r.iframe !== iframe || (r.loads += 1) === 1) return;
@@ -337,7 +329,7 @@ export async function tryDesign({ id, version, html, sample }) {
     box.append(r.host);
     r.markup = html;
     const iframe = h('iframe', { class: 'ac-frame', sandbox: 'allow-scripts', title: 'Trying a design' });
-    if (inExtension) iframe.src = 'card.html'; else iframe.srcdoc = frameDoc;
+    iframe.src = 'card.html';
     Object.assign(r, { iframe, begun: false, awaiting: 0, busy: 0 });
     r.host.append(iframe);
   });

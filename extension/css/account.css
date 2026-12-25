@@ -50,12 +50,6 @@
 .cn-mark .ico { width: 22px; height: 22px; }
 @keyframes cn-pop { from { scale: 0.5; opacity: 0; } }
 
-/* What a bridge holds, one click from the account */
-.cn-move { display: flex; align-items: center; gap: 14px; padding: 13px 15px; border-radius: 14px; background: color-mix(in srgb, currentColor 8%, transparent); text-align: left; font-size: 14px; }
-.cn-move > div { flex: 1; display: grid; gap: 2px; }
-.cn-move > .ico { flex: none; width: 20px; height: 20px; }
-.cn-move > button { flex: none; }
-
 /* Settings > Agents */
 .cn-row { justify-content: flex-start; }
 .cn-row .cn-name-of { flex: 1; min-width: 0; overflow-wrap: anywhere; }
@@ -66,7 +60,6 @@
 .cn-box:not(:empty) { padding: 10px 0 6px; }
 
 /* Settings > Account */
-.settings-body > .cn-move { margin-bottom: 16px; }
 .ac-you { display: flex; align-items: center; gap: 14px; padding: 8px 0 10px; }
 .ac-you > div { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 15px; }
 .ac-you b { font-weight: 600; }
@@ -123,7 +116,7 @@ body.theme-light .cn-beacon::after { border-color: #c48c28; }
 body.theme-light .ac-state:is([data-kind='wait'], [data-kind='warn']) .ac-dot { background: #c48c28; }
 body.theme-light .ac-dot, body.theme-light .ob-live.arrived .ob-beacon { background: #2f9a5b; }
 body.theme-light .ob-btn.strong { background: #1d1f1e; color: #fff; }
-body.theme-light :is(.cn-row, .cn-copy, .cn-move, .cn-steps, .ac-you, .ac-rest) .btn:not(.primary, .danger) { background: rgba(0, 0, 0, 0.07); }
+body.theme-light :is(.cn-row, .cn-copy, .cn-steps, .ac-you, .ac-rest) .btn:not(.primary, .danger) { background: rgba(0, 0, 0, 0.07); }
 
 @media (max-width: 900px) { .ob .cn.open { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 760px) { .cn-levels { grid-template-columns: 1fr; } }

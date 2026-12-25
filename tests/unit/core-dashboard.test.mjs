@@ -1,8 +1,8 @@
-// State, dashboard ops, the overview and timed work, without a bridge.
+// State, dashboard ops, the overview and timed work.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { applyClientOp, commit, createState, ensure, mergeOffline, notePresence, ops, publicState, runDue, save, sendCommand, summary } from '../../core/dashboard.mjs';
+import { applyClientOp, commit, createState, ensure, ops, publicState, runDue, save, sendCommand, summary } from '../../core/dashboard.mjs';
 import { callTool } from '../../core/tools.mjs';
 import { localDate } from '../../core/time.mjs';
 import { uid } from '../../core/ids.mjs';
@@ -16,12 +16,6 @@ test('core stays portable: no Node modules, files, environment or requests, and 
     assert.doesNotMatch(read(`core/${f}`), /from '(?!\.)|import\(|\bprocess\.|\bBuffer\b|\brequire\(|\bfetch\(/, f);
   }
   for (const f of fs.readdirSync(new URL('../../extension/js/', import.meta.url), { recursive: true }).filter((x) => x.endsWith('.js'))) assert.doesNotMatch(read(`extension/js/${f}`), /(from |import\(|import )'[^']*core\//, f);
-});
-
-test('everything that ships the bridge ships core with it', () => {
-  assert.match(read('Dockerfile'), /^COPY core /m);
-  assert.match(read('scripts/mac-setup.mjs'), /'bridge', 'core', 'extension'/);
-  assert.match(read('setup/Setup.command'), /for d in bridge core extension;/);
 });
 
 test('createState and ensure: a new state is complete and shares nothing; an old one keeps its data', () => {
@@ -45,7 +39,7 @@ test('createState and ensure: a new state is complete and shares nothing; an old
 test('publicState leaves out what stays with the server', () => {
   const s = createState();
   s.top.finished.push({ title: 'Done', at: 1 });
-  s.calendarSources.push({ name: 'Work', url: 'https://example.com/secret.ics' });
+  s.events.push({ type: 'reply', value: 'secret' });
   const p = publicState(s);
   assert.deepEqual(Object.keys(p).sort(), ['cards', 'designs', 'focusLog', 'focusSessions', 'goal', 'notes', 'routine', 'schedules', 'spots', 'tasks', 'timeZone', 'top', 'transit', 'updatedAt', 'view', 'widgets', 'wishes']);
   assert.deepEqual(p.top, { items: [], at: 0, source: '' });
@@ -106,7 +100,7 @@ test('client ops: tasks, notes, widgets, focus, cards, views, wishes and the rou
   assert.throws(() => op({ type: 'bogus' }), /Unknown op bogus/);
 });
 
-test('the main goal and the overview use the person\'s today, and a host zone only until they report one', async () => {
+test('the main goal and the overview use the person\'s today', async () => {
   const tz = 'Pacific/Kiritimati';   // UTC+14
   const far = 'Pacific/Pago_Pago';   // UTC-11, so never the same date as Kiritimati
   const c = host({ timeZone: tz, tabs: 0 });
@@ -121,33 +115,15 @@ test('the main goal and the overview use the person\'s today, and a host zone on
   assert.deepEqual(dash.dashboard, { open: false });
   c.state.timeZone = far;
   assert.equal((await summary(c)).date, localDate(Date.now(), far));
-  const s = createState();
-  applyClientOp(s, { type: 'goal.set', text: 'x' }, { timeZone: tz });
-  assert.equal(s.goal.date, localDate(Date.now(), tz));
-  applyClientOp(createState(), { type: 'goal.set', text: 'x' }, { timeZone: 'Not/AZone' });
+  applyClientOp(c.state, { type: 'goal.set', text: 'x' });
+  assert.equal(c.state.goal.date, localDate(Date.now(), far));
 });
 
-test('presence: fresh for 90 seconds, the layout kept from the last dashboard that sent one', async () => {
-  let p = notePresence(null, { focusMode: true, sound: 'rain', photo: 'Big Sur', layout: { clock24: true } });
-  assert.deepEqual((await summary(host({ presence: p, tabs: 0 }))).dashboard, { open: true, focusMode: true, timer: undefined, sound: 'rain', photo: 'Big Sur' });
-  p = notePresence(p, { focusMode: false, layout: 'junk' });
-  assert.deepEqual(p.layout.values, { clock24: true });
-  assert.deepEqual((await summary(host({ presence: { ...p, at: Date.now() - 91_000 }, tabs: 0 }))).dashboard, { open: false });
+test('presence: fresh for 90 seconds, and a dashboard counts as open when one is', async () => {
+  const presence = { at: Date.now(), focusMode: true, sound: 'rain', photo: 'Big Sur' };
+  assert.deepEqual((await summary(host({ presence, tabs: 0 }))).dashboard, { open: true, focusMode: true, timer: undefined, sound: 'rain', photo: 'Big Sur' });
+  assert.deepEqual((await summary(host({ presence: { ...presence, at: Date.now() - 91_000 }, tabs: 0 }))).dashboard, { open: false });
   assert.deepEqual((await summary(host({ tabs: 1 }))).dashboard, { open: true });
-});
-
-test('offline copy: taken only when newer, in place, and only checks for the top three', () => {
-  const s = createState();
-  const [a] = ops.setTop(s, { tasks: titles('A') });
-  s.updatedAt = 100;
-  s.cards.push({ id: 'c' });
-  assert.equal(mergeOffline(s, { updatedAt: 100, tasks: [{ id: 'x' }] }), false);
-  assert.equal(mergeOffline(s, {}), false);
-  assert.deepEqual(s.tasks, []);
-  assert.equal(mergeOffline(s, { updatedAt: 101, tasks: [{ id: 'x' }], cards: [], top: { items: [{ id: a.id, title: 'Hacked', done: true }] } }), true);
-  assert.equal(s.tasks[0].id, 'x');
-  assert.equal(s.cards.length, 1, 'cards never come from a dashboard');
-  assert.deepEqual([s.top.items[0].title, s.top.items[0].done], ['A', true]);
 });
 
 test('commands say how many dashboards got them', async () => {

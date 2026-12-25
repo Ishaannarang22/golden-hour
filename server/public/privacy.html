@@ -14,41 +14,62 @@
 <header class="bar"><a class="brand" href="/">Golden Hour</a><nav aria-label="Main"><a href="/support">Support</a><a href="/account">Your account</a></nav></header>
 <div class="band"><img class="photo" src="https://thumb.wikimedia.org/wikipedia/commons/thumb/9/94/Blue_haze_over_wooded_slopes_%28Unsplash%29.jpg/1920px-Blue_haze_over_wooded_slopes_%28Unsplash%29.jpg" srcset="https://thumb.wikimedia.org/wikipedia/commons/thumb/9/94/Blue_haze_over_wooded_slopes_%28Unsplash%29.jpg/960px-Blue_haze_over_wooded_slopes_%28Unsplash%29.jpg 960w, https://thumb.wikimedia.org/wikipedia/commons/thumb/9/94/Blue_haze_over_wooded_slopes_%28Unsplash%29.jpg/1920px-Blue_haze_over_wooded_slopes_%28Unsplash%29.jpg 1920w, https://thumb.wikimedia.org/wikipedia/commons/thumb/9/94/Blue_haze_over_wooded_slopes_%28Unsplash%29.jpg/3840px-Blue_haze_over_wooded_slopes_%28Unsplash%29.jpg 3840w" sizes="100vw" alt="" fetchpriority="high"><h1>Privacy</h1></div>
 <main>
-<p class="lead">Golden Hour works without an account, and then your things stay in your browser. This page is about what happens when you sign in, so that your agents and your other browsers can reach your dashboard.</p>
+<p class="lead">Golden Hour is a new tab page for Chrome. Without an account, what you write stays in your browser. If you sign in, your dashboard is also kept on our server, so that your agents and your other browsers can reach it. There are no ads, and nothing is sold.</p>
 <p>Last changed on December 25, 2026.</p>
 
-<h2>What we store</h2>
+<h2>Without an account</h2>
+<p>Everything you write or set is kept in Chrome's storage for the extension, on your computer: your name, goal, tasks, notes, links, settings, focus time and the photos you add. None of it comes to us, and nothing is counted. The page still asks a few other services for what it shows, such as photos and weather. They are listed below.</p>
+
+<h2>What we store when you sign in</h2>
+<p>Signing in is your choice, in setup or in Settings &gt; Account. The first time, what is already in your browser is added to your account.</p>
 <ul>
 <li><strong>You.</strong> Your email address, your name if you give one, and your time zone.</li>
 <li><strong>Your dashboard.</strong> Tasks, goal, notes, wishes, routine, focus time, tiles, and the cards, designs, views, schedules and bus times your agents make. Also where you put their panels, and how their cards came out on your screen (size, the card's own text and any errors), so they can fix them.</li>
-<li><strong>What your open tab reports.</strong> Whether a tab is open, the focus timer, the sound and photo that are on, your screen settings, and upcoming events from calendars you connected, so your agents can plan around them. If your browser may not read a calendar link itself, our server reads it for you and keeps neither the link nor the calendar file.</li>
+<li><strong>What your open tab reports.</strong> Whether a tab is open, the focus timer, the sound or song that is playing, the title of the photo, your screen settings, and upcoming events from calendars you connected (title, time, place, meeting link and which calendar), so your agents can plan around them.</li>
 <li><strong>Your agents and browsers.</strong> Their names, what each may do and when it was last used. Keys and sign-ins are stored only as fingerprints that cannot be turned back into the key.</li>
 </ul>
-<p>We don't store your browsing history, the sites you block, your location, or anything from your email or other apps. Your agent may read those if you let it, but that is between you and the agent.</p>
+<p>These stay in your browser even then: private calendar links, the sites you block, your bookmarks and most visited sites, your saved links, photos you add, your own quotes and mantras, your Spotify sign-in, your location, and transit agencies you added with their keys. If your browser may not read a calendar link itself, our server reads it for you and keeps neither the link nor the calendar file.</p>
 
 <h2>Who can see it</h2>
 <ul>
-<li><strong>Agents you connect,</strong> as far as the level you chose allows. What an agent reads goes to the company that runs it, under that company's own terms.</li>
-<li><strong>The companies that run our server.</strong> Vercel runs the server and Neon keeps the database and sign-in, both in the United States. Resend delivers our emails. They handle your data only to do that work for us.</li>
+<li><strong>Agents you connect,</strong> as far as the level you chose allows: look only, show things, or full help. What an agent reads goes to the company that runs it, under that company's own terms. You can change the level or disconnect the agent at any time in Settings &gt; Agents.</li>
+<li><strong>The companies that run our server.</strong> Vercel runs the server and Neon keeps the database and sign-in, both in the United States. Resend delivers our emails, and PostHog receives the usage counts. They handle your data only to do that work for us.</li>
 <li><strong>Google,</strong> only if you choose to sign in with it.</li>
 </ul>
-<p>Data travels over encrypted connections. It is not end-to-end encrypted, because the server has to read your dashboard to run your agents' tools. We don't sell data, show ads or train models with what you write.</p>
-<p>Photos on these pages come from Wikimedia and the lettering from Google Fonts, so those services see the address of your internet connection, as any website you visit does.</p>
+<p>We don't read what is on your dashboard, unless you ask us to while we help you, or when security or the law requires it. We don't sell data, show ads, use your data to judge credit, or train models with what you write. Data travels over encrypted connections. It is not end-to-end encrypted, because the server has to read your dashboard to run your agents' tools.</p>
+<p>The use of information received from Chrome's APIs follows the <a href="https://developer.chrome.com/docs/webstore/program-policies/user-data-faq">Chrome Web Store User Data Policy</a>, including the Limited Use requirements.</p>
+
+<h2>Services your browser talks to</h2>
+<p>To show its content, the page asks these services directly, with or without an account. They see the address of your internet connection, as any website you visit does. None of them get your tasks or notes.</p>
+<ul>
+<li><strong>Wikimedia</strong> for the photos.</li>
+<li><strong>Google Fonts</strong> for the lettering, and <strong>Google's icon service</strong> for the icons next to your saved links, which tells it the domains of those links. Icons for bookmarks and most visited sites come from Chrome itself.</li>
+<li><strong>Open-Meteo</strong> for the weather and for finding a city. It gets your location rounded to about a kilometer, or the city you typed.</li>
+<li><strong>The transit agency you pick,</strong> only if you turn on bus times. Some agencies are told which stop you picked, or get a key you gave us for them. If you click Near me, stops are usually found on your own computer, but an agency that runs a OneBusAway server gets your location.</li>
+<li><strong>Your calendar provider,</strong> only if you add a calendar link.</li>
+<li><strong>Spotify,</strong> only if you sign in to it.</li>
+<li><strong>Your search engine,</strong> when you search from the page.</li>
+<li><strong>An audio address you paste,</strong> when you play it.</li>
+<li><strong>Addresses in an interface your agent made.</strong> Agents can design their own cards. They run in a closed-off frame that can't reach the rest of your dashboard or your sign-in, but an agent can have one load a picture or data from the web. You can turn off custom interfaces in Settings &gt; Agents.</li>
+</ul>
+
+<h2>Location</h2>
+<p>We use your location only to show the weather and, when you click Near me, the stops around you. For the weather, setup says so and you choose; before that nothing is looked up. You can type a city or a stop instead. It is never sent to our server.</p>
 
 <h2>Usage counts</h2>
-<p>To learn which features are worth keeping, we count things like "a focus session was started" or "an agent used the put_card tool". A count has the name of the feature and a random number, and goes through PostHog. It never has your words, tasks, cards, calendar, email address, name, sites or internet address. You can turn it off in your account or in the extension's settings, and we also respect your browser's Do Not Track and Global Privacy Control signals.</p>
+<p>To learn which features are worth keeping, we count things like "a focus session was started" or "an agent used the put_card tool". This starts only after you sign in. A count has the name of the feature and a random number, and goes through PostHog. It never has your words, tasks, cards, calendar, email address, name, sites or internet address. You can turn it off in Settings &gt; Account, and we also respect your browser's Do Not Track and Global Privacy Control signals.</p>
 
 <h2>Emails</h2>
-<p>You get a code when you sign in and one welcome email. The morning summary and weekly recap are off unless you turn them on. They contain your tasks, goal, events and focus time, because that is what they are for. Every one has a link that turns it off.</p>
+<p>You get a code when you sign in with your email address, and one welcome email. The morning summary and weekly recap are off unless you turn them on. They contain your tasks, goal, events and focus time, because that is what they are for. Every one has a link that turns it off.</p>
 
 <h2>Cookies</h2>
-<p>This website uses cookies only to keep you signed in and to finish signing in. There are none for ads or tracking.</p>
+<p>Our website uses cookies only to keep you signed in and to finish signing in. There are none for ads or tracking.</p>
 
 <h2>How long we keep it</h2>
-<p>Your dashboard stays until you delete it or your account. A browser you don't use for 60 days is signed out. Counters that stop abuse are gone within an hour or a day.</p>
+<p>Your dashboard stays until you delete it or your account. A browser you don't use for 60 days is signed out. Counters that stop abuse are cleared within a day or two.</p>
 
 <h2>Taking it with you, and deleting it</h2>
-<p>In <a href="/account">your account</a> you can download everything as one file, or delete your account. Deleting removes your data from our database at once. Copies our database provider keeps to recover from failures disappear within days, and our email provider keeps delivered emails for about 30 days.</p>
+<p>In Settings &gt; Account or in <a href="/account">your account</a> on the web you can download everything as one file, or delete your account. Deleting removes your data from our database at once. Copies our database provider keeps to recover from failures disappear within days, and our email provider keeps delivered emails for about 30 days. What is in your browser stays until you reset it in Settings &gt; Data or remove the extension.</p>
 
 <h2>Children</h2>
 <p>Golden Hour accounts are for people aged 13 and over, or older where the law asks for it.</p>

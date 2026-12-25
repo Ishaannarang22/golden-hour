@@ -29,7 +29,7 @@ let label;
 let shown = '';    // id of the view on screen
 let ids = new Set();
 let busy = false;  // mid-transition: sync again when it ends
-let ended = '';    // the view the person closed here (id and start), in case the bridge sends it once more before it hears
+let ended = '';    // the view the person closed here (id and start), in case the server sends it once more before it hears
 let timer;
 let settling;
 const cache = new Map();   // card id -> rendered card (crossfades in place when it changes)
@@ -229,7 +229,7 @@ function leave() {
 function sync() {
   clearTimeout(timer);
   const want = resolve(activeView());
-  // Ends on this screen at its time, without waiting for the bridge.
+  // Ends on this screen at its time, without waiting for the server.
   if (want) timer = setTimeout(sync, Math.min(new Date(want.v.until).getTime() - Date.now() + 50, 2 ** 31 - 1));
   if (busy) return;
   if (want && shown === want.v.id) glide(() => update(want));
