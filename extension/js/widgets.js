@@ -1,5 +1,5 @@
 // "Add" widgets in the top right: World Clocks, Countdowns and Metrics.
-// They live in synced data so assistants can update them (e.g. a metric) through the bridge.
+// They live in synced data so assistants can update them (e.g. a metric).
 import { data, mutate, on, uid } from './store.js';
 import { h, iconEl, setOpen, dismissible, toast, toggleOpen } from './ui.js';
 

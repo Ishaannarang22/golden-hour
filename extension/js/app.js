@@ -12,7 +12,8 @@ import { initWeather } from './weather.js';
 import { initCalendar } from './calendar.js';
 import { initSettings, openSettings } from './settings.js';
 import { initBoard, toggleBoard } from './board.js';
-import { initBridge } from './bridge.js';
+import { initSync } from './sync.js';
+import { initUsage } from './usage.js';
 import { completeRedirect } from './spotify.js';
 import { initWidgets } from './widgets.js';
 import { initBelow } from './below.js';
@@ -81,11 +82,12 @@ async function start() {
   initCards();
   initViews();
   initBoard();
-  initBridge();
+  initUsage();
+  const synced = initSync();
   applyVisibility();
   on('settings', applyVisibility);
   shortcuts();
-  if (needsOnboarding(settings)) await runOnboarding({ from: 'start' });
+  if (needsOnboarding(settings)) { await synced; await runOnboarding({ from: 'start' }); }   // setup needs to know who is signed in
   initFooterTip();
 }
 

@@ -1,0 +1,139 @@
+/* Accounts and agents (account.js, connect.js): Settings > Account and Agents, and the same pieces in first-run setup.
+   Colors come from the text color, so it all sits well on any glass and in the light theme. */
+.settings nav button[hidden] { display: none; }
+.cn-small { display: block; margin: 0; font-size: 12.5px; line-height: 1.5; opacity: 0.72; }
+.cn-small a, .ob-fine a { text-decoration: underline; text-underline-offset: 2px; }
+.cn-error { margin: 0; font-size: 13px; line-height: 1.45; color: #f0a39b; }
+.cn-error:empty { display: none; }
+.row-desc.ac-desc { word-break: normal; line-height: 1.45; }
+
+/* The four kinds of agent, then the steps for the one picked */
+.cn { display: grid; gap: 14px; }
+.cn-who { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.cn-agent, .cn-level {
+  text-align: left; border-radius: 13px; background: color-mix(in srgb, currentColor 6%, transparent); border: 1px solid color-mix(in srgb, currentColor 10%, transparent);
+  transition: background var(--med) var(--ease), border-color var(--med);
+}
+.cn-agent { display: flex; align-items: center; gap: 12px; padding: 11px 13px; }
+.cn-agent:hover, .cn-level:hover { background: color-mix(in srgb, currentColor 11%, transparent); }
+.cn-agent.on, .cn-level.on { background: color-mix(in srgb, currentColor 16%, transparent); border-color: color-mix(in srgb, currentColor 60%, transparent); }
+.cn-ico { flex: none; width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; background: color-mix(in srgb, currentColor 12%, transparent); }
+.cn-ico .ico { width: 18px; height: 18px; }
+.cn :is(.cn-agent, .cn-level) b { display: block; font-size: 14.5px; font-weight: 600; }
+.cn :is(.cn-agent, .cn-level) small { display: block; margin-top: 1px; font-size: 12.5px; line-height: 1.4; opacity: 0.74; }
+.cn-how[hidden] { display: none; }
+.cn-body { display: grid; gap: 14px; animation: rise var(--med) var(--ease); }
+.cn-steps { margin: 0; padding: 0; list-style: none; counter-reset: cn; display: grid; gap: 14px; font-size: 14px; line-height: 1.5; }
+.cn-steps li { counter-increment: cn; display: grid; grid-template-columns: 24px 1fr; gap: 12px; }
+.cn-steps li::before { content: counter(cn); width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 700; background: color-mix(in srgb, currentColor 18%, transparent); }
+.cn-steps li > div { display: grid; gap: 9px; justify-items: start; padding-top: 1px; }
+.cn-open { display: inline-flex; align-items: center; gap: 6px; text-decoration: none; }
+.cn-open .ico { width: 13px; height: 13px; }
+.cn-copy { width: 100%; display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 14px; border-radius: 12px; background: color-mix(in srgb, currentColor 9%, transparent); }
+.cn-copy code { flex: 1; min-width: 0; padding: 0; background: none; font: 500 13px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap: anywhere; user-select: text; }
+.cn-field { display: grid; gap: 7px; }
+.cn-field > span { font-size: 13px; font-weight: 600; }
+.cn-levels { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.cn-level { padding: 10px 12px; align-self: stretch; display: flex; flex-direction: column; }
+.cn-go { display: flex; }
+.cn-title { font-size: 16px; font-weight: 600; }
+.cn-body > .btn { justify-self: start; }
+
+/* Waiting: a soft beacon, calm rings that never spin */
+.cn-wait { display: flex; align-items: center; gap: 14px; padding: 4px 2px 4px 6px; font-size: 13.5px; font-weight: 500; }
+.cn-beacon { position: relative; flex: none; width: 9px; height: 9px; border-radius: 50%; background: #f2c98a; }
+.cn-beacon::after { content: ''; position: absolute; inset: 0; border-radius: 50%; border: 1.5px solid #f2c98a; animation: cn-ring 2.4s var(--ease) infinite; }
+@keyframes cn-ring { from { scale: 1; opacity: 0.9; } to { scale: 3.4; opacity: 0; } }
+.cn-done { display: grid; justify-items: center; gap: 10px; padding: 8px 0 4px; text-align: center; font-size: 17px; }
+.cn-done b { font-weight: 600; }
+.cn-mark { width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center; background: #7fe0a0; color: #12301f; box-shadow: 0 0 0 7px rgba(127, 224, 160, 0.16), 0 0 28px rgba(127, 224, 160, 0.5); animation: cn-pop 620ms cubic-bezier(0.3, 1.5, 0.5, 1) both; }
+.cn-mark .ico { width: 22px; height: 22px; }
+@keyframes cn-pop { from { scale: 0.5; opacity: 0; } }
+
+/* What a bridge holds, one click from the account */
+.cn-move { display: flex; align-items: center; gap: 14px; padding: 13px 15px; border-radius: 14px; background: color-mix(in srgb, currentColor 8%, transparent); text-align: left; font-size: 14px; }
+.cn-move > div { flex: 1; display: grid; gap: 2px; }
+.cn-move > .ico { flex: none; width: 20px; height: 20px; }
+.cn-move > button { flex: none; }
+
+/* Settings > Agents */
+.cn-row { justify-content: flex-start; }
+.cn-row .cn-name-of { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.cn-row .select { min-width: 128px; }
+.cn-list > .cn-small { padding: 8px 0; }
+.cn-foot { display: flex; padding: 10px 0 4px; }
+.cn-foot .ico { margin-right: 2px; }
+.cn-box:not(:empty) { padding: 10px 0 6px; }
+
+/* Settings > Account */
+.settings-body > .cn-move { margin-bottom: 16px; }
+.ac-you { display: flex; align-items: center; gap: 14px; padding: 8px 0 10px; }
+.ac-you > div { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 15px; }
+.ac-you b { font-weight: 600; }
+.ac-face { width: 40px; height: 40px; font-size: 17px; flex: none; }
+.ac-state { display: flex; align-items: baseline; gap: 10px; padding: 9px 0 4px; border-top: 1px solid var(--line); font-size: 13px; line-height: 1.45; opacity: 0.85; }
+.ac-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: #6cc48b; translate: 0 -1px; }
+.ac-state:is([data-kind='wait'], [data-kind='warn']) .ac-dot { background: #e8c48a; }
+.ac-reasons { display: grid; gap: 4px; padding: 6px 0 2px; }
+.ac-reason { display: flex; align-items: flex-start; gap: 14px; padding: 8px 0; text-align: left; font-size: 14.5px; }
+.ac-reason b { display: block; font-weight: 600; }
+.ac-reason > .ico { flex: none; width: 36px; height: 36px; padding: 9px; border-radius: 11px; background: color-mix(in srgb, currentColor 11%, transparent); }
+.ac-go { display: flex; align-items: center; gap: 16px; padding: 12px 0 6px; }
+.ac-go .btn { flex: none; display: inline-flex; align-items: center; gap: 6px; }
+.ac-fine { display: flow-root; padding: 0 4px; }
+.ac-rest > .ac-fine a + a { margin-left: 16px; }
+.ac-wait { height: 180px; border-radius: 12px; background: linear-gradient(100deg, transparent 30%, color-mix(in srgb, currentColor 7%, transparent) 50%, transparent 70%) 0 0 / 250% 100%, color-mix(in srgb, currentColor 4%, transparent); animation: ac-wait 2.2s linear infinite; }
+@keyframes ac-wait { from { background-position: 120% 0, 0 0; } to { background-position: -60% 0, 0 0; } }
+.ac-off { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 4px; }
+.ac-sure { padding: 12px 14px; margin: 6px 0; border-radius: 12px; background: rgba(214, 92, 92, 0.13); font-size: 13.5px; line-height: 1.5; animation: rise var(--med) var(--ease); }
+.ac-sure[hidden] { display: none; }
+.ac-sure p { margin: 0 0 10px; }
+.ac-acts { display: flex; gap: 8px; }
+
+/* First-run setup: signing in */
+.ob-signin { width: min(560px, 100%); margin-top: 30px; padding: 16px 26px; border-radius: 24px; display: grid; gap: 2px; }
+.ob-signin .ac-reason { padding: 11px 0; gap: 16px; font-size: 15.5px; }
+.ob-signin .ac-reason small { display: block; margin-top: 2px; font-size: 13.5px; line-height: 1.45; opacity: 0.8; }
+.ob-signin .ac-reason > .ico { width: 42px; height: 42px; padding: 11px; border-radius: 13px; }
+.ob-signin.in { padding-block: 26px; gap: 18px; }
+.ob-say:not(:has(.cn-error:empty)) { margin-top: 16px; padding: 7px 14px; border-radius: 12px; background: rgba(20, 16, 18, 0.42); }
+.ob-say .cn-error { color: #ffcbc4; }
+.ob-fine { margin: 20px 0 0; max-width: 62ch; font-size: 12.5px; line-height: 1.5; opacity: 0.8; }
+.ob-fine[hidden] { display: none; }
+
+/* First-run setup: the agent. Two panes of glass once someone is picked, one before that */
+.ob .cn { width: min(620px, 100%); margin-top: 30px; text-align: left; grid-template-columns: minmax(0, 1fr); gap: 18px; transition: width var(--slow) var(--ease); }
+.ob .cn.open { width: 100%; grid-template-columns: minmax(0, 0.72fr) minmax(0, 1fr); }
+.ob .cn .ob-panel { min-height: 0; }
+.ob .cn-who { grid-template-columns: 1fr; }
+.ob .cn-agent { padding: 13px 14px; }
+.ob .cn-how > .cn-body { animation: ob-sharpen 500ms var(--ease) both; }
+.ob .cn-name { padding: 10px 14px; border-radius: 12px; border: 1px solid color-mix(in srgb, currentColor 22%, transparent); background: color-mix(in srgb, currentColor 8%, transparent); color: inherit; font-size: 14.5px; }
+.ob .cn-name:focus { outline: none; border-color: color-mix(in srgb, currentColor 60%, transparent); }
+.ob .cn-name::placeholder { color: inherit; opacity: 0.55; }
+.ob .cn-body > .ob-btn { justify-self: start; }
+.ob :is(.cn-small, .cn-agent small, .cn-level small) { opacity: 0.86; }
+.ob-btn.strong { background: #fff; color: #1b1d1c; }
+.ob-btn.strong:hover:not(:disabled) { background: rgba(255, 255, 255, 0.86); }
+
+body.theme-light .cn-error { color: #b3261e; }
+body.theme-light .ob-say .cn-error { color: #ffcbc4; }
+body.theme-light .cn-beacon { background: #c48c28; }
+body.theme-light .cn-beacon::after { border-color: #c48c28; }
+body.theme-light .ac-state:is([data-kind='wait'], [data-kind='warn']) .ac-dot { background: #c48c28; }
+body.theme-light .ac-dot, body.theme-light .ob-live.arrived .ob-beacon { background: #2f9a5b; }
+body.theme-light .ob-btn.strong { background: #1d1f1e; color: #fff; }
+body.theme-light :is(.cn-row, .cn-copy, .cn-move, .cn-steps, .ac-you, .ac-rest) .btn:not(.primary, .danger) { background: rgba(0, 0, 0, 0.07); }
+
+@media (max-width: 900px) { .ob .cn.open { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 760px) { .cn-levels { grid-template-columns: 1fr; } }
+@media (max-height: 780px) {
+  .ob .cn, .ob-signin { margin-top: 20px; }
+  .ob .cn-agent { padding-block: 10px; }
+  .ob .cn-body, .ob .cn-steps { gap: 11px; }
+}
+/* Reduce motion and low performance: things fade, nothing rings, pops or slides */
+body.fades :is(.cn-body, .cn-mark, .ac-sure), body.fades .ob .cn-how > .cn-body { animation-name: gh-fade; }
+body.fades :is(.cn-beacon::after, .ac-wait) { animation: none; }
+body.fades .ob .cn { transition: none; }
+@media (prefers-reduced-motion: reduce) { .cn-beacon::after, .ac-wait { animation: none; } }

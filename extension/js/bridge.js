@@ -1,22 +1,19 @@
-// Sync with the local bridge (bridge/server.mjs): tasks and goal stay in step with what
-// ChatGPT, Claude or Friday change, and the bridge can send commands and layout changes to this dashboard.
-import { settings, saveSettings, data, replaceData, on, emit, bridgeConfig, uid } from './store.js';
-import { checkChanges, applyChanges, currentLayout } from './layout.js';
+// The older way to keep in step: a small server the person runs on their own computer (bridge/server.mjs).
+// Everything the dashboard has for it is in this file, with tailscale.js: syncing (the same interface as cloud.js,
+// see sync.js), its section in Settings, and reading what it holds so it can move to an account.
+import { settings, saveSettings, data, on, emit, bridgeConfig, uid } from './store.js';
+import { h, iconEl, toast } from './ui.js';
+import { cloud } from './cloud.js';
 import { applyPatch } from './patch.js';
-import { tryDesign } from './frames.js';
-import { toast } from './ui.js';
-import { setBridgeStatus } from './settings.js';
-import * as focus from './focus.js';
-import * as sound from './sounds.js';
-import { next as nextPhoto, currentPhoto } from './background.js';
-import { toggleBoard } from './board.js';
-import { playSpotifyQuery, stopSpotify, spotifyPlaying } from './soundsui.js';
+import { tailscaleHelper } from './tailscale.js';
 
+let host = null;     // see sync.js
 let es = null;
 let probeTimer = null;
 let connected = false;
 let dirty = false;
 let sentZone = '';   // the time zone this page last told the bridge
+let status = 'Not checked';
 
 // Changes the wholesale push (PUT /api/state) doesn't carry: ending a view, the wishes, pausing or deleting a routine item,
 // data changed in a design, a moved panel, and how designs came out.
@@ -73,11 +70,11 @@ async function api(method, path, body) {
   return r.status === 204 ? null : r.json();
 }
 
-// For Settings and onboarding: the prompt that hands the screen to an agent (form tools or commands),
+// For its section in Settings: the prompt that hands the screen to an agent (form tools or commands),
 // and the public address a cloud agent uses, which the bridge checks before saving.
-export const getAgentPrompt = async (form) => (await api('GET', `/api/agent-prompt?form=${encodeURIComponent(form)}`)).prompt;
-export const setPublicUrl = async (url) => { await api('PUT', '/api/public-url', { url }); };
-export const getPublicUrl = async () => (await api('GET', '/api/status')).publicUrl || '';
+const getAgentPrompt = async (form) => (await api('GET', `/api/agent-prompt?form=${encodeURIComponent(form)}`)).prompt;
+const setPublicUrl = async (url) => { await api('PUT', '/api/public-url', { url }); };
+const getPublicUrl = async () => (await api('GET', '/api/status')).publicUrl || '';
 // Tailscale on this computer: { public, publicUrl, port, tailscale: { found, running, address, funnel } }.
 export const getPublicSetup = () => api('GET', '/api/public-setup');
 // Turns on Funnel and the token, then checks and saves the address. The bridge answers with its token, which this
@@ -90,90 +87,44 @@ export async function runPublicSetup() {
   if (!r.ok) throw Object.assign(new Error(body.error || `${r.status}`), { step: body.step || '', url: body.url || '' });
   return body.url;
 }
-export const isConnected = () => connected;
-// Look again right away (onboarding, when the person has just started their bridge).
-export const reconnect = () => { if (!connected && !es) probe(); };
 
 function setStatus(ok) {
-  const was = connected;
+  const was = `${connected}${status}`;
+  if (ok !== connected) emit('bridge', ok);   // events.js can then read calendars through it
   connected = ok;
-  setBridgeStatus(ok ? 'Connected' : bridgeConfig().enabled ? 'Not running. Start it with node bridge/server.mjs' : 'Off');
-  if (ok !== was) emit('bridge', ok);   // the connection came or went
-}
-
-// A quiet note when another agent takes over the routine while this page is open.
-// Not for the first routine, and not on page load (the first state only tells us who keeps it).
-let keeper = null;
-function noteKeeper(owner = '') {
-  if (keeper && owner && owner.toLowerCase() !== keeper.toLowerCase()) toast(`${owner} now keeps your routine`, { timeout: 6000, kind: 'ai' });
-  keeper = owner;
+  status = ok ? 'Connected' : bridgeConfig().enabled ? 'Not running. Start it with node bridge/server.mjs' : 'Off';
+  if (host && `${connected}${status}` !== was) host.changed();   // the connection came or went
 }
 
 async function onServerState(server) {
   designs = Array.isArray(server.designs);
   if (!designs) keepQueue(queued().filter((q) => !CANVAS.includes(q.op.type)));   // an older bridge would refuse the whole queue
-  noteKeeper(server.routine?.owner);
   if (dirty || data.updatedAt > server.updatedAt) {
     // Changed here while the bridge was away (or raced it): push our copy; the server keeps the newest.
     dirty = false;
     const merged = await api('PUT', '/api/state', data).catch(() => null);
-    if (merged) replaceData(withQueued(merged));
+    if (merged) host?.setData(withQueued(merged));
     return;
   }
-  replaceData(withQueued(server));
-}
-
-function runCommand(cmd) {
-  switch (cmd.type) {
-    case 'focus.start':
-      focus.enter({ minutes: cmd.minutes, intent: cmd.intent });
-      if (cmd.sound) sound.play(cmd.sound);
-      break;
-    case 'focus.stop': focus.exit(); break;
-    case 'sound.play': sound.play(cmd.scene); break;
-    case 'sound.stop': sound.stop(); break;
-    case 'photo.next': nextPhoto(); break;
-    case 'board': toggleBoard(cmd.open !== false); break;
-    case 'spotify.play': sound.stop(); playSpotifyQuery(cmd.query); break;
-    case 'spotify.stop': stopSpotify(); break;
-    case 'design.try': tryDesign(cmd); break;
-    case 'notify': toast(cmd.text, { timeout: 7000, kind: 'ai' }); break;
-    default: break;
-  }
-}
-
-// Layout changes an agent made with customize, oldest first. Each is applied once per browser, checked again here,
-// so a change the user makes afterwards in Settings sticks.
-export function applyLayout(entries) {
-  const fresh = entries.filter((e) => e.at > settings.layoutAt).sort((a, b) => a.at - b.at);
-  if (!fresh.length) return;
-  for (const e of fresh) applyChanges(settings, checkChanges(e.changes).ok);
-  settings.layoutAt = fresh.at(-1).at;
-  saveSettings();
-  toast(`${fresh.at(-1).source || 'Your agent'} changed your dashboard`, { timeout: 5000, kind: 'ai' });
+  host?.setData(withQueued(server));
 }
 
 function presence() {
   if (!connected) return;
-  const t = focus.timerState();
+  const zone = host.timeZone();
+  const { presence: now, layout } = host.status();
   // The zone only when the stream opens or it changes here, so two dashboards in different zones don't take turns.
-  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  api('POST', '/api/presence', {
-    focusMode: t.active,
-    timer: t.active ? { phase: t.phase, running: t.running, minutesLeft: Math.ceil(t.left / 60_000) } : null,
-    sound: sound.playing() || (spotifyPlaying() ? `Spotify: ${spotifyPlaying().track || spotifyPlaying().item.name}` : null),
-    photo: currentPhoto()?.title,
-    layout: currentLayout(settings),
-    timeZone: zone !== sentZone ? zone : undefined,   // routine and schedule times follow this
-  }).then(() => { sentZone = zone; }, () => {});
+  api('POST', '/api/presence', { ...now, layout, timeZone: zone !== sentZone ? zone : undefined }).then(() => { sentZone = zone; }, () => {});
 }
+let presenceTimer;
+const nudge = () => { clearTimeout(presenceTimer); if (connected) presenceTimer = setTimeout(presence, 300); };
 
 function pushCalendars() {
   if (connected) api('PUT', '/api/calendar/sources', { sources: settings.calendar.sources }).catch(() => {});
 }
 
 function open() {
-  if (es) return;
+  if (es || !host) return;
   const q = settings.bridge.token ? `?token=${encodeURIComponent(settings.bridge.token)}` : '';
   es = new EventSource(`${base()}/api/stream${q}`);
   es.addEventListener('open', () => {
@@ -184,27 +135,42 @@ function open() {
     presence();
   });
   es.addEventListener('state', (e) => onServerState(JSON.parse(e.data)));
-  es.addEventListener('command', (e) => runCommand(JSON.parse(e.data)));
-  es.addEventListener('layout', (e) => applyLayout(JSON.parse(e.data)));
+  es.addEventListener('command', (e) => host?.command(JSON.parse(e.data)));
+  es.addEventListener('layout', (e) => host?.layout(JSON.parse(e.data)));
   es.addEventListener('error', () => {
-    es.close();
-    es = null;
+    close();
     setStatus(false);
     probe();
   });
 }
+function close() { es?.close(); es = null; }
 
 // Check quietly whether the bridge is up before opening a stream (avoids noisy reconnect loops).
 function probe() {
   clearTimeout(probeTimer);
+  if (!host) return;
   if (!bridgeConfig().enabled) return setStatus(false);
   fetch(`${base()}/api/health`, { headers: headers(), signal: AbortSignal.timeout(2000) })
     .then((r) => (r.ok ? open() : Promise.reject()))
     .catch(() => { setStatus(false); probeTimer = setTimeout(probe, 15_000); });
 }
 
-export function initBridge() {
-  on('op', (op) => {
+on('calendar-sources', pushCalendars);
+setInterval(presence, 30_000);
+let lastUrl = settings.bridge.url + settings.bridge.token + settings.bridge.enabled;
+on('settings', () => {
+  const now = settings.bridge.url + settings.bridge.token + settings.bridge.enabled;
+  if (now === lastUrl) return;
+  lastUrl = now;
+  close();
+  probe();
+});
+
+export const bridge = {
+  start(given) { if (host) return; host = given; probe(); },
+  stop() { host = null; clearTimeout(probeTimer); close(); connected = false; status = 'Off'; },
+  connected: () => connected,
+  push(op) {
     if (CANVAS.includes(op.type) && connected && !designs) return;
     if (QUEUED.includes(op.type)) {
       keepQueue([...queued(), { id: uid(), op: op.type === 'wishes.set' ? { ...op, at: Date.now() } : op }]);
@@ -212,25 +178,123 @@ export function initBridge() {
     }
     if (!connected) { dirty = true; return; }
     api('POST', '/api/ops', { op }).catch(() => { dirty = true; });
-  });
-  on('calendar-sources', pushCalendars);
+  },
   // An imported backup should win on the bridge too.
-  on('local-import', () => { if (connected) api('PUT', '/api/state', data).then((s) => s && replaceData(s)).catch(() => { dirty = true; }); else dirty = true; });
-  on('timer', presence);
-  on('sound', presence);
-  on('photo', presence);
-  on('spotify-now', presence);
-  setInterval(presence, 30_000);
-  let presenceTimer;
-  on('settings', () => { clearTimeout(presenceTimer); presenceTimer = setTimeout(presence, 1000); });   // so get_layout sees the change
-  let lastUrl = settings.bridge.url + settings.bridge.token + settings.bridge.enabled;
-  on('settings', () => {
-    const now = settings.bridge.url + settings.bridge.token + settings.bridge.enabled;
-    if (now === lastUrl) return;
-    lastUrl = now;
-    es?.close();
-    es = null;
-    probe();
+  pushAll() { if (connected) api('PUT', '/api/state', data).then((s) => s && host?.setData(s)).catch(() => { dirty = true; }); else dirty = true; },
+  nudge,
+};
+
+// ---------- moving to an account ----------
+// One step, for someone signed in whose browser has used a bridge: add what it holds to the account. The bridge is only
+// read. `btn` is the caller's button class.
+export function bringOver({ btn }) {
+  if (!inUse() || !cloud.account()) return null;
+  const line = h('span', { class: 'cn-small' }, 'Tasks, notes, goal, tiles, your day, cards and routine from the older setup. They are added to your account.');
+  const go = h('button', { class: btn }, 'Bring them over');
+  const el = h('div', { class: 'cn-move', role: 'status' }, iconEl('laptop'), h('div', {}, h('b', {}, 'Your things on this computer'), line), go);
+  go.addEventListener('click', async () => {
+    go.disabled = true;
+    go.textContent = 'Bringing them over…';
+    try {
+      const held = await api('GET', '/api/state').catch(() => { throw new Error('The older setup isn’t running on this computer. What this browser had is already in your account. Start it and try again to bring the rest.'); });
+      // The state has designs without their shape and sample, and html only for those in use. Bring them whole.
+      held.designs = await Promise.all((held.designs || []).filter((d) => !d.ready).map((d) => api('POST', '/api/tools/get_design', { id: d.id }).then((r) => JSON.parse(r.result)).catch(() => d)));
+      await cloud.bring(held);
+      saveSettings({ bridge: { ...settings.bridge, enabled: false, token: '', optedOut: true } });
+      const n = (list, one) => (list?.length ? `${list.length} ${one}${list.length === 1 ? '' : 's'}` : '');
+      const all = [n(held.tasks, 'task'), n(held.notes, 'note'), n(held.cards, 'card'), held.routine?.items?.length ? 'your routine' : ''].filter(Boolean);
+      el.classList.add('done');
+      el.replaceChildren(iconEl('check'), h('div', {}, h('b', {}, 'Everything is in your account'),
+        h('span', { class: 'cn-small' }, `${all.length ? `${new Intl.ListFormat('en').format(all)}. `.replace(/^y/, 'Y') : ''}Connect your agent again, so it works with your account.`)));
+    } catch (e) {
+      line.textContent = e.message;
+      go.disabled = false;
+      go.textContent = 'Try again';
+    }
   });
-  probe();
+  return el;
+}
+
+// ---------- Settings ----------
+// Only for people who already use a bridge.
+export function bridgeSection({ card, head, toggle, text }) {
+  return [
+    ...head('Local bridge', 'The older way to connect agents, through a small server on your own computer.'),
+    card('Bridge',
+      toggle('bridge.enabled', 'Connect to the bridge'),
+      text('bridge.url', 'Bridge URL', 'http://localhost:7788'),
+      text('bridge.token', 'Access token', 'Printed when the bridge starts'),
+      h('div', { class: 'row' }, h('div', { class: 'row-title' }, 'Status'), h('span', { class: 'status', id: 'bridge-status' }, status))),
+    connected ? promptCard(card) : '',
+  ];
+}
+export const inUse = () => settings.bridge.enabled || !!settings.bridge.token || bridgeConfig().enabled;
+
+// Copy the prompt that hands the screen to an agent. The commands form holds the agent key, so it is never shown.
+const LOCAL = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;   // the bridge accepts these, but a cloud agent can't reach them
+const FORMS = [
+  ['tools', 'ChatGPT, Claude or a connector', 'An app on this computer with the Golden Hour tools. Paste it into a new chat.'],
+  ['commands', 'A Dot or another cloud agent', 'An agent on a computer of its own, using ready-made commands. Send it as a message.'],
+];
+function promptCard(card) {
+  return card('Hand your screen to your agent',
+    h('p', { class: 'muted' }, 'One prompt sets everything up: your agent reads your day, writes its routine and checks in every 15 minutes.'),
+    ...FORMS.map(promptRow));
+}
+function promptRow([form, title, desc]) {
+  const btn = h('button', { class: 'btn', onclick: () => copy() });
+  const show = (icon, text, busy = false) => { btn.replaceChildren(iconEl(icon), text); btn.disabled = busy; btn.classList.toggle('done', icon === 'check'); };
+  show('copy', 'Copy prompt');
+  const url = h('input', { class: 'field', type: 'url', placeholder: 'https://your-mac.your-tailnet.ts.net', 'aria-label': 'Public address' });
+  const error = h('div', { class: 'pa-error', role: 'alert' });
+  const save = h('button', { class: 'btn primary', onclick: () => saveAddress() }, 'Save and copy');
+  const ts = form === 'commands' ? tailscaleHelper({ onSaved: (u) => { current = u; paintWhere(); copy(); } }) : '';
+  const box = h('div', { class: 'pa-box', hidden: true },
+    h('div', { class: 'row-desc' }, 'A cloud agent reaches this bridge through a public address.'), ts,
+    h('div', { class: 'row-desc' }, 'Or any public address that reaches this same bridge, like a Cloudflare Tunnel. Golden Hour checks it before saving.'),
+    h('div', { class: 'pa-line' }, url, save), error);
+  url.addEventListener('keydown', (e) => { if (e.key === 'Enter') saveAddress(); });
+  url.addEventListener('input', () => { error.textContent = ''; });
+  // The address saved now, quietly under the title, with a way to change it (a tunnel's address can change).
+  let current = '';
+  const where = h('div', { class: 'row-desc pa-where', hidden: true });
+  const paintWhere = () => {
+    where.hidden = !current;
+    where.replaceChildren(h('span', {}, 'Public address: ', h('b', {}, current.replace(/^https:\/\//, '')), LOCAL.test(current) ? ', which works only for an agent on this computer.' : ''),
+      h('button', { class: 'pa-change', onclick: () => { box.hidden = !box.hidden; if (!box.hidden) { url.value = current; ts.refresh(); url.focus(); } } }, 'Change'));
+  };
+  if (form === 'commands') getPublicUrl().then((u) => { current = u; paintWhere(); }, () => {});
+  async function copy() {
+    show('copy', 'Copying…', true);
+    try {
+      await navigator.clipboard.writeText(await getAgentPrompt(form));
+    } catch (e) {
+      show('copy', 'Copy prompt');
+      if (form === 'commands' && /public address/i.test(e.message)) { box.hidden = false; ts.refresh(); url.focus(); }   // the bridge needs it first
+      else toast(e.name === 'NotAllowedError' ? "Couldn't copy. Try once more." : e.message);
+      return;
+    }
+    box.hidden = true;
+    show('check', 'Copied');
+    toast(form === 'tools' ? 'Prompt copied. Paste it into a new chat with your agent.' : 'Prompt copied. It holds your agent key, so give it only to your agent.');
+    setTimeout(() => show('copy', 'Copy prompt'), 2400);
+  }
+  async function saveAddress() {
+    if (!url.value.trim() || save.disabled) return;
+    save.disabled = true;
+    save.textContent = 'Checking…';
+    try {
+      await setPublicUrl(url.value.trim());
+      current = url.value.trim().replace(/\/+$/, '');
+      paintWhere();
+      await copy();
+    } catch (e) {
+      error.textContent = e.message;   // the bridge's own words, e.g. that the address doesn't reach it
+    }
+    save.disabled = false;
+    save.textContent = 'Save and copy';
+  }
+  return h('div', { class: 'pr' },
+    h('div', { class: 'row' }, h('div', {}, h('div', { class: 'row-title' }, title), h('div', { class: 'row-desc' }, desc), form === 'commands' ? where : ''), btn),
+    form === 'commands' ? box : '');
 }

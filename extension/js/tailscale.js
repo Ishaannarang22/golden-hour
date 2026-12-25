@@ -1,5 +1,5 @@
 // "Get a public address with Tailscale": finds this computer's Tailscale address and, on one click, has the bridge
-// turn on Funnel, require its token and save the address. Used by onboarding and Settings > Agents.
+// turn on Funnel, require its token and save the address. Used by Settings > Local bridge.
 import { h, iconEl } from './ui.js';
 import { getPublicSetup, runPublicSetup } from './bridge.js';
 

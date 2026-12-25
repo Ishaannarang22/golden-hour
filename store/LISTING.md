@@ -17,7 +17,7 @@ Copy for the developer dashboard. Upload `dist/golden-hour-<version>.zip` from `
 
 Golden Hour turns every new tab into a calm moment: a beautiful photo of California or Pennsylvania, a big clock, and the one thing that matters today.
 
-Everything is free. No account, no ads, no tracking.
+Everything is free, with no ads. It works without an account; sign in when you want your own AI agent to fill the screen, or the same dashboard in every browser.
 
 WHAT YOU GET
 - Vivid photos of Yosemite, Big Sur, the Golden Gate, Tahoe, Ricketts Glen, Pine Creek Gorge, Philadelphia and more, from California, Pennsylvania or both, with the place and photographer always shown. Rest your pointer on the location to see just the photo.
@@ -31,10 +31,10 @@ WHAT YOU GET
 - Balance mode hides work features outside your work hours
 
 FOR AI AGENTS
-Connect ChatGPT, Claude or your own agent through the optional open-source bridge. Agents can add tasks, set your goal, keep your top three tasks up to date, show cards with charts or their own UI, ask you questions with buttons, and schedule reminders. Off by default.
+Sign in, connect ChatGPT, Claude or your own agent, and say what you want your day to look like. You choose how much each agent may do. Agents can add tasks, set your goal, keep your top three tasks up to date, show cards with charts or their own UI, ask you questions with buttons, and schedule reminders. Nothing to install or run.
 
 PRIVATE BY DESIGN
-Your data stays in your browser. Permissions like bookmarks and tabs are only requested when you turn on the feature that uses them.
+Without an account, your data stays in your browser. If you sign in, it is kept on our server so your agents and other browsers can reach it, and you can download or delete it at any time. Permissions like bookmarks and tabs are only requested when you turn on the feature that uses them.
 
 Photos: Wikimedia Commons contributors, under the licenses shown on each photo.
 
@@ -47,18 +47,19 @@ Golden Hour replaces the new tab page with a calm personal dashboard (clock, dai
 | Permission | Justification |
 | --- | --- |
 | New tab override | The extension's single purpose is a new tab dashboard. |
-| `storage` | Back up the user's settings and tasks in extension storage so they survive cleared site data. |
+| `storage` | Back up the user's settings and tasks in extension storage so they survive cleared site data, and keep the user's sign-in apart from the page's own storage. |
 | `geolocation` | Show local weather, and list transit stops nearby when the user clicks Near me. Users can type a city or stop name instead. |
 | `alarms` | End the focus site blocker when the timer finishes, even if the new tab is closed. |
 | `notifications` | Tell the user a focus session or break has ended while they are in another tab. |
-| `identity` | Sign in to Spotify with Chrome's secure sign-in window (OAuth with PKCE) when the user chooses to. |
+| `identity` | Sign in to a Golden Hour account, or to Spotify, in Chrome's secure sign-in window (with PKCE), only when the user chooses to. |
 | `bookmarks` (optional) | Show the user's bookmarks bar on the dashboard, only after they turn it on. |
 | `topSites` (optional) | Show most-visited sites in the Launchpad, only after they turn it on. |
 | `tabs` (optional) | Stash open tabs during focus mode and restore them later, only when the user clicks Stash. |
 | `offscreen` | Play the soundscapes the user starts (rain, ocean and the like, made on the fly with Web Audio) in an offscreen document, so they keep playing when the new tab reloads. It only plays audio, and closes when the sound stops or the tab that started it closes. |
 | `declarativeNetRequest` | Block sites the user lists, only during focus sessions they start and only when they turn the blocker on. Rules are removed when the session ends. |
 | Optional hosts: `https://*/*`, `http://*/*` | Read bus times from the transit agency the user picks or adds. Agencies publish their timetables on their own sites, so the address can't be known in advance. Nothing is granted at install: Chrome asks for that one agency's address when the user picks it, never for all sites. |
-| Host: `localhost:7788`, `127.0.0.1:7788` | Talk to the optional bridge the user runs on their own computer. |
+| Host: `golden-hour-tab.vercel.app` | Golden Hour's own server. For users who sign in: keep the dashboard the same in every browser and let the agents they connect reach it. Nothing is sent to it before sign-in. |
+| Host: `localhost:7788`, `127.0.0.1:7788` | For users of the older setup, which ran on their own computer: keep it working, and bring their data over to their account. |
 | Host: `api.open-meteo.com`, `geocoding-api.open-meteo.com` | Weather and city search. |
 | Host: `calendar.google.com`, `outlook.office365.com`, `outlook.live.com`, `*.icloud.com` | Read the private calendar links the user adds. |
 | Host: `api.spotify.com`, `accounts.spotify.com` | Spotify sign-in and playback control for users who connect Spotify. |
@@ -69,7 +70,8 @@ No remotely hosted code. All extension scripts ship in the package. Cards create
 
 ## Data usage disclosures (Privacy practices tab)
 
-- Collects: **Location** (approximate, to fetch weather and, only when the user clicks Near me, to list transit stops; sent to Open-Meteo or the user's transit agency, not to the developer). Nothing else is collected by the developer.
+- Collects: **Location** (approximate, to fetch weather and, only when the user clicks Near me, to list transit stops; sent to Open-Meteo or the user's transit agency, not to the developer).
+- Collects, only from users who sign in: **Personally identifiable information** (email address, and a name if given), **Authentication information** (a sign-in token), **Personal communications and website content the user types** (tasks, notes, goal), and **User activity** (focus time, and counts of which features get used, which the user can turn off). Upcoming calendar events are sent so the user's agents can plan around them.
 - Not sold, not used for unrelated purposes, not used for creditworthiness.
 - Privacy policy URL: https://gist.github.com/Ishaannarang22/60ef565f4714fb3bcf8701eb0a73251b (a public copy of `PRIVACY.md`; update the gist whenever the policy changes).
 

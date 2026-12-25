@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { signInTest } from './signin.mjs';
 import { makeZip, makeUpdates, mapleCity } from '../fixtures/transit.js';
 
 const EXT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../extension');
@@ -23,8 +24,10 @@ function devtools(chrome) {
       if (m.id && waiting.has(m.id)) { waiting.get(m.id)(m); waiting.delete(m.id); }
     }
   });
+  // Chrome can lose an answer when a page closes at the wrong moment: that fails the test instead of waiting forever.
   return (method, params = {}, sessionId) => new Promise((resolve, reject) => {
-    waiting.set(++id, (m) => (m.error ? reject(new Error(`${method}: ${m.error.message}`)) : resolve(m.result)));
+    const limit = setTimeout(() => reject(new Error(`${method}: no answer from Chrome in 20 s (${String(params.expression || '').slice(0, 80)})`)), 20_000);
+    waiting.set(++id, (m) => { clearTimeout(limit); if (m.error) reject(new Error(`${method}: ${m.error.message}`)); else resolve(m.result); });
     chrome.stdio[3].write(`${JSON.stringify({ id, method, params, sessionId })}\0`);
   });
 }
@@ -183,6 +186,8 @@ export async function runExtensionTests(CHROME) {
         expect(kept.join() === 'main-e', `one stop's timetable is kept, got ${kept}`);
         await c.eval(`import('./js/store.js').then((s) => { Object.assign(s.settings.transit, { agency: null, stop: null, own: [] }); s.saveSettings({ show: { ...s.settings.show, transit: false } }); })`);
       }],
+
+      ['Extension: signing in through Chrome’s own window, one tab asking for all, and signing out', () => signInTest({ send, open, until, expect, EXT })],
     ];
     const tabs = {};
     for (const [name, fn] of tests) {

@@ -90,6 +90,9 @@ export const cleanPresence = (v) => status(v, 'presence');
 // A browser's own copy, on a first sign-in or from a backup. Entries that don't fit are left out, the rest is kept.
 const keep = (v, check, max) => (Array.isArray(v) ? v.slice(0, max).flatMap((x) => { try { return [check(x, 'entry')]; } catch { return []; } }) : undefined);
 const perDay = (v, max) => (isObject(v) ? Object.fromEntries(Object.entries(v).filter(([d, n]) => /^\d{4}-\d\d-\d\d$/.test(d) && Number.isFinite(n) && n >= 0 && n <= max).slice(-5000)) : undefined);
+// What agents made, for someone moving here from a server of their own. Core checks each one again as it goes in.
+const made = (v, name) => { id(v?.id, `${name}.id`); return anything(200_000)(v, name); };
+
 export function cleanImport(data) {
   const goal = isObject(data.goal) && typeof data.goal.text === 'string' ? data.goal : null;
   const out = {
@@ -101,6 +104,17 @@ export function cleanImport(data) {
     wishes: typeof data.wishes?.text === 'string' ? data.wishes.text : undefined,
     widgets: Object.fromEntries(Object.entries(WIDGETS).flatMap(([kind, check]) => { const items = keep(data.widgets?.[kind], check, MAX_TILES); return items ? [[kind, items]] : []; })),
     checks: keep(data.top?.items, shape({ id, done: bool }), 10) || [],
+    agents: {
+      top: keep(data.top?.items, shape({ title: str(300, { min: 1 }), why: maybe(str(300)), done: maybe(bool) }), 3) || [],
+      cards: keep(data.cards, made, 40) || [],
+      designs: keep(data.designs, made, 60) || [],
+      spots: isObject(data.spots) ? Object.entries(data.spots).slice(0, 200) : [],
+      schedules: keep(data.schedules, made, 100) || [],
+      routine: keep(data.routine?.items, made, 20) || [],
+      owner: typeof data.routine?.owner === 'string' ? data.routine.owner : '',
+      transit: isObject(data.transit) ? anything(100_000)(data.transit, 'transit') : undefined,
+      source: typeof data.top?.source === 'string' ? data.top.source.slice(0, 40) : undefined,
+    },
   };
   return Object.fromEntries(Object.entries(out).filter(([, v]) => v !== undefined));
 }

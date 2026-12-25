@@ -1,17 +1,20 @@
 // The one file that touches core/, where a dashboard's logic lives (tasks, cards, views, routine, tools).
 // This server adds people, storage and permissions around it, and never repeats what core does.
 import fs from 'node:fs';
-import { setTimeZone } from '../../core/canvas.mjs';
+import * as canvas from '../../core/canvas.mjs';
 import { applyClientOp, commit, createState, ensure, ops, publicState, runDue } from '../../core/dashboard.mjs';
+import { saveDesign } from '../../core/designs.mjs';
 import { handleMcp } from '../../core/mcp.mjs';
 import { agentPrompt } from '../../core/prompt.mjs';
+import { pauseItem, setRoutine } from '../../core/routine.mjs';
 import { isTimeZone, localDate, nextCron } from '../../core/time.mjs';
 import { TOOLS, callTool, sourceFor } from '../../core/tools.mjs';
 import { allows, refusal } from './permissions.mjs';
 import { WIDGETS, cleanImport, cleanOp } from './shapes.mjs';
 import { HttpError, isObject, text } from './util.mjs';
 
-export { callTool, createState, ensure, isTimeZone, localDate, runDue, setTimeZone, sourceFor };
+export { setTimeZone } from '../../core/canvas.mjs';
+export { callTool, createState, ensure, isTimeZone, localDate, runDue, sourceFor };
 
 // Each path is written out in full, so Vercel sees which files outside this folder the function needs.
 const kit = fs.readFileSync(new URL('../../extension/css/kit.css', import.meta.url), 'utf8');
@@ -65,7 +68,7 @@ const larger = (mine, theirs = {}) => { const out = { ...mine }; for (const [d, 
 // replace: a backup being restored; each kind of data it holds takes the place of what is here.
 export function importData(state, mode, data) {
   if (!isObject(data)) throw new HttpError(400, 'data must be an object');
-  const { wishes, checks, widgets, ...d } = cleanImport(data);
+  const { wishes, checks, widgets, agents, ...d } = cleanImport(data);
   if (mode === 'replace') {
     Object.assign(state, d, { widgets: { ...state.widgets, ...widgets } });
   } else if (mode === 'merge') {
@@ -80,6 +83,33 @@ export function importData(state, mode, data) {
   } else throw new HttpError(400, 'mode must be merge or replace');
   for (const t of checks) ops.topDone(state, { id: t.id, done: t.done });
   if (wishes !== undefined && (mode === 'replace' || !state.wishes.text)) applyClientOp(state, { type: 'wishes.set', text: wishes });
+  if (mode === 'merge') bringAgentWork(state, agents);
+}
+
+// The cards with their designs and places, schedules, routine, top three and bus times from someone's own server. What this account already has stays as it is,
+// and one that core won't take is left out.
+const CARD_KEYS = Object.keys(TOOLS.find((t) => t.name === 'put_card').inputSchema.properties.card.properties);
+const UNSAID = 'See the data of a card that uses it.';   // a browser knows a design's html, not its shape
+function bringAgentWork(state, { top, source, cards, designs, spots, schedules, routine, owner, transit }) {
+  const each = (list, add) => { for (const x of list) try { add(x); } catch { /* not one we can keep */ } };
+  if (!state.top.items.length && top.length) {
+    ops.setTop(state, { tasks: top, source });
+    top.forEach((t, i) => { if (t.done) ops.topDone(state, { id: state.top.items[i].id }); });
+  }
+  if (!state.transit.departures.length) each(transit ? [transit] : [], (t) => ops.setDepartures(state, t, t.source));
+  each(designs, (d) => {
+    const mine = state.designs.find((x) => x.id === d.id);
+    if (d.ready || (mine && (mine.shape !== UNSAID || !d.shape))) return;
+    saveDesign(state, { id: d.id, description: d.description, shape: d.shape || UNSAID, sample: d.sample || {}, html: d.html }, text(d.agent, 40));
+  });
+  each(cards.filter((c) => !state.cards.some((x) => x.id === c.id)), (c) => canvas.putCard(state, Object.fromEntries(Object.entries(c).filter(([k]) => CARD_KEYS.includes(k))), text(c.owner || c.agent, 40)));
+  each(spots.filter(([id]) => !state.spots[id] && state.cards.some((c) => c.id === id)), ([id, box]) => canvas.placeCard(state, id, box));
+  each(schedules.filter((s) => !state.schedules.some((x) => x.id === s.id)), (s) => { canvas.addSchedule(state, s, text(s.agent, 40)).id = s.id; });
+  if (state.routine.items.length || !routine.length) return;
+  const items = [];
+  each(routine, (it) => { nextCron(it.when, new Date(), state.timeZone); items.push(it); });
+  each([items], (all) => setRoutine(state, { items: all }, text(owner, 40)));
+  for (const it of items) if (it.enabled === false) pauseItem(state, it.id, false);
 }
 
 // ---------------------------------------------------------------- agents

@@ -1,6 +1,7 @@
-// The one source of calendar events for the page. Reads the person's private iCal links, falls back to the bridge, and
-// keeps the last good copy, so a calendar that fails to load still shows what it had. Everything that shows events
-// (the tile, the calendar panel, Next events, the Today board) reads from here and listens for the `events` event.
+// The one source of calendar events for the page. Reads the person's private iCal links, falls back to their account's
+// server and then the bridge, and keeps the last good copy, so a calendar that fails to load still shows what it had.
+// Everything that shows events (the tile, the calendar panel, Next events, the Today board) reads from here and
+// listens for the `events` event.
 //
 //   events()        every event in the loaded window, in order. The shape is documented at parseICS in ics.js.
 //                   `calendar` is the name of the calendar it came from, unique among settings.calendar.sources.
@@ -8,6 +9,7 @@
 //   showRange(a, b) makes sure a stretch of time is loaded, for looking at another month.
 //   refreshEvents(force), colorOf(name)
 import { settings, saveSettings, on, emit, bridgeConfig } from './store.js';
+import { cloud, fetchCalendar as throughAccount } from './cloud.js';
 import { localDay, parseICS } from './ics.js';
 import { dayDiff, dayStart } from './dayplan.js';
 
@@ -63,11 +65,17 @@ async function fromBridge({ to }) {
 }
 
 // The text of the file behind a calendar link. How it is fetched is only known here; reading it is parseICS's job.
+// Some calendars don't let a browser read them directly. For someone signed in, their account's server then reads the link.
 async function fetchCalendar(url) {
-  const r = await fetch(url.replace(/^webcal:/, 'https:'), { signal: AbortSignal.timeout(15_000) });
-  const text = r.ok ? await r.text() : '';
-  if (!text.includes('BEGIN:VCALENDAR')) throw new Error('not a calendar');   // also a sign-in page sent in place of the file
-  return text;
+  const link = url.replace(/^webcal:/, 'https:');
+  const isCalendar = (text) => { if (!text.includes('BEGIN:VCALENDAR')) throw new Error('not a calendar'); return text; };   // also a sign-in page sent in place of the file
+  try {
+    const r = await fetch(link, { signal: AbortSignal.timeout(15_000) });
+    return isCalendar(r.ok ? await r.text() : '');
+  } catch (e) {
+    if (!cloud.account()) throw e;
+    return isCalendar(await throughAccount(link));
+  }
 }
 
 // Only calendars still connected, all-day events on their own dates (the copy may come from another time zone), and
@@ -151,4 +159,6 @@ export function initEvents() {
   addEventListener('online', () => refreshEvents(true));
   on('calendar-sources', () => { tidySources(); refreshEvents(true); });
   on('bridge', (connected) => { if (connected && failed.length) refreshEvents(true); });
+  let signedIn = false;
+  on('sync', () => { const was = signedIn; signedIn = !!cloud.account(); if (signedIn && !was && failed.length) refreshEvents(true); });
 }

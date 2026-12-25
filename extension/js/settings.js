@@ -15,8 +15,12 @@ import { COLORS, calendarState } from './events.js';
 import { addCalendar } from './calview.js';
 import { stopPicker } from './transit/picker.js';
 import { migrateTransit } from './transit/agencies.js';
-import { getAgentPrompt, setPublicUrl, getPublicUrl, isConnected } from './bridge.js';
-import { tailscaleHelper } from './tailscale.js';
+import { isConnected } from './sync.js';
+import { cloud } from './cloud.js';
+import { accountSection } from './account.js';
+import { agentsCard } from './connect.js';
+import { bridgeSection, inUse as bridgeInUse } from './bridge.js';
+import { count } from './usage.js';
 import { cronWords, sinceWords } from './routine.js';
 import { hasPast, lookBack } from './updates.js';
 import { nameOf } from './frames.js';
@@ -254,9 +258,11 @@ const SECTIONS = {
     const when = (iso) => (iso ? new Date(iso).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' }) : '');
     return [
       ...head('Agents', 'Your day, the routine your agent keeps, and what agents put on your dashboard.'),
-      ...(isConnected() ? [dayCard(), routineCard(), promptCard()] : [card('Your day and routine', h('div', { class: 'rt-empty' }, iconEl('plug'),
-        h('div', {}, h('div', { class: 'row-title' }, "Your bridge isn't connected"), h('div', { class: 'row-desc' }, "Your day, your agent's routine and its prompt live on your bridge.")),
-        h('button', { class: 'btn', onclick: () => { section = 'connections'; render(); } }, 'Open Connections')))]),
+      cloud.account() && !data.routine.items.length ? agentsCard({ card }) : '',   // first, until one keeps a routine
+      ...(cloud.account() || isConnected() ? [dayCard(), routineCard()] : []),
+      cloud.account() ? data.routine.items.length ? agentsCard({ card }) : '' : card('Your agents', h('div', { class: 'rt-empty' }, iconEl('spark'),
+        h('div', {}, h('div', { class: 'row-title' }, 'Let your own agent keep this screen'), h('div', { class: 'row-desc' }, 'ChatGPT, Claude or another agent can fill it through the day. Sign in first, so it can reach it.')),
+        h('button', { class: 'btn primary', onclick: () => { section = 'account'; render(); } }, 'Sign in'))),
       card('Permissions',
         toggle('agents.allowHtml', 'Allow custom interfaces', 'Agents can design their own. They run closed off from this page and your data'),
         ...agents.map((a) => h('div', { class: 'row' }, h('span', { class: 'row-title' }, a),
@@ -272,47 +278,28 @@ const SECTIONS = {
           h('button', { class: 'btn', onclick: () => { setOpen(panel, false); lookBack(); } }, 'Look back'))),
       card('Designs', ...(designs.length ? designs.map((x) => h('div', { class: 'row', 'data-id': x.id },
         h('div', {}, h('div', { class: 'row-title' }, x.id.replace(/-/g, ' ').replace(/^./, (c) => c.toUpperCase())), h('div', { class: 'row-desc' }, `${x.description} Made by ${x.agent}.`)),
-        h('button', { class: 'icon-btn', title: 'Delete, with the cards that use it', onclick: () => { mutate((d) => { d.designs = d.designs.filter((y) => y.id !== x.id); }, { type: 'design.delete', id: x.id }); render(); } }, iconEl('trash'))))
+        h('button', { class: 'icon-btn', title: 'Delete, with the cards that use it', onclick: () => { mutate((d) => { d.designs = d.designs.filter((y) => y.id !== x.id); d.cards = d.cards.filter((c) => c.design !== x.id); }, { type: 'design.delete', id: x.id }); render(); } }, iconEl('trash'))))
         : [h('p', { class: 'muted' }, 'None yet. When an agent designs something for you, it is kept here to use again.')])),
       card('Schedules', ...((data.schedules || []).length ? data.schedules.map((s) => h('div', { class: 'row' },
         h('div', {}, h('div', { class: 'row-title' }, s.name || `${s.do.type}${s.do.title ? `: ${s.do.title}` : ''}`), h('div', { class: 'row-desc' }, `${s.agent} \u00B7 ${s.cron ? `repeats (${s.cron})` : 'once'} \u00B7 next ${when(s.nextRun)}`)),
         h('button', { class: 'icon-btn', title: 'Cancel', onclick: () => { mutate((d) => { d.schedules = d.schedules.filter((x) => x.id !== s.id); }, { type: 'schedule.cancel', id: s.id }); render(); } }, iconEl('trash'))))
         : [h('p', { class: 'muted' }, 'No schedules. Agents create them with the schedule tool.')])),
-      card('Connect an agent',
-        h('p', { class: 'muted' }, 'Any agent can connect over MCP or plain HTTP. Point it at the guide first; it explains every tool and the design system.'),
-        h('ol', { class: 'steps' },
-          h('li', {}, 'Guide: ', h('code', {}, `${settings.bridge.url.replace(/\/$/, '')}/api/guide`)),
-          h('li', {}, 'Tools: ', h('code', {}, `${settings.bridge.url.replace(/\/$/, '')}/api/tools`)),
-          h('li', {}, 'MCP: ', h('code', {}, `${settings.bridge.url.replace(/\/$/, '')}/mcp`)),
-          h('li', {}, 'Full instructions: CONNECTING.md in the project.'))),
     ];
   },
-  connections: () => [
-    ...head('Connections', 'Let ChatGPT, Claude or Friday read and update this dashboard.'),
-    card('Local bridge',
-      toggle('bridge.enabled', 'Connect to the bridge'),
-      text('bridge.url', 'Bridge URL', 'http://localhost:7788'),
-      text('bridge.token', 'Access token', 'Printed when the bridge starts'),
-      h('div', { class: 'row' }, h('div', { class: 'row-title' }, 'Status'), h('span', { class: 'status', id: 'bridge-status' }, statusText()))),
-    card('How to connect',
-      h('ol', { class: 'steps' },
-        h('li', {}, 'Run ', h('code', {}, 'node bridge/server.mjs'), ' in the project folder.'),
-        h('li', {}, 'Paste the token it prints above.'),
-        h('li', {}, 'For Claude or Friday, add the MCP server shown in the README.'),
-        h('li', {}, 'For ChatGPT, run ', h('code', {}, 'node bridge/server.mjs --tunnel'), ' and add the printed MCP URL as a connector.'))),
-  ],
+  account: () => accountSection({ card, head }),
+  bridge: () => bridgeSection({ card, head, toggle, text }),
   data: () => [
     ...head('Data', 'Back up or move your dashboard.'),
     card('Backup',
       h('div', { class: 'row' }, h('div', { class: 'row-title' }, 'Export settings and tasks'), h('button', { class: 'btn', onclick: exportAll }, 'Export')),
       h('label', { class: 'row' }, h('div', { class: 'row-title' }, 'Import from a backup'), h('input', { type: 'file', accept: 'application/json', class: 'file', onchange: importAll })),
-      h('div', { class: 'row' }, h('div', {}, h('div', { class: 'row-title' }, 'Reset this browser'), h('div', { class: 'row-desc' }, 'Clears settings, tasks and your uploaded photos here. A connected bridge keeps its own copy.')), h('button', { class: 'btn danger', onclick: () => { if (confirm('Reset all settings, tasks and uploaded photos on this browser?')) { resetAll(); indexedDB.deleteDatabase('golden-hour'); indexedDB.deleteDatabase('gh-transit'); setTimeout(() => location.reload(), 150); } } }, 'Reset'))),
+      h('div', { class: 'row' }, h('div', {}, h('div', { class: 'row-title' }, 'Reset this browser'), h('div', { class: 'row-desc' }, 'Clears settings, tasks and your uploaded photos here. If you are signed in, your account keeps its own copy.')), h('button', { class: 'btn danger', onclick: async () => { if (confirm('Reset all settings, tasks and uploaded photos on this browser?')) { await cloud.signOut(); resetAll(); indexedDB.deleteDatabase('golden-hour'); indexedDB.deleteDatabase('gh-transit'); setTimeout(() => location.reload(), 150); } } }, 'Reset'))),
   ],
 };
 
 const NAV = [['general', 'General'], ['appearance', 'Appearance'], ['focus', 'Focus Mode'], ['calendar', 'Calendar'], ['mantras', 'Mantras'],
   ['photos', 'Photos'], ['quotes', 'Quotes'], ['links', 'Links & Bookmarks'], ['balance', 'Balance'], ['weather', 'Weather'], ['bus', 'Bus'],
-  ['agents', 'Agents'], ['connections', 'Connections'], ['data', 'Data'], ['help', 'Help']];
+  ['agents', 'Agents'], ['account', 'Account'], ['bridge', 'Local bridge'], ['data', 'Data'], ['help', 'Help']];
 
 const HOTKEYS = [['F', 'Focus mode on or off'], ['Space', 'Pause or resume the timer'], ['T', 'Today board'], ['K', 'Tasks'], ['N', 'Next photo'], [',', 'Settings'], ['/', 'Search'], ['Esc', 'Close panels, leave focus mode']];
 const TIPS = [
@@ -332,10 +319,10 @@ function tipCard() {
   return card('Tip', h('div', { class: 'row' }, text, h('button', { class: 'btn', onclick: () => { tipIndex = (tipIndex + 1) % TIPS.length; text.textContent = TIPS[tipIndex]; } }, 'Next tip')));
 }
 
-// ---------- Agents: your day, the routine, the prompt ----------
+// ---------- Agents: your day and the routine ----------
 const MAX_WISHES = 2000;
-let live = {};   // the Agents cards on screen, updated in place as the bridge's state changes
-let draft = null;   // unsaved words in Your day, kept while the card is redrawn (the bridge going and coming back)
+let live = {};   // the Agents cards on screen, updated in place as the data changes
+let draft = null;   // unsaved words in Your day, kept while the card is redrawn (the connection going and coming back)
 
 function dayCard() {
   const saved = () => data.wishes?.text || '';
@@ -380,7 +367,7 @@ function routineCard() {
   const list = routineList();
   const empty = h('div', { class: 'rt-empty' }, iconEl('calendar'), h('div', {},
     h('div', { class: 'row-title' }, 'No routine yet'),
-    h('div', { class: 'row-desc' }, 'Copy the prompt below and give it to your agent. It writes a routine from your day, and it shows up here.')));
+    h('div', { class: 'row-desc' }, 'Connect an agent and send it the message. It writes a routine from your day, and it shows up here.')));
   const el = card("Your agent's routine", top, late, list, empty);
   el.update = () => {
     const r = data.routine;
@@ -450,75 +437,6 @@ export function routineList(items = data.routine.items, { manage = true } = {}) 
   };
   el.update(items);
   return el;
-}
-
-// Copy the prompt that hands the screen to an agent. The commands form holds the agent key, so it is never shown.
-const LOCAL = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;   // the bridge accepts these, but a cloud agent can't reach them
-const FORMS = [
-  ['tools', 'ChatGPT, Claude or a connector', 'An app on this computer with the Golden Hour tools. Paste it into a new chat.'],
-  ['commands', 'A Dot or another cloud agent', 'An agent on a computer of its own, using ready-made commands. Send it as a message.'],
-];
-function promptCard() {
-  return card('Hand your screen to your agent',
-    h('p', { class: 'muted' }, 'One prompt sets everything up: your agent reads your day, writes its routine and checks in every 15 minutes.'),
-    ...FORMS.map(promptRow));
-}
-function promptRow([form, title, desc]) {
-  const btn = h('button', { class: 'btn', onclick: () => copy() });
-  const show = (icon, text, busy = false) => { btn.replaceChildren(iconEl(icon), text); btn.disabled = busy; btn.classList.toggle('done', icon === 'check'); };
-  show('copy', 'Copy prompt');
-  const url = h('input', { class: 'field', type: 'url', placeholder: 'https://your-mac.your-tailnet.ts.net', 'aria-label': 'Public address' });
-  const error = h('div', { class: 'pa-error', role: 'alert' });
-  const save = h('button', { class: 'btn primary', onclick: () => saveAddress() }, 'Save and copy');
-  const ts = form === 'commands' ? tailscaleHelper({ onSaved: (u) => { current = u; paintWhere(); copy(); } }) : '';
-  const box = h('div', { class: 'pa-box', hidden: true },
-    h('div', { class: 'row-desc' }, 'A cloud agent reaches this bridge through a public address.'), ts,
-    h('div', { class: 'row-desc' }, 'Or any public address that reaches this same bridge, like a Cloudflare Tunnel. Golden Hour checks it before saving.'),
-    h('div', { class: 'pa-line' }, url, save), error);
-  url.addEventListener('keydown', (e) => { if (e.key === 'Enter') saveAddress(); });
-  url.addEventListener('input', () => { error.textContent = ''; });
-  // The address saved now, quietly under the title, with a way to change it (a tunnel's address can change).
-  let current = '';
-  const where = h('div', { class: 'row-desc pa-where', hidden: true });
-  const paintWhere = () => {
-    where.hidden = !current;
-    where.replaceChildren(h('span', {}, 'Public address: ', h('b', {}, current.replace(/^https:\/\//, '')), LOCAL.test(current) ? ', which works only for an agent on this computer.' : ''),
-      h('button', { class: 'pa-change', onclick: () => { box.hidden = !box.hidden; if (!box.hidden) { url.value = current; ts.refresh(); url.focus(); } } }, 'Change'));
-  };
-  if (form === 'commands') getPublicUrl().then((u) => { current = u; paintWhere(); }, () => {});
-  async function copy() {
-    show('copy', 'Copying…', true);
-    try {
-      await navigator.clipboard.writeText(await getAgentPrompt(form));
-    } catch (e) {
-      show('copy', 'Copy prompt');
-      if (form === 'commands' && /public address/i.test(e.message)) { box.hidden = false; ts.refresh(); url.focus(); }   // the bridge needs it first
-      else toast(e.name === 'NotAllowedError' ? "Couldn't copy. Try once more." : e.message);
-      return;
-    }
-    box.hidden = true;
-    show('check', 'Copied');
-    toast(form === 'tools' ? 'Prompt copied. Paste it into a new chat with your agent.' : 'Prompt copied. It holds your agent key, so give it only to your agent.');
-    setTimeout(() => show('copy', 'Copy prompt'), 2400);
-  }
-  async function saveAddress() {
-    if (!url.value.trim() || save.disabled) return;
-    save.disabled = true;
-    save.textContent = 'Checking…';
-    try {
-      await setPublicUrl(url.value.trim());
-      current = url.value.trim().replace(/\/+$/, '');
-      paintWhere();
-      await copy();
-    } catch (e) {
-      error.textContent = e.message;   // the bridge's own words, e.g. that the address doesn't reach it
-    }
-    save.disabled = false;
-    save.textContent = 'Save and copy';
-  }
-  return h('div', { class: 'pr' },
-    h('div', { class: 'row' }, h('div', {}, h('div', { class: 'row-title' }, title), h('div', { class: 'row-desc' }, desc), form === 'commands' ? where : ''), btn),
-    form === 'commands' ? box : '');
 }
 
 function hourInput(path) {
@@ -684,21 +602,12 @@ function calendarForm() {
   }, 'Add calendar'));
 }
 
-let bridgeStatus = 'Not checked';
-function statusText() { return bridgeStatus; }
-export function setBridgeStatus(s) {
-  const was = bridgeStatus;
-  bridgeStatus = s;
-  const el = document.getElementById('bridge-status');
-  if (el) el.textContent = s;
-  if (section === 'agents' && !panel.hidden && (was === 'Connected') !== (s === 'Connected')) render();   // the bridge came or went
-}
-
 function exportAll() {
   const blob = new Blob([JSON.stringify({ settings, data }, null, 2)], { type: 'application/json' });
   const a = h('a', { href: URL.createObjectURL(blob), download: `golden-hour-${new Date().toISOString().slice(0, 10)}.json` });
   a.click();
   URL.revokeObjectURL(a.href);
+  count('backup_exported');
 }
 async function importAll(e) {
   try {
@@ -706,6 +615,7 @@ async function importAll(e) {
     if (json.settings?.transit) migrateTransit(json.settings.transit);
     if (json.settings) saveSettings(json.settings);
     if (json.data) { replaceData({ ...json.data, updatedAt: Date.now() }); emit('local-import'); }
+    count('backup_imported');
     toast('Backup imported');
     render();
   } catch {
@@ -713,18 +623,24 @@ async function importAll(e) {
   }
 }
 
+// What decides which cards the account and agent sections have.
+const standing = () => `${cloud.account()?.email || ''}|${isConnected()}`;
+let shownFor = '';
+
 function render() {
+  nav.querySelector('[data-s="bridge"]').hidden = !bridgeInUse();
   nav.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.s === section));
   const scroll = body.scrollTop;
   const els = SECTIONS[section]();
-  live = { day: els.find((el) => el.sync), routine: els.find((el) => el.update) };
+  live = { day: els.find((el) => el.sync), routine: els.find((el) => el.update), account: els.find((el) => el.refresh) };
+  shownFor = standing();
   body.replaceChildren(...els);
   body.scrollTop = scroll;
 }
 
 export function openSettings(which) {
   if (which) section = which;
-  if (panel.hidden) render();
+  if (panel.hidden) { render(); count('settings_opened'); }
   toggleOpen(panel);
 }
 
@@ -735,6 +651,12 @@ export function initSettings() {
   panel.append(nav, body, h('button', { class: 'icon-btn settings-close', title: 'Close', onclick: () => setOpen(panel, false) }, iconEl('close')));
   panel.classList.add('pop');
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !panel.hidden) setOpen(panel, false); });
+  on('sync', () => {
+    if (panel.hidden) return;
+    const needsAccount = ['account', 'agents'].includes(section) && shownFor.split('|')[0] !== (cloud.account()?.email || '');
+    if (needsAccount || (['agents', 'bridge'].includes(section) && !cloud.account() && shownFor !== standing())) render();
+    live.account?.refresh();
+  });
   on('events', () => { if (section === 'calendar' && !panel.hidden && !body.contains(document.activeElement)) render(); });   // a calendar loaded or failed
   on('data', () => { if (live.routine?.isConnected) { live.routine.update(); live.day?.sync(); } });
   document.addEventListener('pointerdown', (e) => {

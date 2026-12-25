@@ -1415,7 +1415,7 @@ body.theme-light .btn.done { background: rgba(95, 138, 108, 0.22); }
 .ob .small { font-size: 12.5px; line-height: 1.5; opacity: 0.78; }
 /* Rings only once someone moves with Tab (.keys, see onKey); fields show focus with their own border */
 .ob :focus-visible { outline: none; }
-.ob.keys :focus-visible:not(.ob-field, .ob-name, .ob-wish) { outline: 2px solid rgba(255, 255, 255, 0.85); outline-offset: 3px; }
+.ob.keys :focus-visible:not(.ob-name, .ob-wish) { outline: 2px solid rgba(255, 255, 255, 0.85); outline-offset: 3px; }
 
 /* Glass, matching the top three and the side panels */
 .ob-glass {
@@ -1429,9 +1429,7 @@ body.theme-light .btn.done { background: rgba(95, 138, 108, 0.22); }
 .ob-btn:disabled { opacity: 0.45; cursor: default; }
 .ob-btn.done { background: rgba(143, 179, 154, 0.4); }
 .ob-btn .ico { width: 15px; height: 15px; }
-.ob-field { width: 100%; padding: 11px 14px; border-radius: 12px; border: 1px solid rgba(255, 255, 255, 0.22); background: rgba(0, 0, 0, 0.2); font-size: 14.5px; outline: none; transition: border-color var(--fast), background var(--fast); user-select: text; }
-.ob-field:focus { border-color: rgba(255, 255, 255, 0.6); background: rgba(0, 0, 0, 0.26); }
-.ob-field::placeholder, .ob-wish::placeholder { color: rgba(255, 255, 255, 0.55); }
+.ob-wish::placeholder { color: rgba(255, 255, 255, 0.55); }
 .ob-tick { position: absolute; top: 9px; right: 9px; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.5); transition: background var(--med) var(--ease), box-shadow var(--med); }
 .ob-tick .ico { width: 13px; height: 13px; opacity: 0; scale: 0.4; transition: opacity var(--med), scale var(--med) cubic-bezier(0.3, 1.6, 0.5, 1); }
 .on > .ob-tick { background: #fff; color: #1b1d1c; box-shadow: none; }
@@ -1497,62 +1495,10 @@ body.theme-light .btn.done { background: rgba(95, 138, 108, 0.22); }
 .ob-font .ob-tick { top: auto; bottom: 9px; right: 10px; width: 18px; height: 18px; }
 
 /* 4. Bring your agent */
-.ob-two { width: 100%; margin-top: 32px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; text-align: left; }
 .ob-panel { padding: 20px 22px; border-radius: 22px; display: flex; flex-direction: column; gap: 12px; min-height: 260px; }
-.ob-panel h3 { margin: 0; display: flex; align-items: center; gap: 10px; font-size: 13px; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; opacity: 0.85; }
-.ob-panel h3 .ico { width: 18px; height: 18px; }
-.ob-panel p { margin: 0; font-size: 14px; line-height: 1.5; }
-.ob-bstate { display: flex; align-items: center; gap: 10px; font-size: 17px; }
-.ob-bstate b { font-weight: 600; }
-.ob-addr { margin-left: auto; font-size: 12.5px; opacity: 0.7; font-variant-numeric: tabular-nums; }
-.ob-bmain { flex: 1; display: flex; flex-direction: column; gap: 12px; }
-.ob-bbody { display: flex; flex-direction: column; gap: 10px; animation: ob-sharpen 600ms var(--ease) both; }
-/* Running: a calm mark in the middle of the panel, however tall the panel beside it grows */
-.ob-panel.is-ok .ob-bmain { justify-content: center; gap: 20px; padding: 6px 0 10px; }
-.is-ok .ob-bstate { flex-direction: column; gap: 3px; font-size: 19px; text-align: center; animation: ob-sharpen 600ms var(--ease) both; }
-.is-ok .ob-bstate .ob-dot-s { width: 46px; height: 46px; margin-bottom: 12px; display: grid; place-items: center; color: #12301f; box-shadow: 0 0 0 7px rgba(127, 224, 160, 0.16), 0 0 28px rgba(127, 224, 160, 0.55); }
-.is-ok .ob-dot-s .ico { width: 22px; height: 22px; }
-.is-ok .ob-addr { margin: 0; }
-.is-ok .ob-checks { align-self: center; }
-.ob-dot-s { flex: none; width: 9px; height: 9px; border-radius: 50%; background: rgba(255, 255, 255, 0.5); }
-.ob-dot-s.ok { background: #7fe0a0; box-shadow: 0 0 0 4px rgba(127, 224, 160, 0.18), 0 0 12px rgba(127, 224, 160, 0.7); }
-.ob-dot-s.warn { background: #e8c48a; }
-.ob-dot-s.idle { background: #e8c48a; box-shadow: 0 0 0 4px rgba(232, 196, 138, 0.16); }
-.ob-dot-s.wait, .ob-breath { animation: ob-breathe 1.8s ease-in-out infinite; }
-.ob-breath { display: inline-block; width: 6px; height: 6px; margin-right: 8px; border-radius: 50%; background: currentColor; vertical-align: 1px; }
-@keyframes ob-breathe { 50% { opacity: 0.25; scale: 0.7; } }
-.ob-cmd { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 8px 8px 16px; border-radius: 12px; background: rgba(0, 0, 0, 0.3); }
-.ob-cmd code { background: none; padding: 0; font: 500 15px ui-monospace, SFMono-Regular, Menlo, monospace; user-select: text; }
-.ob-cmd code span { opacity: 0.5; }
-.ob-panel code { background: rgba(255, 255, 255, 0.14); }
-.ob-checks { list-style: none; margin: 2px 0 0; padding: 0; display: grid; gap: 9px; font-size: 14px; line-height: 1.45; }
-.ob-checks li { display: flex; gap: 10px; }
-.ob-checks .ico { flex: none; width: 16px; height: 16px; margin-top: 2px; color: #9fe7b4; }
-body.theme-light .ob-checks .ico { color: #2f6b45; }
-.ob-again { display: flex; align-items: center; gap: 14px; margin-top: 2px; }
-.ob-panel .ob-panel-foot { margin-top: auto; }
-.ob-panel-foot .ob-link { font-size: 13px; padding: 0; }
-.ob-custom { display: grid; gap: 10px; }
-.ob-custom label { display: grid; gap: 5px; font-size: 12px; font-weight: 600; letter-spacing: 0.06em; opacity: 0.9; }
-.ob-forms { display: flex; flex-direction: column; gap: 8px; }
-.ob-form {
-  display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 14px; padding: 13px 15px; border-radius: 14px; text-align: left;
-  background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.1); transition: background var(--med) var(--ease), border-color var(--med);
-}
-.ob-form:hover { background: rgba(255, 255, 255, 0.12); }
-.ob-form.on { background: rgba(255, 255, 255, 0.18); border-color: rgba(255, 255, 255, 0.6); }
-.ob-form b { display: block; font-size: 15px; font-weight: 600; }
-.ob-form small { display: block; margin-top: 2px; font-size: 12.5px; line-height: 1.4; opacity: 0.78; }
-.ob-form > .ico { width: 20px; height: 20px; opacity: 0.75; }
-.ob-radio { width: 18px; height: 18px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.6); transition: box-shadow var(--med) var(--ease); }
-.ob-form.on .ob-radio { box-shadow: inset 0 0 0 5px #fff; }
-.ob-pub, .ob-manual { display: grid; gap: 10px; }
-.ob-manual[hidden], .ob-another[hidden] { display: none; }
-.ob-pub-line { display: flex; gap: 8px; }
 /* On a soft dark backing, so it reads on every photo */
 .ob-msg { justify-self: start; align-self: start; font-size: 13px; line-height: 1.45; color: #ffcbc4; display: flex; align-items: center; gap: 6px; padding: 6px 11px; border-radius: 10px; background: rgba(20, 16, 18, 0.34); }
 .ob-msg:empty { display: none; }
-.ob-msg.ok { color: #a6ecbd; }
 .ob-msg .ico { width: 15px; height: 15px; flex: none; }
 
 /* 5. Your day */
@@ -1635,8 +1581,6 @@ body.theme-light .ob-checks .ico { color: #2f6b45; }
 .ob-scene .ob-p { animation: ob-in 820ms var(--ease) both; animation-delay: calc(var(--i) * 70ms + 120ms); }
 .ob-scene .ob-g { animation: ob-frost 820ms var(--ease) both; animation-delay: calc(var(--i) * 70ms + 120ms); }
 .ob-scene .ob-g > * { animation: ob-sharpen 820ms var(--ease) both; animation-delay: calc(var(--i) * 70ms + 180ms); }
-/* Boxes opened later (the public address, a different bridge) come in at once, not with the scene's stagger */
-.ob-g > :is(.ob-pub, .ob-custom) { animation: ob-sharpen 500ms var(--ease) both; }
 .ob-scene.leaving :is(.ob-p, .ob-word) { animation: ob-out 460ms var(--ease) both; animation-delay: calc(min(var(--i, 0), 8) * 20ms); }
 .ob-scene.leaving .ob-g { animation: ob-defrost 460ms var(--ease) both; animation-delay: calc(min(var(--i), 8) * 20ms); }
 .ob-scene.leaving .ob-g > * { animation: ob-blur-out 360ms var(--ease) both; }
@@ -1651,31 +1595,26 @@ body.theme-light .ob-checks .ico { color: #2f6b45; }
 
 /* Light theme: frosted white glass with dark text */
 body.theme-light .ob-glass { background: rgba(255, 255, 255, 0.62); border-color: rgba(255, 255, 255, 0.75); color: #1d1f1e; }
-body.theme-light .ob-glass :is(.ob-field, .ob-cmd) { background: rgba(255, 255, 255, 0.6); border-color: rgba(0, 0, 0, 0.12); }
-body.theme-light .ob-glass .ob-field::placeholder, body.theme-light .ob-wish::placeholder { color: rgba(0, 0, 0, 0.45); }
-body.theme-light .ob-glass :is(.ob-btn, .ob-tile-ico, .ob-form) { background: rgba(0, 0, 0, 0.07); }
+body.theme-light .ob-wish::placeholder { color: rgba(0, 0, 0, 0.45); }
+body.theme-light .ob-glass :is(.ob-btn, .ob-tile-ico) { background: rgba(0, 0, 0, 0.07); }
 body.theme-light .ob-glass:is(.ob-tile, .ob-opt, .ob-chip):hover { background: rgba(255, 255, 255, 0.75); }
 body.theme-light .ob-glass:is(.ob-tile, .ob-opt).on { background: rgba(255, 255, 255, 0.86); border-color: #fff; }
 body.theme-light .ob-tile.on .ob-tile-ico, body.theme-light .ob-slot button.on, body.theme-light .ob-chip.on, body.theme-light .on > .ob-tick { background: #1d1f1e; color: #fff; }
-body.theme-light .ob-glass .ob-tick, body.theme-light .ob-radio { box-shadow: inset 0 0 0 1.5px rgba(0, 0, 0, 0.35); }
-body.theme-light .ob-form.on { background: rgba(255, 255, 255, 0.8); border-color: rgba(0, 0, 0, 0.25); }
-body.theme-light .ob-form.on .ob-radio { box-shadow: inset 0 0 0 5px #1d1f1e; }
+body.theme-light .ob-glass .ob-tick { box-shadow: inset 0 0 0 1.5px rgba(0, 0, 0, 0.35); }
 body.theme-light .ob-glass .ob-msg { color: #b3261e; background: rgba(255, 255, 255, 0.62); }
 body.theme-light .ob-wishbox:focus-within { border-color: rgba(0, 0, 0, 0.22); }
-body.theme-light .is-ok .ob-bstate .ob-dot-s { color: #fff; }
-body.theme-light .ob-glass .ob-msg.ok, body.theme-light .ob-live .rt-when, body.theme-light .ob-picked .ico { color: #2f6b45; }
+body.theme-light .ob-live .rt-when { color: #2f6b45; }
 body.theme-light .ob-live .rt-item { border-color: rgba(0, 0, 0, 0.08); }
-body.theme-light .ob-glass .ob-dot-s.ok { background: #3aa864; }
 body.theme-light .ob-glass .ob-prompt-text { scrollbar-color: rgba(0, 0, 0, 0.3) transparent; }
 
 /* Smaller and larger windows */
 @media (max-width: 1180px) { .ob-tile { flex-basis: calc(33.333% - 8px); } }
 @media (max-width: 1080px) {
   .ob-look { grid-template-columns: 1fr; }
-  .ob-two { grid-template-columns: 1fr; }
   .ob-panel { min-height: 0; }
 }
 @media (max-width: 960px) { .ob-steps { grid-template-columns: 1fr; gap: 8px; } }
+@media (max-height: 940px) { .ob-font-sample { font-size: 17px; } }
 @media (max-height: 780px) {
   .ob-title { font-size: clamp(32px, 3.6vw, 50px); }
   .ob-eyebrow { margin-bottom: 10px; }
@@ -1683,9 +1622,10 @@ body.theme-light .ob-glass .ob-prompt-text { scrollbar-color: rgba(0, 0, 0, 0.3)
   .ob-label { margin: 18px 0 10px; }
   .ob-actions { margin-top: 22px; }
   .ob-tile { padding-block: 9px; }
-  .ob-two, .ob-chips, .ob-prompt { margin-top: 20px; }
+  .ob-font { padding-block: 9px 8px; }
+  .ob-font-sample { font-size: 15.5px; }
+  .ob-chips, .ob-prompt { margin-top: 20px; }
   .ob-panel { padding-block: 16px; gap: 10px; }
-  .ob-form { padding-block: 10px; }
   .ob-prompt.arrived .ob-prompt-text { max-height: 74px; }
   .ob-live .rt-item { padding-block: 6px; }
 }
@@ -1693,16 +1633,16 @@ body.theme-light .ob-glass .ob-prompt-text { scrollbar-color: rgba(0, 0, 0, 0.3)
 /* Reduce motion and low performance: every move becomes a plain fade, and the photos hold still */
 body.fades .ob-photo { animation: none; }
 body.fades .ob-scene :is(.ob-p, .ob-g), body.fades .ob-word, body.fades .ob-pane, body.fades .ob-live.arrived > * { animation-name: ob-fade; }
-body.fades .ob-scene .ob-g > *, body.fades :is(.ob-bbody, .ob-custom, .ob-pub) { animation-name: ob-fade; animation-delay: 0ms; }
+body.fades .ob-scene .ob-g > * { animation-name: ob-fade; animation-delay: 0ms; }
 body.fades .ob-scene.leaving :is(.ob-p, .ob-g, .ob-word), body.fades .ob.dissolve .ob-pane { animation-name: ob-fade-out; }
 body.fades .ob-scene.leaving .ob-g > * { animation: none; }
 body.fades .ob-rise { animation-name: ob-fade; }
-body.fades :is(.ob-dot-s.wait, .ob-breath), body.fades .ob-beacon::before, body.fades .ob-beacon::after { animation: none; }
+body.fades .ob-beacon::before, body.fades .ob-beacon::after { animation: none; }
 body.low-perf .ob-glass { backdrop-filter: none; -webkit-backdrop-filter: none; background: var(--panel); }
 body.low-perf.theme-light .ob-glass { background: rgba(250, 248, 244, 0.94); }
 @media (prefers-reduced-motion: reduce) {
   .ob, .ob *, .ob-rise { animation-duration: 600ms !important; transition-duration: 500ms !important; }
-  .ob-photo, .ob-beacon::before, .ob-beacon::after, .ob-dot-s.wait, .ob-breath { animation: none !important; }
+  .ob-photo, .ob-beacon::before, .ob-beacon::after { animation: none !important; }
 }
 
 /* Tailscale: find the address and turn on Funnel (onboarding and Settings > Agents) */

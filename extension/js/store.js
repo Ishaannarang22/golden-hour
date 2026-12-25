@@ -58,9 +58,9 @@ export const DEFAULT_SETTINGS = {
   // agency: an id from transit/agencies.js, one of `own` (agencies the person added, with any key), or 'agent'. stop: that
   // agency's stop id. Then the spot (0-1) and size of the panel.
   transit: { agency: null, stop: null, own: [], x: null, y: null, scale: 1 },
-  onboarding: { done: false, step: 0, started: false, agent: '', publicUrl: '' },
-  tips: { footer: { done: false, shown: 0 } },   // one-time notes: how to hide Chrome's footer   // first-run setup: the scene you're on, how your agent connects
-  layoutAt: 0,                   // time of the last agent layout change applied here (bridge clock)
+  onboarding: { done: false, step: 0, started: false, agent: '' },   // first-run setup: the scene you're on, and how your agent connected ('app', 'key' or 'look')
+  tips: { footer: { done: false, shown: 0 } },   // one-time notes: how to hide Chrome's footer
+  layoutAt: 0,                   // time of the last agent layout change applied here (server clock)
 };
 
 const DEFAULT_DATA = {
@@ -71,12 +71,12 @@ const DEFAULT_DATA = {
   focusSessions: {},               // { 'YYYY-MM-DD': completed focus sessions }
   widgets: { clocks: [], countdowns: [], metrics: [] },
   notes: [],                       // {id, text, updatedAt, source}
-  cards: [],                       // placed by agents through the bridge
+  cards: [],                       // placed by agents
   designs: [],                     // interfaces agents saved; html only for the ones a card uses
   spots: {},                       // where the person put a panel: card id -> { x, y, w, h, over }
-  schedules: [],                   // read-only mirror of the bridge's schedules
+  schedules: [],                   // what agents have planned, only to read and cancel
   view: null,                      // an agent's view of the whole screen: {id, title, layout, cards, keep, until, agent, startedAt}
-  timeZone: '',                    // the person's time zone, as the bridge knows it
+  timeZone: '',                    // the person's time zone, as the server knows it
   wishes: { text: '', updatedAt: 0 },   // what the person wants from their screen, in their words
   routine: { owner: '', items: [], lastCheckIn: 0, staleSince: 0 },   // the routine their agent keeps
   transit: NO_TRANSIT,             // departures an agent sends for the bus panel (shape in transit/agent.js)
@@ -144,14 +144,14 @@ export function saveSettings(patch) {
   emit('settings', settings);
 }
 
-// Replace data wholesale (used when the bridge sends state).
+// Replace data wholesale (used when a server sends state).
 export function replaceData(next, { silent = false } = {}) {
   data = merge(DEFAULT_DATA, next);
   write('data', data);
   if (!silent) emit('data', data);
 }
 
-// Local change: mutate, stamp, persist, notify. `op` describes the change for the bridge.
+// Local change: mutate, stamp, persist, notify. `op` describes the change for sync.js.
 export function mutate(fn, op) {
   fn(data);
   data.updatedAt = Date.now();
