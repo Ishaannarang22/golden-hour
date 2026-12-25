@@ -1,6 +1,6 @@
 # Golden Hour: guide for agents
 
-Golden Hour is the user's new-tab page: a full-screen landscape photo with a big clock, a greeting, one main goal, a quote, and small tools in the corners. Every time they open a tab, they see it. You can put things there for them, ask them questions, take the whole screen for a while with a view, and schedule what shows up and when. If the person handed you their screen, you also keep their routine: see "The routine".
+Golden Hour is the user's new-tab page: a full-screen landscape photo with a big clock, a greeting, one main goal, a quote, and small tools in the corners. Every time they open a tab, they see it. You can put anything there for them, in any form you can think of, ask them questions, take the whole screen for a while with a view, and schedule what shows up and when. If the person handed you their screen, you also keep their routine: see "The routine".
 
 Read this once per session with `get_guide`. Call `get_dashboard` (or `check_in`, if you keep the routine) to see what's on screen before changing it. The screen is a display, not a chat: never talk to the person through it.
 
@@ -9,7 +9,8 @@ Read this once per session with `get_guide`. Call `get_dashboard` (or `check_in`
 1. **Calm first.** This page is a breath between tasks. Add only what the user needs to see now. Prefer one clear card over three.
 2. **Clean up after yourself.** Give temporary cards a `ttlMinutes` or `expiresAt`, update cards in place by reusing their `id`, and remove cards once they're no longer useful.
 3. **Ask, don't assume.** If something needs a decision, put a card with `actions` and read the answer with `get_events`. Don't act on anything outward-facing until the user approves.
-4. **Short words.** Titles under 6 words, body text under 280 characters. Detail goes in an `overlay` card the user opens on purpose.
+4. **Short words.** A few words say it better than a paragraph. Detail goes where the user opens it on purpose: a click inside your design, or an `overlay` card.
+5. **Make it theirs.** Build what this person asked for, not a dashboard. See "What you can put on the screen".
 
 ## Tools
 
@@ -19,10 +20,11 @@ Read this once per session with `get_guide`. Call `get_dashboard` (or `check_in`
 | `check_in` | Your one call each time you wake up: the time, the person's wishes, your routine, what is due, the dashboard, the current view and new events. See "The routine". |
 | `set_routine` | Write the routine you keep for the person from their wishes. |
 | `get_dashboard` | Today's goal, tasks, focus time, events, and your cards currently on screen. |
-| `put_card` | Create or update a card (same `id` updates it). |
+| `put_card` | Put something on the screen, or update it (same `id`). |
 | `remove_card` | Remove a card by `id`. |
-| `list_cards` | Cards on the dashboard, optionally only yours. |
-| `get_events` | What the user did with your cards since you last asked: button presses, checked items, board clicks, replies, dismissals. |
+| `list_cards` | Cards on the dashboard, optionally only yours, with how each one last came out on screen. |
+| `save_design`, `list_designs`, `get_design`, `delete_design` | Interfaces you wrote, kept to fill with data. See "What you can put on the screen". |
+| `get_events` | What the user did with your cards since you last asked: button presses, checked items, board clicks, replies, dismissals, changes to a design's data, and problems with how a card came out. |
 | `show_view`, `clear_view` | Take over the whole screen for a while with cards you already put, and give it back. See "Views". |
 | `schedule` | Make something happen later: once (`at`) or repeating (`cron`). |
 | `list_schedules`, `cancel_schedule` | Manage schedules. |
@@ -50,80 +52,132 @@ For an agency Golden Hour can't read, send the times yourself with `set_departur
 
 Change only what the user asked for, and tell them what you changed. They can always change it back in Settings. Private settings (connections, tokens, calendar links, Spotify, the site blocker list) are not on the list and cannot be changed.
 
+## What you can put on the screen
+
+Anything. The person tells you what they want to see, and you decide what shows it best: a tide clock, a map of their week, a savings jar that fills, one sentence in large type. You write the interface; this page gives it a place, a look and a way to answer you. There are three ways in, and the first question is always what the person needs to see at a glance, not which one of these fits:
+
+- **Your own design.** Write an interface once with `save_design`, then keep it fresh by sending only data. For anything that comes back: a board, a day, a project, a habit.
+- **A one-off**, with `html` right in the card. For something you show once.
+- **A quick kind** (`text`, `list`, `stat`, `progress`, `chart`, `table`, `board`), for when plain is right. A reminder needs no design.
+
+`list_designs` shows what is already saved, by you, by the person's other agents, or by Golden Hour. The ones that come with it (`work-board`, `project`, `replies`, `day-plan`, `horizon`, `choice`, `steps`) are ordinary designs: use them, read them with `get_design` to see how something is done, or save your own version under the same id. If none is right, don't bend the person's wish to fit. Write a new one.
+
+### Making a good one
+
+- **One idea.** Ask what the person should know after one second, and make that the largest thing. The rest is smaller, or waits behind a click.
+- **Glanceable, then calm.** It sits behind a clock and is seen dozens of times a day. Few words, few colors, no blinking, nothing that moves unless something changed.
+- **Give it a shape that fits the subject.** A line to a deadline, a sun over a day and a ring that fills say more than a box with a number in it.
+- **Real data only.** Text can be long, missing or empty: plan for all three. With nothing to show, say so in one quiet line, or remove the card. No news is not a card.
+- **Any size.** Your frame is its own window, so `@media (min-width: 600px)` is about your card. The updates column is about 300 px wide, a full view over 1,000.
+
+### Writing a design
+
+`html` is one string: markup, a `<style>` and a `<script>`. Draw from data with `gh.render`, and it draws again whenever the data changes. This is a complete design:
+
+```json
+{ "id": "savings-jar",
+  "description": "A jar that fills up as the person saves for something. Good as an update or a small panel.",
+  "shape": { "goal": "what for", "saved": "number", "target": "number", "last": "optional: { amount, at }" },
+  "sample": { "goal": "Bike", "saved": 340, "target": 500, "last": { "amount": 40, "at": "2027-01-04T18:00:00Z" } },
+  "html": "<style>.jar{display:flex;gap:16px;align-items:center}.glass{width:64px;height:84px;border:2px solid var(--gh-ink-faint);border-top:0;border-radius:6px 6px 16px 16px;overflow:hidden;display:flex;align-items:flex-end}.fill{width:100%;background:var(--gh-accent);transition:height .7s var(--gh-ease)}</style><script>gh.render((d) => !d.target ? html`<p class=\"gh-empty\">Nothing to save for yet.</p>` : html`<div class=\"jar\"><div class=\"glass\"><div class=\"fill\" style=\"height:${Math.min(100, d.saved / d.target * 100)}%\"></div></div><div><div class=\"gh-big\">$<span data-count>${d.saved}</span></div><div class=\"gh-muted\">of $${d.target} for ${d.goal}</div>${d.last && html`<div class=\"gh-faint\">$${d.last.amount} added ${gh.ago(d.last.at)}</div>`}</div></div>`)</script>" }
+```
+
+Then show it, and later send only what changed:
+
+```json
+{ "card": { "id": "bike", "design": "savings-jar", "accent": "sun", "data": { "goal": "Bike", "saved": 340, "target": 500 } } }
+{ "card": { "id": "bike", "patch": { "saved": 380 } } }
+```
+
+`patch` maps paths to new values. In a list, name an item by its `id`; `+` adds one at the end and `null` takes one away: `{ "items.v2.done": true, "items.+": { "id": "v3", "text": "Call Sam" }, "items.v1": null }`. Give things in lists an `id`.
+
+What a design can use, all under `gh`:
+
+| | |
+| --- | --- |
+| `gh.render(fn, target?)` | Draws `fn(data)` and redraws when data changes. What stays keeps its element. Give list items `data-key="${id}"` and they glide to a new place, arrive and leave gently. `data-count` counts a number up or down. |
+| `` html`...` `` | The template for `render`. Anything put in shows as text, never as HTML; lists and other templates nest; `false` and missing values show nothing. |
+| `gh.ago(t)` `gh.until(t)` `gh.countdown(t)` `gh.time(t)` `gh.day(t)` | Times that keep themselves right: "5 min ago", "2 h 10 min", "4:59", "9:30", "tomorrow". Put them straight in a template. |
+| `gh.send(name, value)` | Tells you something happened, as an `action` event. Without a script: `<button data-action="book" data-value="2">`. |
+| `gh.change(patch)` | Changes the data at once, here and for you: a `change` event with the `patch`. For checking, moving, editing. Without a script: `data-change='{"items.v2.done": true}'`. |
+| `gh.reply(text)` | Sends words back, as a `reply` event. `<form data-reply>` does it with whatever is in it. |
+| `gh.recall(key, otherwise)` `gh.remember(key, value)` | A little memory on this computer, for an open section or a chosen tab. `data-set="tab:week"` on a button does the same. |
+| `gh.on('click', '.row', (el, event) => ...)` | Listens for anything drawn now or later. `gh.on('size', fn)`, also `data`, `theme`, `show` and `hide`. |
+| `gh.every(ms, fn)` `gh.icon(name)` `gh.data` `gh.size` `gh.theme` `gh.calm` | A timer that rests while the card is out of sight; a dashboard icon; the data; `{ width, height, place, fill }`; `light` or `dark`; true when the person wants less motion. |
+
+The design kit is loaded in every frame (`golden-hour://design-kit.css`, or `/css/kit.css`). Take colors from its names, so your design is right on dark and pale glass: `--gh-ink`, `--gh-ink-soft`, `--gh-ink-faint`, `--gh-line`, `--gh-fill`, `--gh-fill-strong`, `--gh-panel`, `--gh-accent` (the card's own `accent`), `--gh-sage`, `--gh-sun`, `--gh-sky`, `--gh-rose`, `--gh-sand`. Headings and large numbers use `--gh-display`, the person's own font. There are classes for the common things (`gh-big`, `gh-muted`, `gh-faint`, `gh-btn`, `gh-check`, `gh-input`, `gh-list`, `gh-bar`, `gh-grid`, `gh-empty`), none of which you have to use. Leave the background clear: the glass is already there.
+
+A frame is on its own. It can't reach the dashboard, other cards, cookies or storage, can't open another page inside itself, and loads no scripts from elsewhere: write them inline. `fetch`, images, fonts and stylesheets work over `https:`. Links open in a new tab.
+
+### Checking your work
+
+You can't see the screen, so it tells you. When a dashboard is open, `save_design` tries the design out of sight with your sample at three widths, with long text and with no data; `put_card` and `show_view` say how big it came out, what it reads, and anything wrong. Fix it and send it again until it says "no problems". What goes wrong later reaches you as a `problem` event: an error, content too wide or too tall for its place, nothing drawn, no room for a panel, or a script paused because it never rested. `list_cards` has the last report on each card as `onScreen`.
+
+### Keeping it fresh
+
+Save the design once, not on every run. In your routine write down what fills it ("Update card bike from the bank email, with a patch"), and on each run send only new data. The same data again changes nothing on screen, so it is safe to send. To improve a design, send `save_design` with its `id` and the part that is new; every card using it follows. If someone changed the data on the screen (a `change` event), work from that, and don't put back what they moved.
+
 ## Cards
 
-A card is a JSON object passed to `put_card` as `card`. Common fields:
+Whatever fills it, everything on the screen is a card: a JSON object passed to `put_card` as `card`. Reuse its `id` to update it; fields you leave out stay as they are.
 
 | Field | Meaning |
 | --- | --- |
-| `id` | Your stable id, e.g. `"standup-2026-11-30"`. Reuse it to update. |
-| `title` | Short heading. |
+| `id` | Your stable id, e.g. `"standup"`. |
+| `title` | A short heading. Leave it out if your design has its own. |
+| `text` | For a design or html: the one line shown while the card is closed. For `text`: the card itself. |
 | `place` | Where it appears (see below). Default `stack`. |
-| `kind` | `text`, `list`, `stat`, `progress`, `chart`, `table`, `board` or `html`. Default `text`. |
-| `accent` | `sage` (calm, done), `sun` (attention), `sky` (info), `rose` (urgent), `sand` (neutral), `none`. |
-| `icon` | Optional: `calendar`, `tasks`, `focus`, `sun`, `heart`, `flag`, `sound`, `board`, `links`, `edit`. |
-| `priority` | `low`, `normal`, `high`. High floats to the top; use sparingly. |
+| `design`, `data`, `patch` | A saved design, what it shows, and a change to that. |
+| `html` | A one-off interface, written the same way as a design's, and it can take `data` too. |
+| `kind` | For the quick kinds. A card with `design` or `html` doesn't need it. |
+| `accent` | `sage` (calm, done), `sun` (attention), `sky` (info), `rose` (trouble), `sand` (neutral), `none`. |
+| `icon` | Optional: `calendar`, `tasks`, `focus`, `sun`, `heart`, `flag`, `clock`, `note`, `spark`, `board`, `links`, `edit` and more. |
+| `priority` | `high` stands out and stays open: only for what can't wait. `low` is one quiet line. |
+| `size` | In the stack: `line` keeps it to one line until opened, `open` always shows it. |
+| `surface` | `clear` draws a design straight on the photo, without glass. |
+| `height` | A fixed height in px for a design or html. Otherwise it fits its content. |
 | `actions` | Up to 4 buttons: `[{ "id": "approve", "label": "Send it", "style": "primary" }]`. Styles: `primary`, `danger`, or none. |
 | `reply` | `{ "placeholder": "Anything to add?" }` adds a text box; the answer comes back as a `reply` event. |
 | `removeOnAction` | `true` removes the card when any button is pressed. |
 | `dismissible` | Default `true`: the user can close it (you get a `dismiss` event). |
-| `showAt` / `expiresAt` | ISO times to appear and disappear. |
-| `ttlMinutes` | Shortcut for `expiresAt`. |
+| `showAt` / `expiresAt` / `ttlMinutes` | ISO times to appear and disappear, or minutes to live. |
 | `link` | `{ "url": "https://...", "label": "Open doc" }`. |
 
-`put_card` also takes an optional `agent`: the name to show as the sender. Events on the card still come to you, whatever name it shows.
+`put_card` also takes an optional `agent`: the name to show as the sender. Events on the card still come to you, whatever name it shows. After a button or a reply the card shows what the person answered, until you change it.
 
 ### Places
 
-- `stack`: a column of cards on the right side, middle of the screen. The default. Up to 3 show at once; more collapse behind "+N more".
-- `center`: replaces the goal area under the greeting until it expires or is dismissed. For the one thing that matters right now. Only one center card shows at a time.
-- `tile`: a tiny tile in the top-right row, like the weather. Use `kind: "stat"` with a short `value` and `label`.
-- `overlay`: a large sheet over the page that the user opens from a small "From <agent>" pill. For detail, reports and rich visualizations.
+- `stack`: the updates on the right. What is urgent stands on its own, the newest is open, the rest wait as one line each. The default.
+- `panel`: anywhere, at any size, with `box`: `x` and `y` run from 0 (left, top) to 1 (right, bottom), `w` and `h` are pixels or a share of the window up to 1. Leave `h` out to fit the content. `{ "x": 0, "y": 0.3, "w": 340 }` is a panel on the left; `{ "x": 0.5, "y": 1, "w": 0.6 }` a wide one along the bottom. A panel never covers the clock and moves aside when a window is small; with no room at all it waits behind a button. The person can move and resize it, and their choice stays.
+- `center`: replaces the goal area under the greeting until it expires or is dismissed. For the one thing that matters right now. Only one shows at a time.
+- `tile`: a tiny tile in the top-right row, like the weather. Only a short `value` and `label` (`kind: "stat"`).
+- `overlay`: a large sheet the user opens from a small button. For detail and anything rich they choose to look at.
 
-### Kinds
+To fill the screen, or to arrange several cards the way you want, use a view.
+
+### Quick kinds
 
 **text**: `text` supports `**bold**`, `*italic*`, `[links](https://...)`, line breaks and `- bullet` lines.
 ```json
-{ "id": "brief", "title": "Good morning", "kind": "text", "accent": "sky",
-  "text": "3 meetings today. **Best focus window: 10 to 12.**\n- Prep the design review\n- Reply to Sam", "ttlMinutes": 240 }
+{ "id": "brief", "title": "Good morning", "text": "3 meetings today. **Best focus window: 10 to 12.**\n- Prep the design review\n- Reply to Sam", "ttlMinutes": 240 }
 ```
 
 **list**: `items: [{ "id": "a", "text": "Book flights", "sub": "Before Friday", "done": false }]`. Items with `done` get a checkbox; ticking it sends a `check` event.
 
-**stat**: `value`, `label`, optional `unit` and `delta` (e.g. `"+12%"`). Good for `tile`.
+**stat**: `value`, `label`, optional `unit` and `delta` (e.g. `"+12%"`). **progress**: `value` and `max`, plus `label`.
 
-**progress**: `value` and `max`, plus `label`.
+**chart**: `chart: { "type": "bar" | "line", "labels": ["Mon", "Tue"], "series": [{ "name": "Hours", "values": [3, 5] }] }`, up to 3 series.
 
-**chart**: `chart: { "type": "bar" | "line", "labels": ["Mon", "Tue"], "series": [{ "name": "Hours", "values": [3, 5] }] }`. Up to 3 series, rendered in the dashboard's palette.
-
-**table**: `columns` (1 to 8 names) and `rows` (up to 50, each an array of cells in column order; a row can be shorter, never longer). Cells are plain text. Good for lists with several fields; an `overlay` or a view gives it room.
+**table**: `columns` (1 to 8 names) and `rows` (up to 50, each an array of cells in column order; a row can be shorter, never longer).
 ```json
 { "id": "launch-tasks", "title": "Launch", "kind": "table",
   "columns": ["Task", "Owner", "Due"],
   "rows": [["Ship v2", "Sam", "Fri"], ["Press note", "Ana", "Mon"]] }
 ```
 
-**board**: `columns` (1 to 5), each `{ "id", "title", "items": [{ "id", "text", "sub" }] }` with up to 30 items. Ids default to their position. Read-only: clicking an item sends a `click` event with `columnId` and `itemId`, so you can open detail or move it and send the board again.
-```json
-{ "id": "work", "title": "This week", "kind": "board",
-  "columns": [
-    { "id": "todo", "title": "Not started", "items": [{ "id": "deck", "text": "Investor deck", "sub": "Due Thu" }] },
-    { "id": "doing", "title": "In progress", "items": [{ "id": "v2", "text": "Ship v2" }] },
-    { "id": "done", "title": "Done", "items": [] }] }
-```
+**board**: `columns` (1 to 5), each `{ "id", "title", "items": [{ "id", "text", "sub" }] }` with up to 30 items. Clicking an item sends a `click` event with `columnId` and `itemId`. For a board the person can work on themselves, use the `work-board` design.
 
 All text in tables and boards shows exactly as sent, never as HTML or markdown.
-
-**html**: your own UI. `html` is a fragment (no `<html>` or `<head>`), up to 120,000 characters, optional `height` in px (otherwise it sizes itself).
-- It runs in a sandboxed frame: no access to the dashboard, cookies or storage. Inline `<script>` and `<style>` work, `fetch` to `https:` works, and images, fonts and stylesheets can load from `https:`. Put scripts inline: the Chrome extension doesn't load scripts from other sites (Web Store rule on remotely hosted code), so draw charts with inline SVG or a few lines of canvas.
-- The design kit (`css/kit.css`) is already loaded. Use its tokens and classes so your UI matches: `--gh-display`, `--gh-sans`, `--gh-ink`, `--gh-ink-soft`, `--gh-ink-faint`, `--gh-line`, `--gh-fill`, `--gh-sage`, `--gh-sun`, `--gh-sky`, `--gh-rose`, `--gh-sand`; classes `gh-big`, `gh-label`, `gh-muted`, `gh-faint`, `gh-row`, `gh-between`, `gh-stack`, `gh-grid`, `gh-box`, `gh-divider`, `gh-btn` (`primary`, `danger`), `gh-chip`, `gh-input`, `gh-list`, `gh-table`, `gh-bar`, `gh-rise`.
-- Keep the background transparent; the card already has a glass panel behind it, dark or pale with the person's theme. Take colors from the tokens rather than writing white: on the light theme they turn dark.
-- Send events back with `gh.action('id', value)`, or with no script at all: `<button class="gh-btn primary" data-action="approve">Approve</button>`.
-
-```json
-{ "id": "trip", "title": "Tokyo trip", "place": "overlay", "kind": "html",
-  "html": "<div class='gh-grid'><div class='gh-box'><div class='gh-label'>Flight</div><div class='gh-big'>$842</div></div><div class='gh-box'><div class='gh-label'>Hotel</div><div class='gh-big'>$1.2k</div></div></div><div class='gh-row' style='margin-top:12px'><button class='gh-btn primary' data-action='book'>Book both</button><button class='gh-btn' data-action='later'>Later</button></div>" }
-```
 
 ## Views: the whole screen for a while
 
@@ -132,9 +186,10 @@ A view shows cards you already put across the screen for a stretch of time, with
 | Field | Meaning |
 | --- | --- |
 | `id`, `title` | Your id for the view, and a short title. |
-| `layout` | `single`: one card, large and alone, for a morning update or anything that deserves full attention. `columns`: 2 to 4 cards side by side, like a work board next to the top three. `normal`: the usual dashboard with only the `keep` pieces showing, plus up to 4 cards. |
-| `cards` | Ids of the cards to show. While the view lasts they leave their usual place. |
-| `keep` | Dashboard pieces that stay: `clock`, `greeting`, `weather`, `calendar`, `goal`, `quote`, `todo`, `links`, `search`, `sounds`, `notes`, `widgets`, `focusButton`, `focusStat`, `transit`, `agenda`. Default `["clock"]`. The photo always stays. |
+| `layout` | `single`: one card, large and alone, for a morning update or anything that deserves full attention. `columns`: 2 to 4 cards side by side, like a work board next to the top three. `normal`: the usual dashboard with only the `keep` pieces showing, plus up to 4 cards. `full`: one card fills the screen. `grid`: up to 8 cards, arranged as you draw them in `areas`. |
+| `cards` | Ids of the cards to show. While the view lasts they leave their usual place. Not needed with `areas`. |
+| `areas` | For `grid`: rows of card ids, one per cell, `.` for an empty one. `["plan plan next", "plan plan replies"]` makes `plan` large on the left with two cards stacked on its right. Each card has to fill one rectangle, at most 6 by 6 cells. |
+| `keep` | Dashboard pieces that stay: `clock`, `greeting`, `weather`, `calendar`, `goal`, `quote`, `todo`, `links`, `search`, `sounds`, `notes`, `widgets`, `focusButton`, `focusStat`, `transit`, `agenda`. Default `["clock"]`, and nothing for `full`. The photo always stays. |
 | `until` or `minutes` | When it ends: an ISO time at most 12 hours away, or minutes from now (default 60). |
 
 ```json
@@ -173,11 +228,11 @@ If nothing is due and there are no events, change nothing.
 
 ## With the agent key
 
-A cloud agent with the agent key calls `POST <address>/api/tools/<name>` with `Authorization: Bearer <key>` and the tool's input as the JSON body. That key works for: `get_guide`, `get_dashboard`, `check_in`, `set_routine`, `put_card`, `remove_card`, `list_cards`, `get_events`, `show_view`, `clear_view`, `set_top_tasks`, `get_layout`, `customize`, `find_bus_stops`, `set_departures`, `list_tasks`, `add_tasks`, `update_task`, `complete_task`, `set_main_goal`, `set_metric`, `add_countdown`, `get_calendar` and `show_message`. Anything else answers 403. Name yourself with an `X-Agent` header if you like; otherwise you show as "Your agent". Keep the key private: never put it on the screen or send it anywhere else.
+A cloud agent with the agent key calls `POST <address>/api/tools/<name>` with `Authorization: Bearer <key>` and the tool's input as the JSON body. That key works for: `get_guide`, `get_dashboard`, `check_in`, `set_routine`, `put_card`, `remove_card`, `list_cards`, `save_design`, `list_designs`, `get_design`, `delete_design`, `get_events`, `show_view`, `clear_view`, `set_top_tasks`, `get_layout`, `customize`, `find_bus_stops`, `set_departures`, `list_tasks`, `add_tasks`, `update_task`, `complete_task`, `set_main_goal`, `set_metric`, `add_countdown`, `get_calendar` and `show_message`. Anything else answers 403. Name yourself with an `X-Agent` header if you like; otherwise you show as "Your agent". Keep the key private: never put it on the screen or send it anywhere else.
 
 ## Events: hearing back from the user
 
-`get_events` returns what happened since your last call and marks it delivered (pass `peek: true` to look without marking); `check_in` includes the same events. Each event has `cardId` (except `view-ended`), `type` (`action`, `check`, `click`, `reply`, `dismiss`, or `view-ended` with `viewId` and `by`), plus `action`, `columnId`, `itemId`, `value` as relevant, and `at`. A `click` is an item clicked on a board.
+`get_events` returns what happened since your last call and marks it delivered (pass `peek: true` to look without marking); `check_in` includes the same events. Each event has `cardId` (except `view-ended`), `type` (`action`, `check`, `click`, `reply`, `dismiss`, `change`, `problem`, or `view-ended` with `viewId` and `by`), plus `action`, `columnId`, `itemId`, `value` as relevant, and `at`. A `click` is an item clicked on a board. A `change` has the `patch` the person made to a design's data, already applied to the card: carry it over to where the data comes from. A `problem` says in words what is wrong with how a card came out, with its `width` and `height`: fix it and send it again.
 
 A typical approval loop: `put_card` with actions, then later `get_events`, act on the answer, then `put_card` again with the result (same `id`) or `remove_card`.
 
@@ -196,4 +251,4 @@ Schedules run wherever the bridge runs, while it is running. If you keep the rou
 
 ## Limits
 
-40 cards on the dashboard at most, 4 buttons per card, 50 list items, tables of 8 columns and 50 rows, boards of 5 columns with 30 items each, 120,000 characters of HTML. Views of up to 4 cards that last at most 12 hours. A routine of 20 items, each `what` up to 200 characters; wishes up to 2,000 characters. The user can remove any card, hide your cards, or turn off HTML cards in Settings > Agents. Respect that: if a card keeps getting dismissed, stop sending it.
+40 cards on the dashboard at most, 700,000 characters together. 40 saved designs, 600,000 characters together; one design up to 120,000 characters of html with a sample of up to 20,000. Data of up to 60,000 characters per card, 50 changes in one patch. 4 buttons per card, 50 list items, tables of 8 columns and 50 rows, boards of 5 columns with 30 items each. Views of up to 4 cards (`grid` 8) that last at most 12 hours. A design may send 20 events in 10 seconds and remember 4,000 characters; one that keeps the processor busy is paused. A routine of 20 items, each `what` up to 200 characters; wishes up to 2,000 characters. The user can remove any card, hide your cards, delete a design, or turn off custom interfaces in Settings > Agents (yours then don't show; the ones that come with Golden Hour do). Respect that: if a card keeps getting dismissed, stop sending it.

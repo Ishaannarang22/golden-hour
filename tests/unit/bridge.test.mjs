@@ -334,7 +334,7 @@ test('agent key: the prompt commands run as they are, as "Your agent"', async ()
   await fetch(`${BASE}/api/public-url`, { method: 'PUT', headers: json, body: JSON.stringify({ url: BASE }) });
   const { prompt } = await (await fetch(`${BASE}/api/agent-prompt?form=commands`)).json();
   const curls = prompt.split('\n').filter((l) => l.startsWith('curl '));
-  assert.equal(curls.length, 8);
+  assert.equal(curls.length, 9);
   for (const line of curls) {
     const out = spawnSync('sh', ['-c', line], { encoding: 'utf8' });
     assert.equal(out.status, 0, line.split(' -H')[0]);
@@ -345,6 +345,7 @@ test('agent key: the prompt commands run as they are, as "Your agent"', async ()
   assert.deepEqual(state.routine.items.map((x) => x.id), ['morning']);
   assert.equal(state.cards.some((c) => c.id === 'brief'), false, 'the sample card was put, shown and removed');
   assert.equal(state.top.items[0].title, '...');
+  assert.ok(state.designs.some((d) => d.id === 'reading-list'));
 });
 
 test('agent key: calls the display tools; no prompt, notes, deleting, schedules, Spotify or raw state', async () => {
@@ -355,6 +356,7 @@ test('agent key: calls the display tools; no prompt, notes, deleting, schedules,
     get_guide: {}, check_in: {}, list_cards: {}, get_events: {}, get_dashboard: {}, get_layout: {}, list_tasks: {}, get_calendar: {},
     set_routine: { items: [{ id: 'm', when: '0 9 * * *', what: 'Plan' }] },
     put_card: { card: { id: 'k', title: 'From the key' } }, show_view: { layout: 'single', cards: ['k'] }, clear_view: {}, remove_card: { id: 'k' },
+    save_design: { id: 'keyed', description: 'From the key', html: '<p>Hi</p>' }, list_designs: {}, get_design: { id: 'keyed' }, delete_design: { id: 'keyed' },
     set_top_tasks: { tasks: [{ title: 'Key task' }] }, customize: { changes: { 'show.quote': true } },
     add_tasks: { tasks: [{ title: 'Key added' }] }, update_task: { task: 'Key added', list: 'inbox' }, complete_task: { task: 'Key added' },
     set_main_goal: { text: 'Key goal' }, set_metric: { label: 'Steps', value: '9k' }, add_countdown: { title: 'Trip', date: '2027-03-01' }, show_message: { text: 'Hi' },

@@ -4,7 +4,7 @@
 import { data, mutate, on } from './store.js';
 import { h } from './ui.js';
 import { keyed, setChildren, cardEl } from './cards.js';
-import { isLive } from './frames.js';
+import { isLive, nameOf, noRoom } from './frames.js';
 import { MARGIN, sizeOf, spotOf, boxOf, arrange, covers } from './place.js';
 
 const HEAD = 34;   // a panel's own header, which its interface doesn't get
@@ -16,6 +16,7 @@ let root;
 let rerender;
 let cards = [];
 let folded = '';
+const waits = new Map();
 let held = '';    // the panel being dragged
 
 const win = () => ({ width: innerWidth, height: innerHeight });
@@ -28,7 +29,7 @@ function panelEl(card, host) {
   el.classList.add('panel');
   el.classList.toggle('fixed', box.h != null);
   el.append(
-    h('button', { class: 'pn-move', title: 'Drag to move. Double-click to put it back.', 'aria-label': `Move ${card.title || 'panel'}: arrow keys move it, with Shift they change its size` }),
+    h('button', { class: 'pn-move', title: 'Drag to move. Double-click to put it back.', 'aria-label': `Move ${nameOf(card)}: arrow keys move it, with Shift they change its size` }),
     h('div', { class: 'pn-size', title: 'Drag to resize', 'aria-hidden': 'true' }));
   return el;
 }
@@ -58,7 +59,11 @@ function layout() {
   for (const s of spots) {
     const { el } = list.find((p) => p.id === s.id);
     el.classList.toggle('folded', !!s.fold);
-    if (s.fold) continue;
+    clearTimeout(waits.get(s.id));
+    if (s.fold) {   // told after a moment: pieces of the page may still be settling
+      waits.set(s.id, setTimeout(() => el.isConnected && el.classList.contains('folded') && noRoom(el.querySelector('.ac-live'), `a ${innerWidth} x ${innerHeight} window has no room for ${el.offsetWidth} x ${el.offsetHeight} px clear of the clock, so it waits behind a button. Make it smaller`), 1500));
+      continue;
+    }
     el.style.left = `${s.left}px`;
     el.style.top = `${s.top}px`;
     if (!el.classList.contains('set')) requestAnimationFrame(() => el.classList.add('set'));   // from now on it glides when it has to move

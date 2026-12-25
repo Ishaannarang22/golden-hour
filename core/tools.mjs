@@ -119,20 +119,24 @@ export const caller = (clientName = '') => ({ agent: displayAgent(clientName), s
 // ---------------------------------------------------------------- tool calls
 // How the card looked when a dashboard last drew it as it is now.
 const seenNow = (state, c) => (state.reports[c.id]?.of === c.updatedAt ? state.reports[c.id] : undefined);
+// Waits for an open dashboard to say how a card came out, and puts it in words. What is said here isn't an event again.
+// `since`: only a report from after that time counts, unless none comes (a card that looks as it did isn't reported again).
+async function seenAs(ctx, card, since = '') {
+  const latest = (s) => { const c = s.cards.find((x) => x.id === card.id); return c && seenNow(s, c); };
+  const r = await ctx.wait((s) => { const x = latest(s); return x?.at >= since && x; }, since ? 2500 : 4000) || latest(ctx.state);
+  if (!r) return 'No dashboard has drawn it yet (its tab may be in the background). A problem would reach you as an event.';
+  const told = r.problems.length && ctx.state.events.findLast((e) => e.cardId === card.id && e.type === 'problem');
+  if (told) told.delivered = true;
+  return `On screen it is ${r.width} px wide and ${r.height} px tall${r.problems.length ? `, but ${designs.problemWords(r.problems)}.` : ', with no problems.'}${r.text ? ` It reads: "${r.text}"` : ''}`;
+}
 // The lines put_card adds: no data, the person's own spot, and how it came out if an open dashboard says so in time.
 async function cameOut(ctx, card, tabs) {
   if (!['design', 'html'].includes(card.kind)) return [];
   const lines = [];
   if (card.kind === 'design' && !card.data) lines.push('It has no data yet, so it shows its empty state. Send data in the shape get_design describes.');
   if (card.place === 'panel' && ctx.state.spots[card.id]) lines.push('The person moved this panel themselves, so it stays where they put it.');
-  if (card.place === 'overlay') lines.push('It opens when the person clicks its pill, so how it came out reaches you later, as an event if something is wrong.');
-  else if (tabs && ctx.wait) {
-    const r = await ctx.wait((s) => { const c = s.cards.find((x) => x.id === card.id); return c && seenNow(s, c); }, 4000);
-    const told = r?.problems.length && ctx.state.events.findLast((e) => e.cardId === card.id && e.type === 'problem');
-    if (told) told.delivered = true;   // said here, so not again as an event
-    lines.push(!r ? 'No dashboard has drawn it yet (its tab may be in the background). A problem would reach you as an event.'
-      : `On screen it is ${r.width} px wide and ${r.height} px tall${r.problems.length ? `, but ${designs.problemWords(r.problems)}. Fix it and send it again.` : ', with no problems.'}${r.text ? ` It reads: "${r.text}"` : ''}`);
-  }
+  if (card.place === 'overlay' && !ctx.state.view?.cards.includes(card.id)) lines.push('It opens when the person clicks its pill, so how it came out reaches you later, as an event if something is wrong.');
+  else if (tabs && ctx.wait) lines.push(await seenAs(ctx, card));
   return lines;
 }
 
@@ -180,10 +184,16 @@ export async function callTool(name, args, ctx) {
     case 'delete_design': { const ok = designs.deleteDesign(state, a.id); if (ok) await commit(ctx); return ok ? `Deleted design ${a.id}.` : `No design called ${a.id}.`; }
     case 'remove_card': { const ok = canvas.removeCard(state, a.id); if (ok) await commit(ctx); return ok ? `Removed card ${a.id}.` : `No card with id ${a.id}.`; }
     case 'show_view': {
+      const was = state.view;
       const v = canvas.showView(state, a, agent);
       await commit(ctx);
       const until = new Date(v.until).toLocaleTimeString('en-US', { timeZone: state.timeZone || undefined, hour: 'numeric', minute: '2-digit' });
-      return `Showing view "${v.title || v.id}" (${v.layout}, ${v.cards.length} card${v.cards.length === 1 ? '' : 's'}) until ${until}. ${await ctx.tabsOpen() ? 'It is on screen now.' : 'No tab is open; the user will see it on their next new tab.'}`;
+      const tabs = await ctx.tabsOpen();
+      const said = `Showing view "${v.title || v.id}" (${v.layout}, ${v.cards.length} card${v.cards.length === 1 ? '' : 's'}) until ${until}. ${tabs ? 'It is on screen now.' : 'No tab is open; the user will see it on their next new tab.'}`;
+      const looks = (x) => JSON.stringify([x?.id, x?.layout, x?.cards, x?.areas]);
+      const live = tabs && ctx.wait && looks(was) !== looks(v) ? state.cards.filter((c) => v.cards.includes(c.id) && ['design', 'html'].includes(c.kind)) : [];
+      const seen = await Promise.all(live.map((c) => seenAs(ctx, c, v.startedAt)));
+      return [said, ...live.map((c, i) => `${c.id}: ${seen[i]}`)].join('\n');
     }
     case 'clear_view': { const ok = canvas.endView(state); if (ok) await commit(ctx); return ok ? 'The view ended. The usual dashboard is back.' : 'No view is showing.'; }
     case 'list_cards': return text(state.cards.filter((c) => !a.mine || (c.owner || c.agent).toLowerCase() === agent.toLowerCase())

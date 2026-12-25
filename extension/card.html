@@ -218,6 +218,7 @@
   }
   function redraw() {
     for (const d of drawings) try { draw(d); } catch (e) { fail(e); if (!d.drawn || !document.body.innerText.trim()) sorry(d.target); }
+    size();
     check();
   }
   // Only when there is nothing to show at all: a design that broke on new data keeps what it showed before.
@@ -263,7 +264,7 @@
     time: (t) => [new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: !card?.clock24 }), DAY],
     day(t, now) {
       const n = days(t, now);
-      return [n === 0 ? 'Today' : n === 1 ? 'Tomorrow' : n === -1 ? 'Yesterday' : n > 1 && n < 7 ? new Date(t).toLocaleDateString([], { weekday: 'long' }) : dateWords(t, now), 10 * MIN];
+      return [n === 0 ? 'today' : n === 1 ? 'tomorrow' : n === -1 ? 'yesterday' : n > 1 && n < 7 ? new Date(t).toLocaleDateString([], { weekday: 'long' }) : dateWords(t, now), 10 * MIN];
     },
   };
   let ticking;
@@ -401,12 +402,19 @@
   }
   let sent = 0;
   let scrolling;
+  let more = false;
+  function edge() {   // the dashboard fades the bottom edge while there is more to scroll to
+    const now = root.classList.contains('gh-scrolls') && root.scrollTop + innerHeight < root.scrollHeight - 4;
+    if (now !== more) post({ type: 'gh-more', on: now });
+    more = now;
+  }
+  addEventListener('scroll', edge, { passive: true });
   function size(again) {
     const height = Math.ceil(document.body.getBoundingClientRect().height);
     if (height !== sent || again) post({ type: 'gh-size', height });
     sent = height;
     clearTimeout(scrolling);
-    scrolling = real.timeout(() => root.classList.toggle('gh-scrolls', (card?.fill ? document.body.scrollHeight : height) > innerHeight + 3), 250);
+    scrolling = real.timeout(() => { root.classList.toggle('gh-scrolls', (card?.fill ? document.body.scrollHeight : height) > innerHeight + 3); edge(); }, 250);
   }
 
   // ---------------------------------------------------------------- what the dashboard sends

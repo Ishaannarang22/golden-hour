@@ -44,7 +44,7 @@ export default {
   @media (min-width: 560px) {
     .cols { grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: minmax(0, 1fr); }
     .item { cursor: grab; }
-    .gh-fill .col ul { overflow: auto; scrollbar-width: none; }
+    .gh-fill .col ul { overflow: auto; scrollbar-width: none; padding-bottom: 28px; mask-image: linear-gradient(to top, transparent, #000 28px); }
     .col.doing { order: 0; }
   }
   @media (max-width: 559px) { .col.doing { order: -1; } .col.empty { display: none; } }

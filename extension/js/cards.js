@@ -4,7 +4,7 @@
 import { settings, data, mutate, on } from './store.js';
 import { h, iconEl, escapeHtml, toast, setOpen } from './ui.js';
 import { applyPatch } from './patch.js';
-import { isLive, designOf, liveEl, update, initFrames } from './frames.js';
+import { isLive, nameOf, designOf, liveEl, update, initFrames } from './frames.js';
 import { initUpdates, renderUpdates } from './updates.js';
 import { initPanels, renderPanels } from './panels.js';
 
@@ -304,7 +304,7 @@ function render(atOnce) {
 }
 const pills = new Map();
 const sheets = new Map();
-const pillEl = (c) => h('button', { class: 'pill-btn ac-pill', 'data-id': c.id, style: accentOf(c), title: c.agent, onclick: () => openSheet(data.cards.find((x) => x.id === c.id) || c) }, iconEl(c.icon || 'board'), c.title || c.agent);
+const pillEl = (c) => h('button', { class: 'pill-btn ac-pill', 'data-id': c.id, style: accentOf(c), title: c.agent, onclick: () => openSheet(data.cards.find((x) => x.id === c.id) || c) }, iconEl(c.icon || 'board'), nameOf(c));
 const sheetCard = (c, host) => cardEl({ ...c, surface: undefined }, { place: 'overlay', room: Math.round(innerHeight * 0.86) - 90 }, host);
 
 // `past`: a card that is gone, opened to look back at. Nothing on it can be pressed.

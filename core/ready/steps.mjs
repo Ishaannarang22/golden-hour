@@ -19,7 +19,7 @@ export default {
   .dots i { flex: 1; max-width: 42px; height: 4px; border-radius: 2px; background: var(--gh-fill-strong); transition: background 300ms; }
   .dots .past { background: color-mix(in srgb, var(--gh-accent) 55%, transparent); } .dots .on { background: var(--gh-accent); }
   .big { font: 700 clamp(22px, 4.6vw, 40px)/1.2 var(--gh-display); overflow-wrap: anywhere; text-wrap: pretty; }
-  .detail { color: var(--gh-ink-soft); font-size: clamp(14px, 2vw, 17px); white-space: pre-line; }
+  .detail { margin-top: 8px; color: var(--gh-ink-soft); font-size: clamp(14px, 2vw, 17px); white-space: pre-line; }
   .clock { display: flex; align-items: center; gap: 14px; }
   .clock time, .clock b { font: 800 clamp(34px, 7vw, 60px)/1 var(--gh-display); font-variant-numeric: lining-nums tabular-nums; color: var(--gh-accent); }
   .st footer { display: flex; align-items: center; gap: 8px; margin-top: auto; }
@@ -35,7 +35,7 @@ gh.render((d) => {
   const s = steps[i];
   const ends = gh.recall(\`ends-\${i}\`);
   return html\`<div class="st">
-    <header><span>\${d.title}</span><span>\${i + 1} of \${steps.length}</span></header>
+    <header><span>\${d.title}</span><span style="white-space: nowrap">\${i + 1} of \${steps.length}</span></header>
     <div class="dots">\${steps.map((_, n) => html\`<i class="\${n < i ? 'past' : n === i ? 'on' : ''}"></i>\`)}</div>
     <div data-key="step-\${i}"><div class="big">\${s.text}</div>\${s.detail && html\`<div class="detail">\${s.detail}</div>\`}</div>
     \${s.minutes && html\`<div class="clock">\${ends ? html\`\${gh.countdown(ends)}<button class="gh-btn" data-stop="\${i}">Reset</button>\` : html\`<b>\${s.minutes}:00</b><button class="gh-btn" data-start="\${i}">Start timer</button>\`}</div>\`}

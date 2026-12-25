@@ -43,8 +43,8 @@ gh.render((d) => {
   return html\`<div class="ch"><h2>\${d.question}</h2>\${d.note && html\`<p class="gh-muted">\${d.note}</p>\`}
     <div class="in">
       <div class="opts">\${options.map((o, i) => html\`<div class="opt \${i ? '' : 'best'}" data-key="\${o.id}">
-        <b>\${o.name}</b><span class="n"><span data-count>\${o.fit}</span>%</span>\${o.note && html\`<small>\${o.note}</small>\`}
-        <div class="gh-bar"><span style="width: \${o.fit}%"></span></div>
+        <b>\${o.name || o.id}</b>\${criteria.length > 0 && html\`<span class="n"><span data-count>\${o.fit}</span>%</span>\`}\${o.note && html\`<small>\${o.note}</small>\`}
+        \${criteria.length > 0 && html\`<div class="gh-bar"><span style="width: \${o.fit}%"></span></div>\`}
         \${i ? '' : html\`<button class="gh-btn primary" data-pick="\${o.id}">Go with this</button>\`}
       </div>\`)}</div>
       \${criteria.length > 0 && html\`<div>

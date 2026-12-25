@@ -9,9 +9,10 @@ export default {
   },
   html: `<style>
   .hz { position: relative; }
+  .gh-fill .hz { height: 100%; display: flex; flex-direction: column; justify-content: center; }
   svg { display: block; width: 100%; overflow: visible; }
   .ground { stroke: var(--gh-ink); stroke-opacity: 0.35; }
-  .path { fill: none; stroke: var(--gh-ink); stroke-opacity: 0.28; stroke-width: 1.5; stroke-dasharray: 1 6; stroke-linecap: round; }
+  .path { fill: none; stroke: var(--gh-ink); stroke-opacity: 0.55; stroke-width: 1.8; stroke-dasharray: 1 6; stroke-linecap: round; }
   .day { fill: none; stroke: url(#sky); stroke-width: 2.5; stroke-linecap: round; }
   .sun { fill: #ffd9a0; }
   .halo { fill: url(#halo); }
@@ -21,7 +22,7 @@ export default {
   .ev line { stroke: var(--gh-ink); stroke-opacity: 0.3; }
   text { fill: var(--gh-ink); font: 500 13px var(--gh-sans); }
   text.t { font-size: 12px; font-weight: 400; fill-opacity: 0.75; }
-  .say { margin: 10px 0 0; text-align: center; font: 600 clamp(18px, 3vw, 26px)/1.25 var(--gh-display); text-wrap: balance; }
+  .say { margin: 8px 0 0; text-align: center; font: 600 clamp(18px, 3vw, 26px)/1.25 var(--gh-display); text-wrap: balance; }
   .gh-clear .say, .gh-clear text { text-shadow: 0 1px 10px rgba(0, 0, 0, 0.45); }
 </style>
 <script>
@@ -37,7 +38,7 @@ const short = (s, n) => (s.length > n ? \`\${s.slice(0, n - 1).trim()}…\` : s)
 gh.render((d) => {
   const W = Math.max(260, gh.size.width);
   const wide = W > 520;
-  const H = wide ? 170 : 120;
+  const H = wide ? 140 : 116;
   const up = at(d.sunrise, 7);
   const down = at(d.sunset, 19);
   const now = Date.now();

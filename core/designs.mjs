@@ -105,6 +105,7 @@ const PROBLEMS = {
   empty: () => 'it shows nothing',
   wide: (p) => `it is wider than its place: ${p.message}`,
   tall: (p) => `it is taller than its place, so it scrolls: ${p.message}`,
+  hidden: (p) => `it is not showing: ${p.message}`,
   stopped: (p) => `it was paused: ${p.message}`,
 };
 const num = (v) => (Number.isFinite(v) ? Math.max(0, Math.min(20_000, Math.round(v))) : 0);

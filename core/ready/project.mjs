@@ -21,15 +21,16 @@ export default {
   .left { line-height: 1.05; white-space: nowrap; }
   .left b { font: 800 clamp(30px, 6vw, 56px)/1 var(--gh-display); color: var(--gh-accent); font-variant-numeric: lining-nums; }
   .left span { color: var(--gh-ink-soft); }
-  .line { position: relative; height: 44px; margin: 2px 7px 0; }
+  .line { position: relative; height: 44px; margin: 2px 10px 0; }
   .line::before { content: ''; position: absolute; left: 0; right: 0; top: 6px; height: 2px; border-radius: 1px; background: var(--gh-line); }
   .gone { position: absolute; left: 0; top: 6px; height: 2px; border-radius: 1px; background: linear-gradient(90deg, transparent, var(--gh-accent)); transition: width 700ms var(--gh-ease); }
-  .now { position: absolute; top: -3px; width: 20px; height: 20px; margin-left: -10px; border-radius: 50%; background: radial-gradient(circle, var(--gh-accent) 28%, color-mix(in srgb, var(--gh-accent) 30%, transparent) 32%, transparent 72%); transition: left 700ms var(--gh-ease); }
+  .now { position: absolute; top: -3px; width: 20px; height: 20px; margin-left: -10px; border-radius: 50%; background: radial-gradient(circle, var(--gh-sun) 32%, color-mix(in srgb, var(--gh-sun) 28%, transparent) 36%, transparent 72%); transition: left 700ms var(--gh-ease); }
   .stop { position: absolute; top: 2px; width: 10px; height: 10px; margin-left: -5px; border-radius: 50%; border: 2px solid var(--gh-ink-faint); background: var(--gh-panel); }
   .stop.done { background: var(--gh-accent); border-color: var(--gh-accent); }
   .stop.late { border-color: var(--gh-rose); }
+  .stop, .now { font-style: normal; }
   .stop span { position: absolute; top: 15px; left: 50%; translate: -50% 0; max-width: var(--room); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--gh-ink-soft); }
-  .stop.first span { left: -7px; translate: none; } .stop.last span { left: auto; right: -7px; translate: none; }
+  .stop.first span { left: -10px; translate: none; } .stop.last span { left: auto; right: -10px; translate: none; }
   .parts { display: grid; gap: 18px 28px; grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr)); }
   .parts h3 { font: 600 14px var(--gh-sans); margin: 0 0 6px; }
   .parts h3 span { color: var(--gh-ink-faint); font-weight: 400; }
@@ -39,6 +40,16 @@ export default {
   .done-list .gh-icon { color: var(--gh-accent); margin-top: 2px; }
   .said { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; color: var(--gh-ink-soft); }
   .gh-check { margin-top: 1px; }
+  /* A whole screen of it: larger type, and the room shared out */
+  @media (min-width: 900px) and (min-height: 480px) {
+    .pj { min-height: 100%; justify-content: space-evenly; gap: 28px; padding: 0 3vw; font-size: 16px; }
+    .top h2 { font-size: clamp(38px, 4.2vw, 68px); }
+    .left b { font-size: clamp(80px, 9vw, 150px); }
+    .left span { font-size: 20px; }
+    .stop span { font-size: 14px; }
+    .pj > .gh-muted { font-size: 19px; }
+    .parts h3 { font-size: 17px; }
+  }
 </style>
 <script>
 const day = 86_400_000;
@@ -57,7 +68,7 @@ function timeline(d) {
       const x = at(+gh.date(m.date));
       const near = Math.min(x - (i ? at(+gh.date(stops[i - 1].date)) : -20), (i < stops.length - 1 ? at(+gh.date(stops[i + 1].date)) : 120) - x);
       const late = !m.done && +gh.date(m.date) + day < Date.now();
-      return html\`<i class="stop \${m.done ? 'done' : late ? 'late' : ''} \${x < 8 ? 'first' : x > 92 ? 'last' : ''}" data-key="m-\${m.id ?? i}" title="\${m.text}" style="left: \${x}%; --room: \${Math.round((near / 100) * gh.size.width) - 6}px">\${near * gh.size.width > 4200 && html\`<span>\${m.text}</span>\`}</i>\`;
+      return html\`<i class="stop \${m.done ? 'done' : late ? 'late' : ''} \${x < 8 ? 'first' : x > 92 ? 'last' : ''}" data-key="m-\${m.id ?? i}" title="\${m.text}" style="left: \${x}%; --room: \${Math.round((near / 100) * gh.size.width) - 6}px">\${near * gh.size.width > 6400 && html\`<span>\${m.text}</span>\`}</i>\`;
     })}
     <i class="now" style="left: \${now}%" title="Today"></i>
   </div>\`;

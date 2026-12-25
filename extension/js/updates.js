@@ -4,7 +4,7 @@
 import { data, mutate, emit } from './store.js';
 import { h, iconEl } from './ui.js';
 import { keyed, setChildren, bodyOf, closeBtn, accentOf, brief, ago, calm, dismiss, openSheet, EASE } from './cards.js';
-import { isLive } from './frames.js';
+import { isLive, nameOf } from './frames.js';
 
 const SHOWN = 5;
 const ROOM = 420;              // the tallest an interface may be here
@@ -43,7 +43,7 @@ function isOpen(card, list) {
 
 function row(card, open, host) {
   const says = brief(card);
-  const title = card.title || (open ? card.agent : says) || card.agent;
+  const title = card.title || (open || isLive(card) ? nameOf(card) : says) || card.agent;
   const more = isLive(card) || card.kind !== 'text' || says !== title || card.actions?.length || card.reply || card.link;
   const flip = () => { opened.set(card.id, !open); fresh.delete(id(card)); emit('data', data); };
   const bar = h('header', { class: more ? 'ac-flip' : '', ...(more && { role: 'button', tabindex: 0, 'aria-expanded': String(open), onclick: flip, onkeydown: (e) => { if (e.target === e.currentTarget && ['Enter', ' '].includes(e.key)) { e.preventDefault(); flip(); } } }) },
@@ -120,6 +120,8 @@ function clearAll() {
 }
 
 // ---------- drawing ----------
+// Fades at the bottom while there is more to scroll to.
+const edge = () => stackEl.classList.toggle('more', stackEl.scrollTop + stackEl.clientHeight < stackEl.scrollHeight - 4);
 const text = (el, s) => { if (el.textContent !== s) el.textContent = s; };
 export function renderUpdates(cards, atOnce) {
   const list = [...cards].sort((a, b) => (RANK[a.priority] ?? 1) - (RANK[b.priority] ?? 1) || new Date(b.updatedAt) - new Date(a.updatedAt));
@@ -172,6 +174,9 @@ export function initUpdates(app) {
   head.append(head.count, head.back, head.clear);
   more = h('button', { class: 'up-more', onclick: () => { all = !all; emit('data', data); } });
   sheet = h('div', { class: 'up-sheet', hidden: true });
-  stackEl = h('aside', { class: 'card-stack', 'aria-label': 'Updates', hidden: true }, head, sheet);
+  stackEl = h('aside', { class: 'card-stack', 'aria-label': 'Updates', hidden: true, onscroll: edge }, head, sheet);
   app.append(stackEl);
+  const seen = new ResizeObserver(edge);
+  seen.observe(stackEl);
+  seen.observe(sheet);
 }

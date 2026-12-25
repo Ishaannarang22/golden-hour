@@ -2,7 +2,7 @@
 // along the free room it sits (x and y, 0 to 1), then moved to the nearest spot that covers nothing it shouldn't.
 // Pure: rectangles in, rectangles out.
 
-export const MARGIN = 16;
+export const MARGIN = 26;   // in line with the corners of the page
 const GAP = 14;
 const MIN_W = 200;
 const MIN_H = 80;

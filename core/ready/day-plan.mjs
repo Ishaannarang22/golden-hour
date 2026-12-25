@@ -13,7 +13,8 @@ export default {
     ],
   },
   html: `<style>
-  .dp { position: relative; }
+  .dp { position: relative; padding-top: 4px; }
+  .dp > .needle:first-child { margin-top: 6px; margin-bottom: 8px; }
   .dp h2 { margin: 0 0 10px; }
   .slot { position: relative; display: grid; grid-template-columns: 58px minmax(0, 1fr) auto; gap: 0 14px; align-items: start; padding: 8px 0; min-height: calc(var(--len) * 1px); }
   .slot > time { padding-top: 1px; font-size: 12.5px; color: var(--gh-ink-faint); text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }

@@ -25,6 +25,8 @@ const ready = Promise.all([
 ]).catch(() => {});
 
 export const isLive = (card) => card.kind === 'html' || card.kind === 'design';
+// A card's title, or what its design is called.
+export const nameOf = (card) => card.title || (card.design ? card.design.replace(/-/g, ' ').replace(/^./, (c) => c.toUpperCase()) : card.agent);
 export const designOf = (card) => (data.designs || []).find((d) => d.id === card.design);
 const markupOf = (card) => (card.kind === 'html' ? card.html || '' : designOf(card)?.html);
 
@@ -239,6 +241,8 @@ function report(r, clean, of = r.card.updatedAt) {
   keep(r.card.id, { told });
   emit('op', { type: 'card.report', cardId: r.card.id, of, report: clean });
 }
+// A panel this window has no room for (panels.js).
+export const noRoom = (host, message) => { if (host?.live) report(host.live, { width: host.clientWidth, height: host.live.sized || 0, problems: [{ kind: 'hidden', message }], text: '' }); };
 function cleanReport(m) {
   const n = (v) => (Number.isFinite(v) ? Math.max(0, Math.min(20_000, Math.round(v))) : 0);
   const problems = (Array.isArray(m?.problems) ? m.problems : []).slice(0, 6).map((p) => ({ kind: String(p?.kind).slice(0, 20), message: String(p?.message ?? '').slice(0, 300) }));
@@ -270,6 +274,7 @@ export function initFrames(act) {
         break;
       }
       case 'gh-size': if (Number.isFinite(m.height) && m.height >= 0) size(r, Math.min(Math.ceil(m.height), 20_000)); break;
+      case 'gh-more': r.host.classList.toggle('more', m.on === true); break;
       case 'gh-pong':
         r.awaiting = 0;
         r.busy = Number(m.busy) > PING * 0.6 ? r.busy + 1 : 0;

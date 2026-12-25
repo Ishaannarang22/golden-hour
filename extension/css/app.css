@@ -711,9 +711,10 @@ body.theme-light :is(.acard, .up-sheet, .ac-pill) { --accent-sage: #2f6b45; --ac
 .acard.bare > header { position: absolute; top: 8px; right: 14px; z-index: 2; margin: 0; padding-left: 10px; border-radius: 999px; background: var(--panel-solid); opacity: 0; transition: opacity var(--fast); }
 .acard.bare:is(:hover, :focus-within) > header { opacity: 1; }
 .acard.bare .ac-title { display: none; }
-.acard.clear { background: none; border-color: transparent; backdrop-filter: none; -webkit-backdrop-filter: none; box-shadow: none !important; }
+.acard.clear { padding: 0; background: none; border-color: transparent; backdrop-filter: none; -webkit-backdrop-filter: none; box-shadow: none !important; }
 .ac-live { position: relative; height: 120px; }
 .ac-live > iframe { animation: gh-fade var(--med) var(--ease) both; }
+.ac-live.more { mask-image: linear-gradient(to top, transparent, #000 48px); }
 .ac-rest { height: 100%; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 10px; font-size: 13.5px; color: var(--ink-soft); }
 .ac-rest p { margin: 0; }
 .ac-tries { position: fixed; left: -3000px; top: 0; }
@@ -722,9 +723,10 @@ body.theme-light :is(.acard, .up-sheet, .ac-pill) { --accent-sage: #2f6b45; --ac
 
 /* ---------- Updates (updates.js): urgent cards on warm glass, the rest as lines on one sheet ---------- */
 .card-stack {
-  position: fixed; right: 26px; top: 50%; transform: translateY(-50%); z-index: 3; width: 340px; max-height: 68vh; overflow: auto;
+  position: fixed; right: 26px; top: 50%; transform: translateY(-50%); z-index: 3; width: 340px; max-height: calc(100vh - 210px); overflow: auto;
   display: flex; flex-direction: column; gap: 10px; text-shadow: none; scrollbar-width: none;
 }
+.card-stack.more { mask-image: linear-gradient(to top, transparent, #000 70px); }
 .card-stack > * { flex: none; }
 .up-head { display: none; align-items: baseline; gap: 14px; padding: 0 6px; font-size: 12.5px; text-shadow: var(--shadow-text); }
 .many .up-head { display: flex; }
