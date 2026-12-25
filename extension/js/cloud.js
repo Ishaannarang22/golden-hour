@@ -110,7 +110,18 @@ export function createCloud(env) {
   const stuck = new Map();        // opId -> when a change last didn't fit
   let toldPresence = '';
 
-  const soon = (ms = 150) => { if (!leading) return lead(); if (busy) { again = true; return; } clearTimeout(timer); timer = setTimeout(turn, ms); };
+  let due = 0;                    // when the next request is planned
+  let resting = 0;                // the server asked for quiet until then
+  const plan = (ms) => { clearTimeout(timer); due = env.now() + ms; timer = setTimeout(turn, ms); };
+  // Ask sooner than planned, never later. After a failure only the person coming back (asked) shortens the wait.
+  function soon(ms = 150, asked = false) {
+    if (!leading) return lead();
+    if (busy) { again = true; return; }
+    const now = env.now();
+    const at = Math.max(now + ms, resting, fails && !asked ? due : 0);
+    if (due < now) plan(0);   // overdue, like after this computer slept
+    else if (at < due) plan(at - now);
+  }
 
   async function turn() {
     if (busy) { again = true; return; }
@@ -124,12 +135,13 @@ export function createCloud(env) {
     } catch (e) {
       if (e.status === undefined) throw e;   // a mistake of ours, not the server's or the network's
       wait = Math.max(backoff(++fails, env.random), e.retryAfter || 0);
+      resting = env.now() + (e.retryAfter || 0);
       setOnline(false);
     } finally { busy = false; }
     if (!leading) return;
     // Out of sight there is nothing to ask for. What couldn't be sent stays here for the next tab that is seen.
     if (!session || (!env.visible() && (fails || !sendable().length))) return release?.();
-    timer = setTimeout(turn, again && !fails ? 0 : wait);
+    plan(again && !fails ? 0 : wait);
   }
 
   // What to send next. When the account is full, things being removed go first and the rest one at a time, so a change
@@ -259,7 +271,7 @@ export function createCloud(env) {
     session = next || null;
     rev = null;
     online = full = careful = false;
-    fails = 0;
+    fails = resting = 0;
     toldPresence = '';
     stuck.clear();
     if (!session) standDown(); else lead();
@@ -303,7 +315,7 @@ export function createCloud(env) {
     use(null);
     await ask('POST', '/v1/auth/signout', {}, { token }).catch(() => {});
   }
-  const settled = async () => { soon(0); while (session && waiting().length) await new Promise((r) => { setTimeout(r, 50); }); };
+  const settled = async () => { soon(0, true); while (session && waiting().length) await new Promise((r) => { setTimeout(r, 50); }); };
 
   return {
     // host: { data(), setData(next), command(cmd), layout(entries), status(), timeZone(), changed(), refused(why), signedOut() }
@@ -312,7 +324,7 @@ export function createCloud(env) {
       channel = env.channel('gh-cloud');
       channel.onmessage = (e) => heard(e.data);
       env.session.onChange((changes) => { if (changes[SESSION]) use(changes[SESSION].newValue); });
-      env.onSeen(() => { if (!session) return; if (env.visible()) soon(0); else if (leading && sendable().length) turn(); else standDown(); });
+      env.onSeen(() => { if (!session) return; if (env.visible()) soon(0, true); else if (leading && !fails && sendable().length) turn(); else standDown(); });
       ready = true;
       use((await env.session.get(SESSION).catch(() => ({})))[SESSION]);
     },
@@ -339,7 +351,7 @@ export function createCloud(env) {
     pushAll() { if (notes().user) { note({ send: 'replace' }); soon(); } },
     // What the tab is doing, its layout or the calendar may have changed.
     nudge() { if (leading) soon(1500); },
-    syncNow() { soon(0); },
+    syncNow() { soon(0, true); },
 
     signIn, signOut, api,
     // Adds someone's data from elsewhere to the account.

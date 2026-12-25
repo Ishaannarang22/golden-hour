@@ -153,7 +153,7 @@ test('errors: waits as long as the server asks, keeps what was typed, then sends
   const tab = await b.tab();
   await tab.cloud.signIn();
   await until(() => tab.cloud.connected());
-  srv.fail = () => ({ status: 503, body: { error: 'Busy', code: 'busy' }, headers: { 'Retry-After': '30' } });
+  srv.fail = () => ({ status: 503, body: { error: 'Busy', code: 'busy' }, headers: { 'Retry-After': '1' } });
   tab.do(addTask('Kept'));
   await until(() => !tab.cloud.connected());
   const tries = syncs(b).length;
@@ -161,9 +161,39 @@ test('errors: waits as long as the server asks, keeps what was typed, then sends
   assert.equal(syncs(b).length, tries, 'no hammering');
   assert.deepEqual([tab.titles(), tab.cloud.unsent()], [['Kept'], 1]);
   srv.fail = null;
-  tab.seen();   // looking at the tab again tries at once
-  await until(() => !tab.cloud.unsent());
+  await until(() => !tab.cloud.unsent(), 'another try by itself', 6000);
   assert.equal(srv.state.tasks.length, 1);
+});
+
+test('a stream of small news never holds the next request off', async () => {
+  const { b } = setup({ poll: 40 });
+  const tab = await b.tab();
+  await tab.cloud.signIn();
+  await until(() => syncs(b).length > 1);
+  const before = syncs(b).length;
+  for (let i = 0; i < 40; i++) { tab.cloud.nudge(); await sleep(10); }
+  assert.ok(syncs(b).length > before + 3, `asked ${syncs(b).length - before} times`);
+});
+
+test('after a failure typing does not bring requests forward, coming back does, and the server’s own wait is kept', async () => {
+  const { srv, b } = setup({ poll: 40 });
+  const tab = await b.tab();
+  await tab.cloud.signIn();
+  await until(() => tab.cloud.connected());
+  srv.fail = () => 'offline';
+  await until(() => !tab.cloud.connected());
+  const failed = b.requests.length;
+  for (let i = 0; i < 10; i++) { tab.do(addTask(`Typed ${i}`)); await sleep(20); }
+  assert.equal(b.requests.length, failed);
+  srv.fail = () => ({ status: 429, body: { error: 'Slow down.' }, headers: { 'Retry-After': '1' } });
+  tab.show(true);
+  await until(() => b.requests.length === failed + 1, 'asked at once', 300);
+  await sleep(20);
+  tab.show(true);
+  await sleep(300);
+  assert.equal(b.requests.length, failed + 1);
+  srv.fail = null;
+  await until(() => srv.state.tasks.length === 10, 'all of it to arrive', 6000);
 });
 
 test('what waits outlives the tab, and storage that is full', async () => {
