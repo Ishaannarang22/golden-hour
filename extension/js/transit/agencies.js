@@ -32,7 +32,7 @@ export const TYPES = ['infopoint', 'onebusaway', 'gtfs'];
 export const OWN_ID = /^my-[a-z0-9]{1,24}$/;   // agencies the person added
 export const MAX_OWN = 12;
 
-export const listAgencies = (transit) => [...PRESETS, ...(transit?.own || [])];
+const listAgencies = (transit) => [...PRESETS, ...(transit?.own || [])];
 export const agencyOf = (transit, id = transit?.agency) => (id === 'agent' ? AGENT : listAgencies(transit).find((a) => a.id === id) || null);
 export const matchAgencies = (list, query) => {
   const words = plain(query).split(/\s+/).filter(Boolean);

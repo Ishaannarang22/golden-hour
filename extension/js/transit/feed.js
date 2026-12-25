@@ -186,7 +186,7 @@ export function shape({ id, name, lat, lon, platform, code }) {
 // { stop, ids, zone, trips: [[tripId, route, service, headsign, seconds, sequence]], routes: {id: {abbr, name, color, text}},
 //   services: {id: [dates it runs]}, every: {tripId: [[from, to, headway, offset]]} }
 // Only trips that run in the next AHEAD days are kept, so a busy station stays small; gtfsworker.js reads it again before then.
-export const AHEAD = 8;
+const AHEAD = 8;
 export async function buildTimetable(zip, stopId, onProgress, now = Date.now()) {
   const all = await readStops(zip);
   const me = all.find((s) => s.id === stopId);

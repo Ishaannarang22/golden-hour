@@ -9,7 +9,7 @@ export const msOf = (s) => { const m = /\/Date\((-?\d+)/.exec(s || ''); return m
 // {RouteId: {abbr, name, color, text}} from GetVisibleRoutes.
 export const routeIndex = (routes) => Object.fromEntries((routes || []).map((r) => [r.RouteId, {
   abbr: r.RouteAbbreviation || String(r.RouteId), name: r.LongName || r.ShortName || '', color: r.Color, text: r.TextColor }]));
-export const stopList = (list) => (list || []).map((s) => {
+const stopList = (list) => (list || []).map((s) => {
   const { name, direction } = splitStopName(s.Name);
   return { id: String(s.StopId), name, direction, lat: s.Latitude, lon: s.Longitude };
 });

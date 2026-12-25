@@ -5,7 +5,7 @@
 //   departure  { key, at, scheduled, route, routeName, color, textColor, headsign, live, lateMin, vehicle }
 //              at and scheduled are epoch ms; live means a tracked vehicle; vehicle is its number, or null.
 
-export const ROUTE_COLOR = '#5f8a6c';
+const ROUTE_COLOR = '#5f8a6c';
 
 // "ff6600" or "#ff6600" -> "#ff6600"; anything else -> the fallback.
 export const hex = (v, fallback = '') => (/^#?[0-9a-f]{6}$/i.test(v || '') ? `#${String(v).replace('#', '').toLowerCase()}` : fallback);

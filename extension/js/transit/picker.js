@@ -11,9 +11,9 @@ export const currentAgency = () => agencyOf(settings.transit);
 export const currentProvider = () => providerFor(currentAgency(), () => data.transit);
 // Set directly: saveSettings(patch) can't clear a value back to null.
 export function setTransit(patch) { Object.assign(settings.transit, patch); saveSettings(); }
-export function setAgency(id) { if (id !== settings.transit.agency) setTransit({ agency: id, stop: null }); }
-export const siteOf = (agency) => originsOf(agency).map((o) => o.split('/')[2]).join(' and ');
-export const NO_ACCESS = (agency) => `Without Chrome’s OK to read ${siteOf(agency)}, ${agency.name} can’t show times.`;
+function setAgency(id) { if (id !== settings.transit.agency) setTransit({ agency: id, stop: null }); }
+const siteOf = (agency) => originsOf(agency).map((o) => o.split('/')[2]).join(' and ');
+const NO_ACCESS = (agency) => `Without Chrome’s OK to read ${siteOf(agency)}, ${agency.name} can’t show times.`;
 
 const HINT = 'Type a street or a place near your stop.';
 const KINDS = [

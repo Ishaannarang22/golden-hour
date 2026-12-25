@@ -2,7 +2,7 @@
 import { getJSON, departure, TransitError, meters } from './times.js';
 
 const WAY = { N: 'Northbound', S: 'Southbound', E: 'Eastbound', W: 'Westbound', NE: 'Northeast', NW: 'Northwest', SE: 'Southeast', SW: 'Southwest' };
-export const stopFrom = (s) => ({ id: s.id, name: s.name, lat: s.lat, lon: s.lon, direction: WAY[s.direction] || '', ...(s.code && { code: s.code }) });
+const stopFrom = (s) => ({ id: s.id, name: s.name, lat: s.lat, lon: s.lon, direction: WAY[s.direction] || '', ...(s.code && { code: s.code }) });
 
 export function departuresFrom(data) {
   const routes = Object.fromEntries((data?.references?.routes || []).map((r) => [r.id, r]));
