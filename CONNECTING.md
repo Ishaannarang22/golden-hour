@@ -191,7 +191,7 @@ On Fly.io, Railway, Render or a small VPS: deploy this Dockerfile with a persist
 Notes:
 - Scheduled items run wherever the bridge runs. Hosted, they fire even when your Mac is off. Times follow your time zone, which the dashboard reports to the bridge, so a bridge on a UTC server still means your 7:30.
 - Calendar links you add are fetched by the bridge, so `get_calendar` works for agents too.
-- Hosted mode serves one person per bridge. The multi-user service below is future work.
+- Hosted mode serves one person per bridge. The multi-user service in section 4 is future work.
 
 ## 5. Distribution options
 
@@ -204,13 +204,14 @@ All of these work from the same code, and you can do more than one.
 
 **Open source.** The repo is self-contained: the extension, the bridge, the photo builder and the docs. Add a license (MIT is the simplest; AGPL if you want hosted forks to share their changes) and flip the repo to public. Photos are hotlinked from Wikimedia Commons under their own CC licenses with credits shown, so nothing extra to clear.
 
-**Hosted service (later).** To let anyone install from the store and connect agents without running anything:
-1. Run one multi-user bridge: accounts (Sign in with Google or Apple), a database instead of `state.json`, and per-user tokens and agent keys.
-2. The extension signs in and receives live updates from the service, instead of a localhost bridge.
-3. Users get a personal connector URL (`https://api.<you>/mcp/<key>`) and API key to give their agents, plus a "Connect Claude / ChatGPT" page with copy buttons.
-4. Agent keys are scoped (cards only, tasks, schedules) and revocable from Settings > Agents.
+**Hosted service (later, not started).** So anyone can connect their Dot, ChatGPT or Claude without Tailscale, a tunnel, a Mac that stays on, or keys to copy:
+1. One service on our own Cloudflare account: a Worker, plus one Durable Object per person that holds their data. No server to run, each person's data is separate, and it grows with the number of people.
+2. Sign in with Google in the extension, which then gets live updates from the service instead of a localhost bridge.
+3. People connect their agent by adding the Golden Hour plugin in ChatGPT or Claude and signing in with the same Google account. Nothing to paste.
+4. Open question for Dots: today OpenAI limits custom MCP servers that can write to Business, Enterprise and Edu. Check whether a Dot on a personal plan can use a published plugin's write tools. If not, the fallback is what section 2E does now, but hosted: a key per person that can only read the dashboard and set the top three, with Copy prompt and Revoke buttons in Settings.
+5. The top three (`data.top`, `set_top_tasks`) came after the cloud plugin design (`docs/superpowers/specs/2026-12-01-cloud-plugin-design.md`, on the `cloud-plugin-design` branch), so add it there before building.
 
-The current bridge is the single-user version of exactly this, so the tool surface, guide and card formats carry over unchanged.
+The Tailscale setup in section 2E is for one person until then. The bridge is the single-user version of the service, so the tools, guide and card formats carry over.
 
 ## Security model
 
