@@ -103,7 +103,7 @@ body.theme-light :is(.gpanel, .pop).cal .ev-join { background: #1d1f1e; color: #
 body.fades .ev-more { animation-name: gh-fade; }
 
 /* ---------- The next event, large ---------- */
-.nu { --bar: 3px; position: relative; padding-left: 14px; }
+.nu { position: relative; padding-left: 14px; }
 .nu::before { content: ''; position: absolute; left: 0; top: 4px; bottom: 2px; width: 3px; border-radius: 2px; background: var(--tone); }
 .nu-count { display: block; font-family: var(--display); font-size: 27px; font-weight: 700; line-height: 1.15; font-variant-numeric: lining-nums tabular-nums; }
 .nu-count.soon, .nu.on .nu-count { color: var(--sun); }
@@ -160,7 +160,8 @@ body.fades .ev-more { animation-name: gh-fade; }
 .ev-name { margin-bottom: 4px; font-size: 15.5px; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
 
 body.theme-light .agenda .gp-card { background: rgba(255, 255, 255, 0.68); }
-body.low-perf .agenda .gp-card { backdrop-filter: none; -webkit-backdrop-filter: none; background: var(--panel); }
+body.low-perf .agenda .gp-card { backdrop-filter: none; -webkit-backdrop-filter: none; background: rgba(18, 20, 19, 0.93); }
+body.low-perf.theme-light .agenda .gp-card { background: rgba(250, 248, 244, 0.95); }
 
 /* ---------- Day and week timeline ---------- */
 .tl { --gutter: 40px; flex: 1; min-height: 0; display: flex; flex-direction: column; }
@@ -172,9 +173,8 @@ body.theme-light .tl-day b { color: inherit; }
 .tl-day.today, .tl-day.today b { color: var(--sun); }
 .tl-long { gap: 2px; padding-bottom: 6px; max-height: 76px; overflow: auto; scrollbar-width: none; flex: none; }
 .tl-bar, .tl-ev {
-  --mix: 40%;
   text-align: left; color: inherit; overflow: hidden; border-radius: 6px; transition: filter var(--fast);
-  background: color-mix(in srgb, var(--tone) var(--mix), var(--base)); box-shadow: inset 3px 0 var(--tone);
+  background: color-mix(in srgb, var(--tone) 40%, var(--base)); box-shadow: inset 3px 0 var(--tone);
 }
 .tl-bar { padding: 3px 8px 3px 10px; font-size: 12px; font-weight: 500; }
 .tl-bar span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -186,6 +186,7 @@ body.theme-light .tl-day b { color: inherit; }
   background: repeating-linear-gradient(var(--hair) 0 1px, transparent 1px calc((100% - 1px) / var(--hours)));
 }
 .tl-hours span, .tl-clock { position: absolute; left: 0; top: calc(var(--at) / var(--hours) * 100%); translate: 0 -50%; font-size: 10.5px; color: var(--faint); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tl-hours .near { visibility: hidden; }
 .tl-col { position: relative; }
 .many { --hour: 34px; }
 .many .tl-in { padding: 1px 3px 0 7px; font-size: 11px; line-height: 14px; }
@@ -244,4 +245,4 @@ body.view-on .agenda:not(.placed) .gp-card { max-width: 320px; }
 /* A week in its usual spot: the middle of the page moves over */
 body.cal-aside:not(.downtime, .view-on, .focus-mode.focus-hide-calendar) .region.center { margin-right: var(--cal-room); }
 body.cal-aside:not(.downtime, .view-on, .focus-mode) .clock { font-size: min(calc((100vw - var(--cal-room)) * 0.33), 15vw, 210px); }
-body.cal-aside .region.center :is(.goal-input, .top-card, .below) { max-width: 100%; }
+body.cal-aside .region.center :is(.goal-input, .top-card, .below) { max-width: calc(100vw - var(--cal-room) - 64px); }

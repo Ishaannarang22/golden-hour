@@ -5,6 +5,13 @@
 const DAY = 86_400_000;
 const WEEKDAYS = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
 const NOTES_MAX = 1500;
+// A calendar link can hold anything, so the work a file can ask for has an end whatever its rules say.
+const MAX_STEPS = 20_000;        // days tried for one rule (54 years of days)
+const MAX_FILE_STEPS = 200_000;  // and for all the rules of a file
+const MAX_EVENTS = 5000;         // events given back
+const MAX_INTERVAL = 100_000;
+const MAX_LIST = 62;             // days or months named in one rule
+const MAX_TEXT = 20_000;         // characters read of a title, a place or notes
 
 function unfold(text) {
   return text.replace(/\r\n?/g, '\n').replace(/\n[ \t]/g, '').split('\n');
@@ -22,7 +29,7 @@ function parseLine(line) {
   return { name: name.toUpperCase(), params, value: m[2] };
 }
 
-const unescape = (s) => s.replace(/\\([\\;,nN])/g, (_, c) => (c === 'n' || c === 'N' ? '\n' : c));
+const words = (s) => s.slice(0, MAX_TEXT).replace(/\\([\\;,nN])/g, (_, c) => (c === 'n' || c === 'N' ? '\n' : c));
 
 const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
 const TAGS = /<\/?(?:a|b|i|u|p|em|hr|ul|ol|li|h[1-6]|div|span|font|strong|small|table|tbody|thead|t[rdh]|html|head|body|meta)(?=[\s>/])[^>]*>/gi;
@@ -81,15 +88,14 @@ function offsetFromRules(rules, c) {
   return best ? best.offset : rules[0].from;
 }
 
-// Wall-clock time in `tz` (local time when tz is null) -> UTC ms. A time that happens twice when clocks go back is
+// Wall-clock time in `tz` (in `home` when tz is null or unknown, or this computer's zone without one) -> UTC ms. A time that happens twice when clocks go back is
 // the first one; a time skipped when they go forward moves on by the skipped hour.
-function wallToUtc(c, tz, zones) {
+function wallToUtc(c, tz, zones, home) {
   const wall = wallMs(c);
-  const format = tz && formatFor(tz);
-  if (!format) {
-    const rules = tz && zones?.get(tz);
-    return rules?.length ? wall - offsetFromRules(rules, c) : new Date(c.y, c.m, c.d, c.h, c.mi, c.s).getTime();
-  }
+  const rules = tz && !formatFor(tz) && zones.get(tz);
+  if (rules?.length) return wall - offsetFromRules(rules, c);
+  const format = (tz && formatFor(tz)) || (home && formatFor(home));
+  if (!format) return new Date(c.y, c.m, c.d, c.h, c.mi, c.s).getTime();
   const before = offsetAt(wall - DAY, format);
   const first = wall - before;
   if (offsetAt(first, format) === before) return first;
@@ -123,7 +129,7 @@ function parseDuration(s) {
 
 // ---------- recurrence ----------
 function parseRule(s) {
-  return Object.fromEntries(s.split(';').map((kv) => kv.split('=')).map(([k, v = '']) => [k.toUpperCase(), v.toUpperCase()]));
+  return Object.fromEntries(s.split(';').map((kv) => kv.split('=')).map(([k, v = '']) => [k.toUpperCase(), [...new Set(v.toUpperCase().split(','))].slice(0, MAX_LIST).join(',')]));
 }
 const numbers = (s) => (s ? s.split(',').map(Number).filter(Number.isFinite) : null);
 
@@ -147,15 +153,17 @@ function daysInMonth(y, m, rule, fallback) {
   return pos ? days.filter((_, i) => pos.includes(i + 1) || pos.includes(i - days.length)) : days;
 }
 
-// Every wall-clock day a rule lands on, in order, forever. The caller stops at the end of its window.
-function* occurrences(c, rule) {
-  const interval = Math.max(1, Math.floor(Number(rule.INTERVAL)) || 1);
+// Every wall-clock day a rule lands on, in order, forever. The caller stops at the end of its window. Repeats before
+// `from` (wall-clock ms) may be left out. An interval that makes no sense counts as 1.
+function* occurrences(c, rule, from) {
+  const interval = Math.min(MAX_INTERVAL, Math.max(1, Math.floor(Number(rule.INTERVAL)) || 1));
+  const skipped = (unit) => Math.max(0, Math.floor((from - wallMs(c)) / unit / interval) - 1) * interval;
   const byDay = rule.BYDAY?.split(',').map((d) => WEEKDAYS.indexOf(d.slice(-2)));
   const byMonth = numbers(rule.BYMONTH);
   const inMonth = (x) => !byMonth || byMonth.includes(x.m + 1);
   if (rule.FREQ === 'DAILY') {
     const byMonthDay = numbers(rule.BYMONTHDAY);
-    for (let x = c; ; x = addDays(x, interval)) {
+    for (let x = addDays(c, skipped(DAY)); ; x = addDays(x, interval)) {
       yield inMonth(x) && (!byDay || byDay.includes(dow(x))) && (!byMonthDay || byMonthDay.includes(x.d)) ? x : { ...x, skip: true };
     }
   }
@@ -163,7 +171,7 @@ function* occurrences(c, rule) {
     const wkst = Math.max(0, WEEKDAYS.indexOf(rule.WKST || 'MO'));
     const week = addDays(c, -((dow(c) - wkst + 7) % 7));
     const days = (byDay || [dow(c)]).map((d) => (d - wkst + 7) % 7).sort((a, b) => a - b);
-    for (let w = 0; ; w += interval) {
+    for (let w = skipped(7 * DAY); ; w += interval) {
       for (const i of days) {
         const x = addDays(week, w * 7 + i);
         yield inMonth(x) ? x : { ...x, skip: true };
@@ -172,7 +180,7 @@ function* occurrences(c, rule) {
   }
   if (rule.FREQ === 'MONTHLY' || rule.FREQ === 'YEARLY') {
     const yearly = rule.FREQ === 'YEARLY';
-    for (let k = 0; k < 12_000; k += interval) {
+    for (let k = skipped((yearly ? 366 : 31) * DAY); ; k += interval) {
       const months = yearly ? (byMonth || [c.m + 1]).map((m) => m - 1).sort((a, b) => a - b) : [(c.m + k) % 12];
       const y = c.y + (yearly ? k : Math.floor((c.m + k) / 12));
       for (const m of months) {
@@ -181,7 +189,6 @@ function* occurrences(c, rule) {
         if (!days.length) yield { ...c, y, m, d: 1, skip: true };
       }
     }
-    return;
   }
   yield c;   // a rule we don't read (hourly and the like): show the event itself
 }
@@ -264,9 +271,9 @@ function readFile(text) {
       if (p.name === 'DTSTART') cur.start = parseDate(p);
       else if (p.name === 'DTEND') cur.end = parseDate(p);
       else if (p.name === 'DURATION') cur.duration = parseDuration(p.value.trim());
-      else if (p.name === 'SUMMARY') cur.title = unescape(p.value).trim();
-      else if (p.name === 'LOCATION') cur.location = unescape(p.value).trim();
-      else if (p.name === 'DESCRIPTION') cur.notes = unescape(p.value);
+      else if (p.name === 'SUMMARY') cur.title = words(p.value).trim();
+      else if (p.name === 'LOCATION') cur.location = words(p.value).trim();
+      else if (p.name === 'DESCRIPTION') cur.notes = words(p.value);
       else if (p.name === 'UID') cur.uid = p.value;
       else if (p.name === 'RRULE') cur.rule = parseRule(p.value);
       else if (p.name === 'STATUS') cur.cancelled = kind === 'CANCELLED';
@@ -291,23 +298,32 @@ function readFile(text) {
 //   { id, title, start, end, allDay, location, link, calendar, notes, url, free }
 // start and end are UTC ms (end not included). All-day events also have day and endDay, as YYYY-MM-DD with endDay not
 // included. link joins a meeting, url is the event's own page, free means it doesn't take up the time.
-export function parseICS(text, { fromMs = Date.now() - DAY, toMs = Date.now() + 7 * DAY, calendar = '' } = {}) {
+// timeZone is the person's zone ('America/New_York'), where their days begin and times without a zone happen. Leave it
+// out where the code runs on their own computer.
+export function parseICS(text, { fromMs = Date.now() - DAY, toMs = Date.now() + 7 * DAY, calendar = '', timeZone } = {}) {
   const { events, zones } = readFile(text);
-  const toUtc = (p) => wallToUtc(p.c, p.tz, zones);
+  const utc = (c, tz) => wallToUtc(c, tz, zones, timeZone);
+  const toUtc = (p) => utc(p.c, p.tz);
   const out = [];
+  let steps = 0;
+  // Zone sums are slow, so they are only done for times that can be in the window.
+  const length = (e) => Math.max(0, e.end ? wallMs(e.end.c) - wallMs(e.start.c) : e.duration || 0);
+  const near = (c, len) => { const wall = wallMs(c); return wall >= fromMs - 2 * DAY - len && wall <= toMs + 2 * DAY; };
 
   function push(e, c) {
+    if (out.length >= MAX_EVENTS || !near(c, length(e))) return;
     const { tz, allDay } = e.start;
-    const start = wallToUtc(c, tz, zones);
+    const start = utc(c, tz);
     let end;
     let dates;
     if (allDay) {
       const days = Math.max(1, Math.round((e.end ? wallMs(e.end.c) - wallMs(e.start.c) : e.duration ?? DAY) / DAY));
-      dates = { day: dateKey(c), endDay: dateKey(addDays(c, days)) };
-      end = localDay(dates.endDay);
+      const last = addDays(c, Math.min(days, 36_500));
+      dates = { day: dateKey(c), endDay: dateKey(last) };
+      end = utc(last);
     } else if (e.end && e.end.tz === tz) {
       // Same zone at both ends: 11 PM to 7 AM stays that, also on a night when the clocks change.
-      end = wallToUtc(fromWallMs(wallMs(c) + wallMs(e.end.c) - wallMs(e.start.c)), tz, zones);
+      end = utc(fromWallMs(wallMs(c) + wallMs(e.end.c) - wallMs(e.start.c)), tz);
     } else end = start + (e.end ? toUtc(e.end) - toUtc(e.start) : e.duration ?? 0);
     end = Math.max(start, end);
     if (end < fromMs || start > toMs) return;
@@ -328,27 +344,31 @@ export function parseICS(text, { fromMs = Date.now() - DAY, toMs = Date.now() + 
   for (const e of events) {
     if (!e.start || e.recurrenceId || e.cancelled) continue;
     const { c: first, tz } = e.start;
-    const gone = new Set(e.exdates.map(toUtc));
+    const len = length(e);
+    const gone = new Set(e.exdates.filter((p) => near(p.c, len)).slice(0, MAX_EVENTS).map(toUtc));
     const add = (c) => {
-      const t = wallToUtc(c, tz, zones);
+      if (!near(c, len)) return;
+      const t = utc(c, tz);
       if (!gone.has(t) && !changed.has(`${e.uid}|${t}`)) push(e, c);
     };
-    for (const r of e.rdates) if (r.tz === tz) add(r.c);
+    for (const r of e.rdates.slice(0, MAX_EVENTS)) if (r.tz === tz) add(r.c);
     if (!e.rule) { add(first); continue; }
     const until = e.rule.UNTIL ? parseDate({ value: e.rule.UNTIL, params: {} }) : null;
     // A date alone means through that day; both ends compare as instants.
-    const last = until ? wallToUtc(until.allDay ? { ...until.c, h: 23, mi: 59, s: 59 } : until.c, until.tz || tz, zones) : Infinity;
-    const count = Number(e.rule.COUNT) || Infinity;
-    // Far before the window only counting matters, so the zone sums (slow for years of repeats) are skipped.
-    const near = fromMs - 2 * DAY - Math.max(0, e.end ? wallMs(e.end.c) - wallMs(first) : e.duration || 0);
+    const last = until ? utc(until.allDay ? { ...until.c, h: 23, mi: 59, s: 59 } : until.c, until.tz || tz) : Infinity;
+    const count = Number(e.rule.COUNT) >= 1 ? Number(e.rule.COUNT) : Infinity;   // one that makes no sense is no limit
+    // Repeats from before the window only matter when they are counted.
+    const from = count === Infinity ? fromMs - 2 * DAY - len : 0;
+    const stop = Math.min(steps + MAX_STEPS, MAX_FILE_STEPS);
     let n = 0;
-    for (const c of occurrences(first, e.rule)) {
+    for (const c of occurrences(first, e.rule, from)) {
+      if (++steps > stop || out.length >= MAX_EVENTS) break;
       const wall = wallMs(c);
       if (wall > toMs + 2 * DAY || wall > last + 2 * DAY) break;
       if (c.skip || wall < wallMs(first)) continue;
       if (++n > count) break;
-      if (wall < near) continue;
-      if (wallToUtc(c, tz, zones) > last) break;
+      if (!near(c, len)) continue;
+      if (utc(c, tz) > last) break;
       add(c);
     }
   }

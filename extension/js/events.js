@@ -62,11 +62,12 @@ async function fromBridge({ to }) {
   return (await r.json()).events;
 }
 
-async function fromLink(source, { from, to }) {
-  const r = await fetch(source.url.replace(/^webcal:/, 'https:'), { signal: AbortSignal.timeout(15_000) });
+// The text of the file behind a calendar link. How it is fetched is only known here; reading it is parseICS's job.
+async function fetchCalendar(url) {
+  const r = await fetch(url.replace(/^webcal:/, 'https:'), { signal: AbortSignal.timeout(15_000) });
   const text = r.ok ? await r.text() : '';
-  if (!text.includes('BEGIN:VCALENDAR')) throw new Error(source.name);   // also a sign-in page sent in place of the file
-  return parseICS(text, { fromMs: from, toMs: to, calendar: source.name });
+  if (!text.includes('BEGIN:VCALENDAR')) throw new Error('not a calendar');   // also a sign-in page sent in place of the file
+  return text;
 }
 
 // Only calendars still connected, all-day events on their own dates (the copy may come from another time zone), and
@@ -83,7 +84,7 @@ async function load(want) {
   const mine = ++run;
   const sources = [...settings.calendar.sources];
   triedAt = Date.now();
-  const direct = await Promise.all(sources.map((s) => fromLink(s, want).catch(() => null)));
+  const direct = await Promise.all(sources.map((s) => fetchCalendar(s.url).then((text) => parseICS(text, { fromMs: want.from, toMs: want.to, calendar: s.name })).catch(() => null)));
   const bridge = direct.includes(null) ? await fromBridge(want).catch(() => null) : null;
   if (mine !== run) return;   // the calendars changed while this was loading
   const servedByBridge = /^https?:$/.test(location.protocol);

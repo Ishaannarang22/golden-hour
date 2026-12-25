@@ -39,6 +39,21 @@
         ...['A', 'B', 'C', 'D'].map((t, i) => ev(t, `DTSTART:${utc(1440 * (i + 1) + 60)}`, `DTEND:${utc(1440 * (i + 1) + 90)}`)).flat(),
         'END:VCALENDAR'].join('\r\n');
     }],
+    // Tomorrow at fixed local times, one meeting on now and one about to start, and text that tries to be a page.
+    [/calendar\.google\.com\/calendar\/ical\/full\//, () => {
+      const utc = (mins) => new Date(Date.now() + mins * 60_000).toISOString().replace(/[-:]|\.\d+/g, '');
+      const at = (n, time = '') => { const d = new Date(); d.setDate(d.getDate() + n); return `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}${time && `T${time}00`}`; };
+      const ev = (uid, title, from, to, ...more) => ['BEGIN:VEVENT', `UID:${uid}`, `SUMMARY:${title}`, `DTSTART${from.length > 8 ? '' : ';VALUE=DATE'}:${from}`, `DTEND${to.length > 8 ? '' : ';VALUE=DATE'}:${to}`, ...more, 'END:VEVENT'];
+      return ['BEGIN:VCALENDAR',
+        ...ev('now', 'Review', utc(-10), utc(30), 'LOCATION:Room 4', 'DESCRIPTION:Notes at https://example.com/notes <img src=x onerror="window.__pwned=1"> \\n\\nhttps://us02web.zoom.us/j/123'),
+        ...ev('soon', '<img src=x onerror="window.__pwned=1">Call', utc(8), utc(20), 'URL:javascript:window.__pwned=1'),
+        ...ev('trip', 'Trip', at(1), at(4)),
+        ...ev('early', 'Breakfast', at(1, '0800'), at(1, '0900')), ...ev('shop', 'Workshop', at(1, '1000'), at(1, '1200')),
+        ...ev('talk', 'Interview', at(1, '1100'), at(1, '1130')), ...ev('late', 'Dentist', at(1, '1400'), at(1, '1500')),
+        'END:VCALENDAR'].join('\r\n');
+    }],
+    [/calendar\.google\.com\/calendar\/ical\/empty\//, () => 'BEGIN:VCALENDAR\r\nEND:VCALENDAR'],
+    [/calendar\.google\.com\/calendar\/ical\/broken\//, () => '<html>Sign in</html>'],
     [/api\.open-meteo\.com\/v1\/forecast/, () => ({
       current: { temperature_2m: 64.2, apparent_temperature: 63, weather_code: 1, is_day: 1, wind_speed_10m: 6, relative_humidity_2m: 58 },
       daily: {

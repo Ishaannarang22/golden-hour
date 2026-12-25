@@ -39,7 +39,7 @@ export const LAYOUT = {
   'weather.units': pick(['f', 'c'], 'Fahrenheit or Celsius'),
   'agenda.x': spot('Calendar panel: left edge'),
   'agenda.y': spot('Calendar panel: top edge'),
-  'agenda.w': size(230, 1100, 'Calendar panel width in pixels. 500 or more shows several days side by side, 800 the week'),
+  'agenda.w': size(230, 1100, 'Calendar panel width in pixels. 500 or more shows several days side by side, 760 the whole week'),
   'agenda.h': size(130, 900, 'Calendar panel height in pixels. Under 200 shows the next event only, 440 or more a day on a timeline'),
   'agenda.scale': num(0.75, 1.6, 'Calendar panel text size'),
   'transit.stop': { type: 'integer', min: 1, max: 999999, about: 'Bus stop id. Find one with find_bus_stops' },

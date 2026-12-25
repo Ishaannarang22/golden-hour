@@ -150,3 +150,51 @@ test('meeting links: found in any field, only from real services, only http and 
   assert.deepEqual([meetingService('https://meet.google.com/abc'), meetingService('javascript:alert(1)//meet.google.com/a')], ['Google Meet', '']);
   assert.deepEqual([safeUrl('javascript:alert(1)'), safeUrl('data:text/html,x'), safeUrl('https://a.example/x')], ['', '', 'https://a.example/x']);
 });
+
+test('a rule that makes no sense ends, and the good events around it still show', () => {
+  const event = ['UID:x', 'SUMMARY:Odd', 'DTSTART:20261130T090000Z', 'DTEND:20261130T093000Z'];
+  const good = ['UID:g', 'SUMMARY:Lunch', 'DTSTART:20261201T120000Z', 'DTEND:20261201T130000Z'];
+  const read = (...lines) => {
+    const t0 = performance.now();
+    const out = parseICS(ics([...event, ...lines], good), window7);
+    assert.ok(performance.now() - t0 < 2000, `${lines[0]} is read quickly`);
+    assert.equal(out.filter((e) => e.title === 'Lunch').length, 1);
+    return out.filter((e) => e.title === 'Odd').length;
+  };
+  for (const freq of ['DAILY', 'WEEKLY', 'MONTHLY', 'YEARLY']) {
+    const perWindow = freq === 'DAILY' ? 6 : 1;
+    for (const bad of ['0', '-3', '', 'x', 'Infinity']) assert.equal(read(`RRULE:FREQ=${freq};INTERVAL=${bad}`), perWindow, `${freq} interval "${bad}" counts as 1`);
+    for (const bad of ['1e300', '9'.repeat(400)]) assert.equal(read(`RRULE:FREQ=${freq};INTERVAL=${bad}`), 1, `${freq} interval ${bad.slice(0, 9)} never comes round again`);
+    for (const bad of ['0', '-3', '', 'x', '1e300']) assert.equal(read(`RRULE:FREQ=${freq};COUNT=${bad}`), perWindow, `${freq} count "${bad}" is no limit`);
+    for (const never of ['BYMONTH=13', 'BYMONTHDAY=99', 'BYDAY=XX;BYMONTH=0', 'BYMONTH=2;BYMONTHDAY=30', 'UNTIL=nonsense;BYMONTHDAY=77']) read(`RRULE:FREQ=${freq};${never}`);
+  }
+  assert.equal(read('RRULE:'), 1);
+  assert.equal(read('RRULE:FREQ=SECONDLY'), 1);
+});
+
+test('a hostile file cannot keep the parser busy or flood the page', () => {
+  const t0 = performance.now();
+  const old = (i, rule) => [`UID:${i}`, 'DTSTART:00010101T090000Z', 'DURATION:PT5M', `RRULE:${rule}`];
+  parseICS(ics(...Array.from({ length: 3000 }, (_, i) => old(i, ['FREQ=DAILY;COUNT=99999999', 'FREQ=WEEKLY;COUNT=99999999;BYDAY=MO,TU,WE,TH,FR,SA,SU', 'FREQ=MONTHLY;BYMONTHDAY=31;BYMONTH=2', 'FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=30'][i % 4]))), window7);
+  const many = parseICS(ics(...Array.from({ length: 3000 }, (_, i) => old(i, 'FREQ=DAILY'))), window7);
+  assert.equal(many.length, 5000, 'no more events than a page can use');
+  parseICS(ics(['UID:l', 'DTSTART:20200101T090000Z', `RRULE:FREQ=YEARLY;BYDAY=${'MO,TU,'.repeat(50_000)}WE;BYMONTH=${'1,2,'.repeat(50_000)}3`]), window7);
+  parseICS(ics(['UID:n', 'DTSTART:20261130T090000Z', `DESCRIPTION:${'<a '.repeat(300_000)}`, 'DURATION:P999999999999999W']), window7);
+  assert.ok(performance.now() - t0 < 10_000, `took ${Math.round(performance.now() - t0)} ms`);
+});
+
+test('all-day events and times without a zone use the time zone asked for, wherever the code runs', () => {
+  const file = ics(['UID:h', 'SUMMARY:Holiday', 'DTSTART;VALUE=DATE:20261201', 'DTEND;VALUE=DATE:20261203'], ['UID:f', 'SUMMARY:Pills', 'DTSTART:20261201T080000', 'DTEND:20261201T081500'],
+    ['UID:r', 'SUMMARY:Bins', 'DTSTART;VALUE=DATE:20261102', 'RRULE:FREQ=WEEKLY'], ['UID:z', 'SUMMARY:Call', `DTSTART;${LA}:20261201T090000`]);
+  const read = (timeZone) => Object.fromEntries(parseICS(file, { ...days('2026-11-30', 4), timeZone }).map((e) => [e.title, e]));
+  const [tokyo, york] = [read('Asia/Tokyo'), read('America/New_York')];
+  assert.equal(iso(tokyo.Holiday), '2026-11-30T15:00');
+  assert.equal(new Date(tokyo.Holiday.end).toISOString(), '2026-12-02T15:00:00.000Z');
+  assert.equal(iso(york.Holiday), '2026-12-01T05:00');
+  assert.deepEqual([york.Holiday.day, york.Holiday.endDay, tokyo.Holiday.day], ['2026-12-01', '2026-12-03', '2026-12-01'], 'the dates are the same everywhere');
+  assert.equal(iso(york.Bins), '2026-11-30T05:00');
+  assert.deepEqual([iso(tokyo.Pills), iso(york.Pills)], ['2026-11-30T23:00', '2026-12-01T13:00']);
+  assert.equal(iso(tokyo.Call), iso(york.Call), 'a time with its own zone does not move');
+  const here = read();
+  assert.equal(here.Holiday.start, new Date(2026, 11, 1).getTime(), 'without one, the day begins at midnight on this computer');
+});

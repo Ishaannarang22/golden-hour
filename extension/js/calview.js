@@ -260,7 +260,11 @@ export function timeline(first, n, now, { onOpen, onDay: pickDay }) {
     const el = h('div', { class: cls, 'aria-hidden': 'true' }, ...inner);
     return live(el, (t) => { el.style.setProperty('--at', (clock(t) / 60 - h0).toFixed(3)); });
   };
-  const nowLabel = liveText('', (t) => [time(t).replace(/\s?[AP]M$/i, '')]);
+  const hours = Array.from({ length: h1 - h0 + 1 }, (_, i) => h('span', { style: { '--at': i } }, hourName(h0 + i)));
+  const nowLabel = liveText('', (t) => {
+    hours.forEach((el, i) => el.classList.toggle('near', Math.abs(clock(t) / 60 - h0 - i) < 0.3));   // makes room for the time now
+    return [time(t).replace(/\s?[AP]M$/i, '')];
+  });
   return h('div', { class: `tl${n > 1 ? ' many' : ''}`, style: { '--n': n, '--hours': h1 - h0 } },
     n > 1 && h('div', { class: 'tl-days' }, ...days.map((d, i) => h('button', {
       class: `tl-day${i === todayAt ? ' today' : ''}`, 'data-k': `day ${d}`, 'aria-label': `${dayTitle(d)}, ${daySummary(d, now)}`, 'aria-current': i === todayAt ? 'date' : null, onclick: () => pickDay(d),
@@ -269,7 +273,7 @@ export function timeline(first, n, now, { onOpen, onDay: pickDay }) {
       [h('span', {}, b.e.title)]))),
     h('div', { class: 'tl-scroll', tabindex: '-1' },
       h('div', { class: 'tl-grid' },
-        h('div', { class: 'tl-hours', 'aria-hidden': 'true' }, ...Array.from({ length: h1 - h0 + 1 }, (_, i) => h('span', { style: { '--at': i } }, hourName(h0 + i)))),
+        h('div', { class: 'tl-hours', 'aria-hidden': 'true' }, ...hours),
         ...segs.map((list, i) => h('div', { class: 'tl-col', role: 'group', 'aria-label': dayTitle(days[i]) },
           i === todayAt && nowLine('tl-now'),
           ...lanes(list, 25).map((s) => {

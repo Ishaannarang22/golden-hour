@@ -41,7 +41,7 @@ Golden Hour is a set of building blocks. The user can ask you to shape their scr
 
 1. Call `get_layout`. `canChange` lists every setting you may change and what it accepts. `now` is how the screen is set right now (null if no dashboard has reported yet).
 2. Call `customize` with only the settings to change: `{"changes": {"show.agenda": true, "show.quote": false}}`. Every dashboard applies it, now if open, otherwise the next time it opens, and shows the user who changed it. Text settings such as `name` need at least one visible character.
-3. Panel spots are fractions of the window: `agenda.x: 0.7, agenda.y: 0.2` puts the calendar panel's top-left corner 70% across and 20% down. `null` puts it back in its default spot.
+3. Panel spots are fractions of the window: `agenda.x: 0.7, agenda.y: 0.2` puts the calendar panel's top-left corner 70% across and 20% down. `null` puts it back in its default spot. `agenda.w` and `agenda.h` are the calendar panel's width and height in pixels, and decide what it shows: a height under 200 shows the next event only, 440 or more a day on a timeline, and a width of 500 or more several days side by side, 760 the whole week. `null` is the panel's own size, with today as a list. `agenda.scale` is its text size.
 4. For bus times, find the stop with `find_bus_stops`, then send `{"show.transit": true, "transit.stop": <id>}`.
 
 Change only what the user asked for, and tell them what you changed. They can always change it back in Settings. Private settings (connections, tokens, calendar links, Spotify, the site blocker list) are not on the list and cannot be changed.

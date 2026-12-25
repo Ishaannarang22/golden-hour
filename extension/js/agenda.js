@@ -109,9 +109,7 @@ function draw() {
     const end = dayStart(first, n);
     showRange(first, end);
     if (view === 'week') {
-      const [a, b] = [new Date(first), new Date(end - 1)];
-      const short = (d, opts) => d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', ...opts });
-      title = `${short(a)} to ${a.getMonth() === b.getMonth() ? b.getDate() : short(b)}`;
+      title = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' }).formatRange(first, end - 1);
       const count = events().filter((e) => e.start < end && e.end > first).length;
       sum = first <= now && end > now ? daySummary(dayStart(now), now) : count ? `${count} event${count > 1 ? 's' : ''}` : 'Nothing planned';
     }
@@ -173,7 +171,7 @@ export function initAgenda() {
     footEl.firstChild.textContent = loading ? 'Updating' : !loadedAt ? 'Not loaded yet' : min < 1 ? 'Updated just now' : min < 60 ? `Updated ${min} min ago` : `Updated ${Math.floor(min / 60)}h ago`;
   });
   on('events', () => { draw(); tick(); if (overKey === 'date') month.render(); });
-  on('settings', draw);
+  on('settings', () => queueMicrotask(draw));   // once the panel has its new size
   onMinute(draw);
   draw();
 }

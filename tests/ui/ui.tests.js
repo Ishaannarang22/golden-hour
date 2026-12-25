@@ -98,6 +98,35 @@ async function atAgentScene() {
   await load();
   await until(() => $('.ob-s-agent') && !$('.ob-scene.leaving') && byText('.ob-bstate', 'Start your bridge'), 'back on bring your agent');
 }
+// Shows the calendar panel with these calendars from stubs.js, at this size, and puts everything back after.
+const inCalendar = (names, agenda, test) => async () => {
+  const store = await modules('store');
+  const { calendarState } = await modules('events');
+  const { settings, saveSettings, emit } = store;
+  const before = JSON.parse(JSON.stringify(settings));
+  Object.assign(settings.agenda, { x: null, y: null, scale: 1, w: null, h: null }, agenda);
+  settings.calendar.sources = names.map((name) => ({ name, url: `https://calendar.google.com/calendar/ical/${name.toLowerCase()}/basic.ics` }));
+  saveSettings({ show: { ...settings.show, agenda: true } });
+  emit('calendar-sources');
+  try {
+    if (names.length) await until(() => !calendarState().loading && (calendarState().loadedAt || calendarState().failed.length), 'calendars loaded');
+    await test(store);
+  } finally {
+    closeAll();
+    if (!$('.ag-nav .cal-today').hidden) click('.ag-nav .cal-today');
+    for (const k of ['agenda', 'calendar', 'show', 'below', 'clock24', 'appearance']) settings[k] = before[k];
+    saveSettings();
+    emit('calendar-sources');
+  }
+};
+const agendaShows = (v) => until(() => $('.agenda .gp-card').dataset.view === v, `the ${v} view, not ${$('.agenda .gp-card').dataset.view}`);
+const pointer = (target, name, x, y) => target.dispatchEvent(new w.PointerEvent(name, { bubbles: true, button: 0, clientX: x, clientY: y }));
+function drag(target, x, y, dx, dy) {
+  pointer(target, 'pointerdown', x, y);
+  pointer(w, 'pointermove', x + dx, y + dy);
+  pointer(w, 'pointerup', x + dx, y + dy);
+  return sleep(0);   // the click that ends a drag is ignored
+}
 function expect(cond, msg) { if (!cond) throw new Error(msg); }
 
 async function load() {
@@ -700,36 +729,162 @@ export const TESTS = [
     await until(() => !d.body.classList.contains('theme-light'), 'a newer change applies');
   }],
 
-  ['Calendar panel: connect, events by day, join, move', async () => {
-    const { settings, saveSettings, emit } = await modules('store');
-    saveSettings({ show: { ...settings.show, agenda: true } });
+  ['Calendar panel: connect, your day, join, move', inCalendar([], {}, async ({ settings }) => {
     await until(() => $('.agenda .cal-connect')?.textContent.includes('Connect a calendar'), 'offers to connect');
     const [name, url] = $$('.agenda .cal-connect input');
     name.value = 'School';
     url.value = 'https://calendar.google.com/calendar/ical/test/basic.ics';
     click(byText('.agenda .cal-connect button', 'Connect'));
-    await until(() => $$('.agenda .ag-row').length === 5, 'next five events', 6000);
-    const titles = $$('.agenda .ag-title').map((el) => el.textContent);
+    await until(() => $$('.agenda .ev-row').length === 5, 'today and what follows, five rows', 6000);
+    const titles = $$('.agenda .ev-title').map((el) => el.textContent);
     expect(titles[0] === 'Conference' && titles[1] === 'Standup', `today starts with the running all-day event, got ${titles.join(', ')}`);
-    expect($('.agenda .ag-day').textContent === 'Today', 'an event from an earlier day is listed under today');
-    const standup = $$('.agenda .ag-row')[1];
-    expect(standup.classList.contains('now') && $('.ag-join', standup).href === 'https://meet.google.com/abc', 'running meeting has a Join link');
-    expect($('.agenda .ag-more').textContent === '1 more this week', 'counts the rest');
+    expect($('.agenda .ev-head').textContent === 'Now' && $$('.agenda .ev-head').length > 1, 'in parts');
+    const standup = $('.agenda .ev.on');
+    expect($('.ev-join', standup).href === 'https://meet.google.com/abc' && $('.ev-join', standup).getAttribute('aria-label') === 'Join Standup on Google Meet', 'the running meeting has a Join link');
+    expect(Math.abs(Number($('.ev-progress', standup).style.getPropertyValue('--done')) - 1 / 6) < 0.05 && /^2[45] min left$/.test($('.ev-in', standup).textContent), 'and shows how far along it is');
     expect($('.agenda .gp-foot').textContent === 'Updated just now', `freshness, got ${$('.agenda .gp-foot').textContent}`);
-    const before = $('.agenda').getBoundingClientRect();
-    const ptr = (target, type, x, y) => target.dispatchEvent(new w.PointerEvent(type, { bubbles: true, button: 0, clientX: x, clientY: y }));
-    ptr($('.agenda .gp-head'), 'pointerdown', before.left + 40, before.top + 10);
-    ptr(w, 'pointermove', before.left - 160, before.top - 40);
-    ptr(w, 'pointerup', before.left - 160, before.top - 40);
-    await until(() => settings.agenda.x > 0 && settings.transit.x == null, 'own position saved');
-    expect(Math.abs($('.agenda').getBoundingClientRect().left - before.left + 200) < 2, 'moved by the drag');
+    const from = $('.agenda').getBoundingClientRect();
+    await drag($('.ag-date'), from.left + 40, from.top + 20, -200, -50);
+    await until(() => settings.agenda.x > 0, 'its position is saved');
+    expect(Math.abs($('.agenda').getBoundingClientRect().left - from.left + 200) < 2 && !isOpen($('.ag-over')), 'moved by its title, which did not take that for a click');
     $('.agenda .gp-head').dispatchEvent(new w.MouseEvent('dblclick', { bubbles: true }));
     await until(() => settings.agenda.x == null && !$('.agenda').classList.contains('placed'), 'back to the default spot');
-    settings.calendar.sources.length = 0;
-    saveSettings({ show: { ...settings.show, agenda: false } });
+  })],
+
+  ['Calendar panel: its size decides what it shows', inCalendar(['Full'], { x: 0.1, y: 0.1, w: 300, h: 150 }, async ({ settings }) => {
+    await agendaShows('next');
+    await until(() => /^[78]:\d\d$/.test($('.agenda .nu-count').textContent), 'counts down to what starts in 8 minutes');
+    expect($('.agenda .nu-title').textContent.endsWith('Call') && !$('.agenda .gp-foot').offsetParent, 'the next event and nothing else');
+    const grow = (dx, dy) => { const r = $('.agenda .gp-resize').getBoundingClientRect(); return drag($('.agenda .gp-resize'), r.left, r.top, dx, dy); };
+    await grow(20, 150);
+    await agendaShows('list');
+    expect(settings.agenda.w === 320 && settings.agenda.h === 300, `the size is saved, got ${settings.agenda.w} by ${settings.agenda.h}`);
+    await grow(0, 240);
+    await agendaShows('day');
+    await until(() => $$('.agenda .tl-col').length === 1, 'one day');
+    await grow(436, 0);
+    await agendaShows('week');
+    await until(() => $$('.agenda .tl-col').length === 7 && $$('.agenda .tl-day').length === 7, 'seven days');
+    expect($$('.agenda .tl-now').length === 1 && $('.agenda .tl-day.today').getAttribute('aria-current') === 'date', 'today is marked');
+    await grow(-156, 0);
+    await until(() => $$('.agenda .tl-col').length === 5, 'fewer days in less room');
+    expect($('.agenda .tl-day').classList.contains('today'), 'which start today');
+    click($$('.agenda .tl-day')[1]);
+    await until(() => $('.agenda .tl-col[role="group"]') && !$('.cal-today', $('.agenda')).hidden, 'a day can be brought to the front');
+    click($('.agenda .cal-today'));
+    await until(() => $('.agenda .tl-day').classList.contains('today'), 'and back to today');
+  })],
+
+  ['Calendar timeline: overlaps side by side, all-day events on top, details', inCalendar(['Full'], { x: 0.1, y: 0.05, w: 330, h: 560 }, async () => {
+    await agendaShows('day');
+    await until(() => Number($('.agenda .tl-now')?.style.getPropertyValue('--at')) >= 0 && $('.agenda .tl-clock').textContent, 'a line for the present');
+    click('.agenda [data-k="next"]');
+    await until(() => byText('.agenda .tl-ev', 'Workshop'), 'tomorrow');
+    expect(!$('.agenda .tl-now'), 'no line for the present on another day');
+    const box = (text) => byText('.agenda .tl-ev', text).getBoundingClientRect();
+    const [early, shop, talk] = [box('Breakfast'), box('Workshop'), box('Interview')];
+    expect(shop.right <= talk.left && talk.top > shop.top && talk.bottom < shop.bottom, 'two at once stand side by side');
+    expect(early.width > shop.width * 1.8 && Math.abs(shop.height / early.height - 2) < 0.2, 'one alone is wide, and two hours are twice as tall as one');
+    expect(byText('.agenda .tl-long .tl-bar', 'Trip'), 'all-day events are on top');
+    const block = byText('.agenda .tl-ev', 'Dentist');
+    block.focus();
+    click(block);
+    await until(() => isOpen($('.ag-over')) && $('.ag-over .ev-name').textContent === 'Dentist' && $('.ag-over .ev-cal').textContent === 'Full', 'details');
+    key('Escape', $('.ag-over'));
+    await until(() => !isOpen($('.ag-over')), 'closed');
+    expect(d.activeElement.dataset.k === block.dataset.k, 'the focus is back on the event');
+  })],
+
+  ['Calendar list: free time, details in place, and event text stays text', inCalendar(['Full'], { x: 0.1, y: 0.05, w: 320, h: 430 }, async () => {
+    await until(() => $('.agenda .ev.on'), 'what is on now');
+    const call = byText('.agenda .ev', 'Call');
+    expect($('.ev-title', call).textContent === '<img src=x onerror="window.__pwned=1">Call', 'a title is shown as it is written');
+    click(byText('.agenda .ev-row', 'Review'));
+    const open = await until(() => $('.agenda .ev.open'), 'open');
+    expect($('.ev-row', open).getAttribute('aria-expanded') === 'true' && $('.ev-where', open).textContent === 'Room 4', 'the place');
+    expect($('.ev-notes a', open).href === 'https://example.com/notes' && $('.ev-join', open).href === 'https://us02web.zoom.us/j/123', 'links in the notes work, and the meeting was found there');
+    click(byText('.agenda .ev-row', 'Call'));
+    await until(() => byText('.agenda .ev.open', 'Call'), 'one open at a time');
+    expect(!$('.agenda .ev-page') && !$('.agenda .ev-join', byText('.agenda .ev.open', 'Call')) && !$('.agenda img') && !w.__pwned, 'nothing in an event runs');
+    click('.agenda [data-k="next"]');
+    await until(() => byText('.agenda .ev', 'Workshop'), 'tomorrow');
+    // Late in the evening what is on now runs on into tomorrow, so there can be more than these.
+    expect($$('.agenda .ev-gap').map((el) => el.textContent).join().endsWith('1h free,2h free'), `the gaps, got ${$$('.agenda .ev-gap').map((el) => el.textContent)}`);
+    expect(byText('.agenda .ev', 'Trip').textContent.includes('day 1 of 3') && /^[567] events$/.test($('.ag-sum').textContent), 'the trip and the count');
+  })],
+
+  ['Calendar month: busy days have dots, and keys or a click move to a day', inCalendar(['Full'], { x: 0.1, y: 0.05 }, async () => {
+    await agendaShows('list');
+    click('.ag-date');
+    await until(() => isOpen($('.ag-over')) && $('.ag-over .mo-day.today .mo-dots i'), 'a dot on today');
+    const today = d.activeElement;
+    expect(today.classList.contains('today') && today.getAttribute('aria-pressed') === 'true' && $('.ag-date').getAttribute('aria-expanded') === 'true', 'today has the focus');
+    const day = new Date(Number(today.dataset.day));
+    key('ArrowRight', today);
+    const next = new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1).getTime();
+    await until(() => Number(d.activeElement.dataset.day) === next, 'an arrow key moves a day');
+    expect($$('.ag-over .mo-day[tabindex="0"]').length === 1, 'one stop for the tab key');
+    click(d.activeElement);
+    await until(() => !isOpen($('.ag-over')) && byText('.agenda .ev', 'Workshop'), 'that day in the panel');
+    click('#next-event .tile');
+    await until(() => $('.calendar-pop.open .mo-day.today'), 'the same month under the tile');
+    click($(`.calendar-pop [data-day="${next}"]`) || $('.calendar-pop [title="Next month"]'));
+    click($(`.calendar-pop [data-day="${next}"]`));
+    await until(() => $('.cal-dayhead').textContent.startsWith('Tomorrow') && byText('.calendar-pop .ev', 'Dentist'), 'and its days');
+  })],
+
+  ['Calendar colors: each its own, changed in Settings', inCalendar(['Test', 'Full'], { x: 0.1, y: 0.05 }, async ({ settings }) => {
+    const [a, b] = settings.calendar.sources;
+    expect(a.color && b.color && a.color !== b.color, 'two calendars, two colors');
+    click('.settings-btn');
+    click('#settings nav [data-s="calendar"]');
+    const dots = await until(() => $('.cal-colors[aria-label="Color of Full"]'), 'colors in Settings');
+    expect($$('button', dots).length === 8 && $$('[aria-pressed="true"]', dots).length === 1, 'eight to pick from');
+    click($$('button', dots)[4]);
+    await until(() => b.color === '#c7b0e8' && byText('.agenda .ev', 'Review').style.getPropertyValue('--cal') === '#c7b0e8', 'the panel follows');
+    click(byText('.cal-shows button', 'Week'));
+    await agendaShows('week');
+    expect(byText('.cal-shows button', 'Week').classList.contains('on'), 'and the size can be picked');
+  })],
+
+  ['Calendar that does not load says so, and one without events is calm', inCalendar(['Empty', 'Broken'], { x: 0.1, y: 0.05 }, async ({ settings, emit }) => {
+    const note = await until(() => $('.agenda .cal-note'), 'a note');
+    expect(note.textContent === 'Broken did not load. Check the link', `got ${note.textContent}`);
+    expect($('.ag-sum').textContent === 'Nothing on today', 'the other one still shows');
+    click($('button', note));
+    await until(() => isOpen($('#settings')) && byText('.settings-body .row-desc', 'Did not load'), 'Settings points at the one');
+    closeAll();
+    settings.calendar.sources.pop();
     emit('calendar-sources');
-    await until(() => $('.agenda').classList.contains('off'), 'hidden when switched off');
-  }],
+    await until(() => !$('.agenda .cal-note') && !$('.agenda .ev'), 'no note once it is gone');
+  })],
+
+  ['Next event below the greeting and on the Today board, 24-hour clock', inCalendar(['Full'], { x: 0.1, y: 0.05 }, async ({ settings, saveSettings }) => {
+    saveSettings({ clock24: true, below: { ...settings.below, mode: 'events' } });
+    await until(() => $('.below.events-mode .nu-title')?.textContent.endsWith('Call'), 'the next event');
+    expect(/^\d\d:\d\d to \d\d:\d\d$/.test($('.below.events-mode .nu-sub').textContent), `24-hour times, got ${$('.below.events-mode .nu-sub').textContent}`);
+    key('t');
+    await until(() => byText('.board-events .ev', 'Review'), 'on the board');
+    click(byText('.board-events .ev-row', 'Review'));
+    await until(() => $('.board-events .ev.open .ev-where'), 'with its details');
+    key('t');
+    await until(() => !isOpen($('#board')), 'closed');
+  })],
+
+  ['Calendar clocks stop while the tab is hidden', inCalendar(['Full'], { x: 0.1, y: 0.05, w: 300, h: 150 }, async () => {
+    const count = await until(() => /^\d:\d\d$/.test($('.agenda .nu-count')?.textContent) && $('.agenda .nu-count'), 'a countdown');
+    const hide = (hidden) => { Object.defineProperty(d, 'hidden', { value: hidden, configurable: true }); d.dispatchEvent(new w.Event('visibilitychange')); };
+    try {
+      hide(true);
+      count.textContent = 'still';
+      await sleep(1500);
+      expect(count.textContent === 'still', 'nothing runs');
+      hide(false);
+      expect(/^\d:\d\d$/.test(count.textContent), 'right again at once');
+    } finally {
+      delete d.hidden;
+    }
+  })],
 
   ['Table and board cards: agent text stays text, a board click tells the agent', async () => {
     const store = await modules('store');
