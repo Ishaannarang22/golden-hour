@@ -6,6 +6,8 @@
 import { settings, saveSettings, data, replaceData, on, emit } from './store.js';
 import { checkChanges, applyChanges, currentLayout } from './layout.js';
 import { toast } from './ui.js';
+import { calendarState, events } from './events.js';
+import { dayStart } from './dayplan.js';
 import { cloud } from './cloud.js';
 import { bridge } from './bridge.js';
 import * as focus from './focus.js';
@@ -14,7 +16,6 @@ import { next as nextPhoto, currentPhoto } from './background.js';
 import { toggleBoard } from './board.js';
 import { playSpotifyQuery, stopSpotify, spotifyPlaying } from './soundsui.js';
 
-let events;            // what the calendar shows, once it has loaded
 let keeper = null;
 let wasFull = false;
 
@@ -50,7 +51,15 @@ export function applyLayout(entries) {
   toast(`${fresh.at(-1).source || 'Your agent'} changed your dashboard`, { timeout: 5000, kind: 'ai' });
 }
 
-// What this tab is doing, how it is set up (only what layout.js lists) and the events it shows, for agents to read.
+// The events from today on, with only what agents are shown. undefined until the calendars have loaded once, null when there are none.
+function calendar() {
+  const { connected, loadedAt } = calendarState();
+  if (!connected) return null;
+  const today = dayStart(Date.now());
+  return loadedAt ? { events: events().filter((e) => e.end > today).map(({ title, start, end, allDay, location, link, calendar: from }) => ({ title, start, end, allDay, location, link, calendar: from })) } : undefined;
+}
+
+// What this tab is doing and how it is set up (only what layout.js lists), for agents to read.
 function status() {
   const t = focus.timerState();
   return {
@@ -61,7 +70,7 @@ function status() {
       photo: currentPhoto()?.title,
     },
     layout: currentLayout(settings),
-    calendar: settings.calendar.sources.length ? events && { events } : null,
+    calendar: calendar(),
   };
 }
 
@@ -91,7 +100,6 @@ const host = {
 export async function initSync() {
   on('op', (op) => { cloud.push(op); if (!cloud.account()) bridge.push(op); });
   on('local-import', () => { cloud.pushAll(); if (!cloud.account()) bridge.pushAll(); });
-  on('events', (list) => { events = list; });
   for (const name of ['timer', 'sound', 'photo', 'spotify-now', 'settings', 'events']) on(name, () => { cloud.nudge(); bridge.nudge(); });
   await cloud.start(host);
 }

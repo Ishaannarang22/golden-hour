@@ -3,6 +3,8 @@
 // its place when the window changes size, and its corner stays put when it grows or shrinks. It is always kept on screen.
 // A panel made with rows ({ height, min, max, initial }) also grows taller or shorter by whole rows when the corner is
 // dragged down or up; the count is saved as settings[key].rows and the card gets it as the --rows CSS variable.
+// A panel made with size ({ w: [min, max], h: [min, max], tall(w) }) takes any width and height instead, saved in px as
+// settings[key].w and .h; null is its own size (tall(w) can still ask for a height). Its scale is then only the text size.
 import { settings, saveSettings, on } from './store.js';
 import { h } from './ui.js';
 
@@ -15,11 +17,11 @@ function savePlacement(key, patch) {
   saveSettings();
 }
 export function resetPlacement(key) {
-  savePlacement(key, { x: null, y: null, scale: 1, ...('rows' in settings[key] && { rows: null }) });
+  savePlacement(key, { x: null, y: null, scale: 1, ...('rows' in settings[key] && { rows: null }), ...('w' in settings[key] && { w: null, h: null }) });
 }
 
 // Builds the panel for settings[key] around a header and its content, and adds it to the page.
-export function glassPanel(key, { label, head, body, rows }) {
+export function glassPanel(key, { label, head, body, rows, size }) {
   head.classList.add('gp-head');
   head.title = 'Drag to move. Double-click to put it back.';
   const grip = h('div', { class: 'gp-resize', title: 'Drag to resize', 'aria-hidden': 'true' });
@@ -33,6 +35,7 @@ export function glassPanel(key, { label, head, body, rows }) {
     const scale = savedScale();
     card.style.zoom = scale === 1 ? '' : String(scale);
     if (rows) card.style.setProperty('--rows', rowCount());
+    if (size) { card.style.setProperty('--zoom', scale); setSize(settings[key].w, settings[key].h); }
     const { x, y } = settings[key];
     const free = x != null && y != null;
     panel.classList.toggle('placed', free);
@@ -40,6 +43,12 @@ export function glassPanel(key, { label, head, body, rows }) {
     const r = panel.getBoundingClientRect();
     panel.style.left = `${Math.round(clamp(x * innerWidth, 0, Math.max(0, innerWidth - r.width)))}px`;
     panel.style.top = `${Math.round(clamp(y * innerHeight, 0, Math.max(0, innerHeight - r.height)))}px`;
+  }
+  function setSize(w, h) {
+    const width = w && clamp(w, ...size.w);
+    const height = (h && clamp(h, ...size.h)) || size.tall(width);
+    card.style.width = width ? `${width}px` : '';
+    card.style.height = height ? `${height}px` : '';
   }
   function pinAt(r) {
     panel.classList.add('placed');
@@ -50,13 +59,22 @@ export function glassPanel(key, { label, head, body, rows }) {
     e.preventDefault();
     const sx = e.clientX;
     const sy = e.clientY;
+    let moved = false;
     panel.classList.add('dragging');
-    const move = (ev) => onMove(ev.clientX - sx, ev.clientY - sy);
+    const move = (ev) => {
+      moved ||= Math.abs(ev.clientX - sx) + Math.abs(ev.clientY - sy) > 3;
+      if (moved) onMove(ev.clientX - sx, ev.clientY - sy);
+    };
     const up = () => {
       removeEventListener('pointermove', move);
       removeEventListener('pointerup', up);
       removeEventListener('pointercancel', up);
       panel.classList.remove('dragging');
+      if (moved) {   // the click that ends a drag is not a click on the title
+        const stop = (ev) => { ev.stopPropagation(); ev.preventDefault(); };
+        head.addEventListener('click', stop, { capture: true, once: true });
+        setTimeout(() => head.removeEventListener('click', stop, { capture: true }));
+      }
       onEnd();
     };
     addEventListener('pointermove', move);
@@ -64,7 +82,7 @@ export function glassPanel(key, { label, head, body, rows }) {
     addEventListener('pointercancel', up);
   }
   head.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0 || e.target.closest('button, input, a')) return;
+    if (e.button !== 0 || e.target.closest('button:not(.gp-title), input, a')) return;   // the title moves the panel and still takes clicks
     const r = panel.getBoundingClientRect();
     let left = r.left;
     let top = r.top;
@@ -86,6 +104,17 @@ export function glassPanel(key, { label, head, body, rows }) {
     let scale = start;
     let n = startRows;
     pinAt(r);
+    if (size) {
+      const w0 = r.width / start;
+      const h0 = r.height / start;
+      let { w, h: tall } = settings[key];
+      drag(e, (dx, dy) => {
+        w = Math.round(clamp(w0 + dx / start, size.w[0], Math.min(size.w[1], (innerWidth - r.left) / start)));
+        if (tall || Math.abs(dy) > 8) tall = Math.round(clamp(h0 + dy / start, size.h[0], Math.min(size.h[1], (innerHeight - r.top) / start)));
+        setSize(w, tall);
+      }, () => savePlacement(key, { w, h: tall, ...spotOf(r.left, r.top) }));
+      return;
+    }
     drag(e, (dx, dy) => {
       scale = clamp((start * (r.width + dx)) / r.width, MIN_SCALE, MAX_SCALE);
       card.style.zoom = String(scale);
@@ -103,5 +132,5 @@ export function glassPanel(key, { label, head, body, rows }) {
   on('settings', () => queueMicrotask(place));   // after every settings listener, so visibility is applied and the panel can be measured
   addEventListener('resize', place);
   place();
-  return { panel, place, rowCount };
+  return { panel, card, place, rowCount };
 }

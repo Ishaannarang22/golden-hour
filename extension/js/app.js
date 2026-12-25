@@ -83,11 +83,11 @@ async function start() {
   initViews();
   initBoard();
   initUsage();
-  initSync();
+  const synced = initSync();
   applyVisibility();
   on('settings', applyVisibility);
   shortcuts();
-  if (needsOnboarding(settings)) await runOnboarding({ from: 'start' });
+  if (needsOnboarding(settings)) { await synced; await runOnboarding({ from: 'start' }); }   // setup needs to know who is signed in
   initFooterTip();
 }
 

@@ -381,7 +381,7 @@ const browser = {
   channel: (name) => new BroadcastChannel(name),
   visible: () => document.visibilityState === 'visible',
   onSeen(fn) { document.addEventListener('visibilitychange', fn); addEventListener('online', fn); },
-  extensionId: () => chrome.runtime.id,
+  extensionId: () => new URL(chrome.identity.getRedirectURL()).hostname.split('.')[0],
   label: () => `Chrome on ${{ macOS: 'Mac', 'Chrome OS': 'Chromebook' }[navigator.userAgentData?.platform] || navigator.userAgentData?.platform || 'a computer'}`,
   async signInWindow(url) {
     try { return await chrome.identity.launchWebAuthFlow({ url, interactive: true }); } catch (e) {

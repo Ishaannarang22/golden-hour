@@ -16,12 +16,12 @@ export function count(name) {
   if (!allowed()) return;
   const u = read();
   if (u.names.length < MOST) write({ ...u, names: [...u.names, name] });
-  send();
+  send(name === 'signed_out');   // the last chance
 }
-function send() {
+function send(now = false) {
   if (!allowed()) return localStorage.removeItem(KEY);
   const u = read();
-  if (!u.names.length || Date.now() - u.sentAt < EVERY) return;
+  if (!u.names.length || (!now && Date.now() - u.sentAt < EVERY)) return;
   write({ ...u, names: [], sentAt: Date.now() });
   cloud.api('POST', '/v1/events', { events: u.names }).catch(() => {});   // a lost count doesn't matter
 }

@@ -1,7 +1,7 @@
 // The older way to keep in step: a small server the person runs on their own computer (bridge/server.mjs).
 // Everything the dashboard has for it is in this file, with tailscale.js: syncing (the same interface as cloud.js,
 // see sync.js), its section in Settings, and reading what it holds so it can move to an account.
-import { settings, saveSettings, data, on, bridgeConfig, uid } from './store.js';
+import { settings, saveSettings, data, on, emit, bridgeConfig, uid } from './store.js';
 import { h, iconEl, toast } from './ui.js';
 import { cloud } from './cloud.js';
 import { tailscaleHelper } from './tailscale.js';
@@ -83,6 +83,7 @@ export async function runPublicSetup() {
 
 function setStatus(ok) {
   const was = `${connected}${status}`;
+  if (ok !== connected) emit('bridge', ok);   // events.js can then read calendars through it
   connected = ok;
   status = ok ? 'Connected' : bridgeConfig().enabled ? 'Not running. Start it with node bridge/server.mjs' : 'Off';
   if (host && `${connected}${status}` !== was) host.changed();   // the connection came or went
