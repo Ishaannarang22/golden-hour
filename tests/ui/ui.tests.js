@@ -57,6 +57,8 @@ const view = (extra, ms = 3_600_000) => ({ id: 'v', title: '', layout: 'single',
 // unsandboxed, and what it and the dashboard send each other is handed over by hand. `from` sends anything as the frame.
 async function openFrame(where) {
   const was = await until(() => $(`${where} iframe.ac-frame`), `the frame in ${where}`);
+  const frames = (w.__frames ||= new Map());
+  w.postMessage = (msg) => frames.get(msg.cardId)?.(msg);
   const el = d.createElement('iframe');
   el.className = 'ac-frame';
   el.srcdoc = was.srcdoc;
@@ -65,8 +67,6 @@ async function openFrame(where) {
   const got = [];
   win.postMessage = (msg) => { got.push(msg); win.dispatchEvent(new win.MessageEvent('message', { data: msg, source: w })); };
   const from = (msg) => w.dispatchEvent(new w.MessageEvent('message', { data: msg, source: win }));
-  const frames = (w.__frames ||= new Map());
-  w.postMessage = (msg) => frames.get(msg.cardId)?.(msg);
   from({ type: 'gh-ready' });
   frames.set(got.find((m) => m.type === 'gh-render')?.cardId, from);
   return { el, win, got, from, doc: win.document };

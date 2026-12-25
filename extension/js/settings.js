@@ -19,6 +19,7 @@ import { getAgentPrompt, setPublicUrl, getPublicUrl, isConnected } from './bridg
 import { tailscaleHelper } from './tailscale.js';
 import { cronWords, sinceWords } from './routine.js';
 import { hasPast, lookBack } from './updates.js';
+import { nameOf } from './frames.js';
 import { runOnboarding } from './onboarding.js';
 
 const CATEGORIES = [
@@ -264,7 +265,7 @@ const SECTIONS = {
             onclick: () => { const hid = settings.agents.hidden; settings.agents.hidden = hid.includes(a) ? hid.filter((x) => x !== a) : [...hid, a]; saveSettings(); render(); },
           }, settings.agents.hidden.includes(a) ? 'Show cards' : 'Hide cards')))),
       card(`On the dashboard (${cards.length})`, ...(cards.length ? cards.map((c) => h('div', { class: 'row' },
-        h('div', {}, h('div', { class: 'row-title' }, c.title || c.id), h('div', { class: 'row-desc' }, `${c.agent} \u00B7 ${c.kind || 'text'} \u00B7 ${c.place || 'stack'}${c.expiresAt ? ` \u00B7 until ${when(c.expiresAt)}` : ''}`)),
+        h('div', {}, h('div', { class: 'row-title' }, nameOf(c)), h('div', { class: 'row-desc' }, `${c.agent} \u00B7 ${c.kind || 'text'} \u00B7 ${c.place || 'stack'}${c.expiresAt ? ` \u00B7 until ${when(c.expiresAt)}` : ''}`)),
         h('button', { class: 'icon-btn', title: 'Remove', onclick: () => { mutate((d) => { d.cards = d.cards.filter((x) => x.id !== c.id); }, { type: 'card.dismiss', cardId: c.id }); render(); } }, iconEl('trash'))))
         : [h('p', { class: 'muted' }, 'Nothing yet. Connect an agent and it can place cards here.')]),
         hasPast() && h('div', { class: 'row' }, h('div', {}, h('div', { class: 'row-title' }, 'Earlier updates'), h('div', { class: 'row-desc' }, 'The last ones you dismissed or that ran out')),

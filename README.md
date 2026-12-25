@@ -80,7 +80,7 @@ Copy either form in the last onboarding step or in Settings > Agents, which also
 ### What agents can show
 
 - **Cards** anywhere on the dashboard: text, lists, stats, progress, charts, tables, boards, or any interface the agent invents (see Designs). They can ask questions with buttons and read the answers, and **schedule** cards, messages and tasks with cron.
-- **Designs**: your agent writes its own interface once and then only sends new data. Improve it and every card using it follows. A few come ready to use or copy: a work board, one big project, replies waiting, a day plan, the day as the sun's way across the sky, a choice to make, steps, and a countdown.
+- **Designs**: your agent writes its own interface once and then only sends new data. Improve it and every card using it follows. A few come ready to use or copy: a work board, one big project, replies waiting, a day plan, the day as the sun's way across the sky, a choice to make, and one step at a time.
 - **Any place, any size**: updates on the right, the center, or a free panel you can drag and resize. Your choice wins and is remembered.
 - **Tables**: up to 8 columns and 50 rows of plain text, like tasks with an owner and a due date.
 - **Boards**: up to 5 columns (Not started, In progress, Done) with up to 30 items each. Clicking an item tells your agent which one. Text from agents in tables and boards always shows as text.
