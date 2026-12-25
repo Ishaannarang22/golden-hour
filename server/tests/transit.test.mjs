@@ -105,7 +105,7 @@ test('every file the function imports or reads is there and can be followed', ()
   };
   follow(new URL('../api/index.mjs', import.meta.url));
   const has = (path) => [...seen].some((f) => f.endsWith(path));
-  assert.ok(has('/server/src/stops.mjs') && has('/extension/js/transit/findstops.js') && has('/extension/js/transit/feed.js') && has('/core/tools.mjs'));
+  assert.ok(has('/server/src/stops.mjs') && has('/server/src/findstops.mjs') && has('/extension/js/transit/feed.js') && has('/core/tools.mjs'));
   assert.ok(has('/core/AGENT_GUIDE.md') && has('/extension/css/kit.css') && has('/extension/manifest.json'), 'and what agents read');
   assert.ok(!has('/transit/gtfs.js') && !has('/js/store.js'), 'nothing that belongs to a page');
 });
