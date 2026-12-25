@@ -1,6 +1,6 @@
 # Golden Hour privacy policy
 
-Last updated: December 4, 2026
+Last updated: December 25, 2026
 
 Golden Hour is a new-tab page for Chrome. It has no accounts, no analytics, no ads and no tracking. The developer does not run a server that receives your data.
 
@@ -18,10 +18,10 @@ To show its content, Golden Hour requests data from these services. None of them
 | Open-Meteo (open-meteo.com) | Weather and city search | Your approximate coordinates, or the city name you typed |
 | Google Fonts and Google's favicon service | Fonts and link icons | A normal font or icon request, including the domain of a link you saved |
 | Your calendar provider (Google, Outlook, iCloud) | Upcoming events, only if you add a private calendar link | A request to that link |
-| CATA (realtime.catabus.com) | Bus times, only if you turn them on in Settings > Bus | The number of the stop you picked |
+| The transit agency you pick or add in Settings > Bus | Bus times, only if you turn them on | A request for its timetable, stops or live times, with the stop you picked where the agency works that way, and its key if you gave one. With Near me on a OneBusAway agency, your approximate coordinates |
 | Spotify | Music, only if you sign in to Spotify | Spotify sign-in and playback requests, handled under Spotify's privacy policy |
 
-Location is used only to look up local weather. You can type a city instead and the page will not ask for your location.
+Location is used to look up local weather, and to list stops close to you when you click Near me. For most agencies the closest stops are worked out on your computer; a OneBusAway agency is sent the coordinates. You can type a city or a stop name instead.
 
 ## Optional connections you control
 
@@ -30,7 +30,7 @@ Location is used only to look up local weather. You can type a city instead and 
 
 ## Permissions
 
-The extension asks for some permissions only when you turn on the feature that needs them: bookmarks (bookmarks bar), top sites (Launchpad) and tabs (tab stash). Site blocking is granted at install, because Chrome does not let it be asked for later, but it only blocks the sites you list, during focus sessions you start with the blocker on. See the store listing for why each permission is needed.
+The extension asks for some permissions only when you turn on the feature that needs them: bookmarks (bookmarks bar), top sites (Launchpad), tabs (tab stash), and access to a transit agency's own address when you pick or add that agency. You can say no, and removing an agency you added gives its access back. Site blocking is granted at install, because Chrome does not let it be asked for later, but it only blocks the sites you list, during focus sessions you start with the blocker on. See the store listing for why each permission is needed.
 
 ## Your setup and other services
 

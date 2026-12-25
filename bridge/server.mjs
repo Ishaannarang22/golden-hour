@@ -20,7 +20,7 @@ import { spawn, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { parseICS } from '../extension/js/ics.js';
 import { LAYOUT, checkChanges, describe } from '../extension/js/layout.js';
-import { fetchStops, matchStops } from '../extension/js/cata.js';
+import { findBusStops } from './busstops.mjs';
 import * as canvas from './canvas.mjs';
 import * as routine from './routine.mjs';
 import { agentPrompt, FORMS } from './prompt.mjs';
@@ -77,7 +77,6 @@ const startedAt = Date.now();
 let agentAt = 0;                    // last call with agentKey
 let presence = { at: 0 };           // latest status reported by an open dashboard
 let seenLayout = null;              // { values, at }: the layout the last dashboard reported, kept after it closes
-let busStops = { at: 0, list: [] }; // CATA stops, fetched for find_bus_stops
 
 const today = () => canvas.localDate(Date.now(), state.timeZone);   // in the person's zone once a dashboard reports it
 const uid = () => crypto.randomBytes(6).toString('base64url');
@@ -321,7 +320,7 @@ const TOOLS = [
   { name: 'show_today_board', description: "Open (or close) the full-screen board of today's tasks.", inputSchema: { type: 'object', properties: { open: { type: 'boolean' } } } },
   { name: 'get_layout', description: "See what you can change on the user's screen with customize, and how it is set now: which pieces show, where the glass panels sit, the look and the clock.", inputSchema: { type: 'object', properties: {} }, annotations: { readOnlyHint: true } },
   { name: 'customize', description: "Change the user's screen. Send only the settings to change, by name from get_layout, e.g. {\"show.agenda\": true, \"appearance.theme\": \"light\"}. Every dashboard applies it, now if open, otherwise the next time it opens. The user can change it back in Settings.", inputSchema: { type: 'object', properties: { changes: { type: 'object', description: 'Setting name to new value' } }, required: ['changes'] }, annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false } },
-  { name: 'find_bus_stops', description: 'Find CATA bus stops (State College, PA) by street or place name, to set transit.stop with customize.', inputSchema: { type: 'object', properties: { query: str('Street or place, e.g. "College Allen" or "Pattee"') }, required: ['query'] }, annotations: { readOnlyHint: true, openWorldHint: true } },
+  { name: 'find_bus_stops', description: "Find stops by street or place name at the user's transit agency, to set transit.agency and transit.stop with customize.", inputSchema: { type: 'object', properties: { query: str('Street or place, e.g. "Main and 5th"'), agency: str('Agency id from transit.agency in get_layout. Default: the one the user chose') }, required: ['query'] }, annotations: { readOnlyHint: true, openWorldHint: true } },
 ];
 
 function displayAgent(clientName = '') {
@@ -446,9 +445,8 @@ async function callTool(name, a = {}, source = 'ai', client = '') {
       return errors.length ? `${done} Skipped: ${errors.join('; ')}.` : done;
     }
     case 'find_bus_stops': {
-      if (Date.now() - busStops.at > 86_400_000) busStops = { at: Date.now(), list: await fetchStops() };
-      const hits = matchStops(busStops.list, String(a.query || ''), 8);
-      return hits.length ? text(hits.map((x) => ({ stop: x.StopId, name: x.Name }))) : `No CATA stops match "${a.query}".`;
+      const found = await findBusStops(a.agency || (seenLayout ? seenLayout.values['transit.agency'] : state.layout.findLast((e) => e.changes['transit.agency'])?.changes['transit.agency']), a.query);
+      return typeof found === 'string' ? found : text(found);
     }
     default: throw new Error(`Unknown tool ${name}`);
   }

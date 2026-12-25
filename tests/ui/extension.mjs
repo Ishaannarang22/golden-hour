@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { makeZip, makeUpdates, mapleCity } from '../fixtures/transit.js';
 
 const EXT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../extension');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -162,6 +163,25 @@ export async function runExtensionTests(CHROME) {
         await sleep(800);
         expect((await heard())?.engine.id === 'wind', 'still playing within the grace a reload gets');
         await until(async () => !(await heard())?.id, 'stopped once the tab has gone elsewhere', 4000);
+      }],
+
+      ['Extension: a timetable file is read in a worker, with live times, and kept for the next tab', async () => {
+        const c = await open();
+        const feed = await makeZip(mapleCity(Array.from({ length: 72 }, (_, i) => ({ id: `t${i}`, at: i * 1200 + 600 })), { zone: 'UTC' }));
+        const live = makeUpdates(Array.from({ length: 72 }, (_, i) => ({ id: `t${i}`, delay: 120 })), Date.now());
+        const file = (bytes) => `URL.createObjectURL(new Blob([Uint8Array.from(atob('${Buffer.from(bytes).toString('base64')}'), (x) => x.charCodeAt(0))]))`;
+        await c.eval(`import('./js/store.js').then((s) => {
+          const url = ${file(feed)};
+          window.chrome.permissions.contains = async () => true;   // a file held by the page needs no permission
+          Object.assign(s.settings.transit, { agency: 'my-maple', stop: 'main-e', own: [{ id: 'my-maple', name: 'Maple City', type: 'gtfs', url, realtime: ${file(live)}, open: true }] });
+          s.saveSettings({ show: { ...s.settings.show, transit: true } });
+        })`);
+        await until(() => c.eval(`document.querySelectorAll('.transit .tr-row.live:not(.tr-ghost)').length === 3`), 'three live departures');
+        expect(await c.eval(`document.querySelector('.transit .tr-stop').textContent`) === 'Main St, at 5th', 'the stop has its name');
+        expect(await c.eval(`document.querySelector('.transit .tr-sub').textContent.includes('2 min late')`), 'the delay shows');
+        const kept = await c.eval(`new Promise((done) => { const r = indexedDB.open('gh-transit'); r.onsuccess = () => { const g = r.result.transaction('timetable').objectStore('timetable').getAll(); g.onsuccess = () => { r.result.close(); done(g.result.map((x) => x.stop)); }; }; })`);
+        expect(kept.join() === 'main-e', `one stop's timetable is kept, got ${kept}`);
+        await c.eval(`import('./js/store.js').then((s) => { Object.assign(s.settings.transit, { agency: null, stop: null, own: [] }); s.saveSettings({ show: { ...s.settings.show, transit: false } }); })`);
       }],
     ];
     const tabs = {};
