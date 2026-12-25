@@ -17,7 +17,8 @@ test('permissions: every tool has a level, and an unknown one needs full', () =>
   assert.ok(names('read').every((n) => core.findTool(n).annotations.readOnlyHint));
   for (const n of ['put_card', 'show_view', 'set_routine', 'check_in', 'show_message', 'set_departures']) { assert.ok(names('show').includes(n)); assert.ok(!names('read').includes(n)); }
   for (const n of ['add_tasks', 'delete_task', 'set_main_goal', 'set_top_tasks', 'customize', 'add_note']) { assert.equal(levelFor(core.findTool(n)), 'full'); assert.ok(!names('show').includes(n)); }
-  assert.equal(levelFor({ name: 'save_design', annotations: { readOnlyHint: false } }), 'full');
+  for (const n of ['list_designs', 'get_design']) assert.ok(names('read').includes(n));
+  for (const n of ['save_design', 'delete_design', 'not_a_tool_yet']) assert.equal(levelFor(core.findTool(n) || { name: n, annotations: { readOnlyHint: false } }), 'full');
   assert.equal(allows('admin', core.findTool('get_guide')), false);
   assert.deepEqual(Object.keys(LEVELS), ['read', 'show', 'full']);
 });
@@ -38,6 +39,11 @@ test('tools: a level decides what an agent may do, and the refusal says what to 
   assert.equal(sneaky.status, 403, 'a scheduled task is still a task');
   assert.equal((await s.tool(show.key, 'schedule', { at: new Date(Date.now() + 1e6).toISOString(), do: { type: 'message', text: 'x' } })).status, 200);
   assert.equal((await s.tool(full.key, 'add_tasks', { tasks: [{ title: 'x' }] })).status, 200);
+  const design = { id: 'jar', description: 'A jar', shape: {}, sample: {}, html: '<p>Hi</p>' };
+  assert.equal((await s.tool(show.key, 'save_design', design)).status, 403);
+  assert.match((await s.tool(full.key, 'save_design', design)).body.result, /Saved design jar/);
+  assert.equal((await s.tool(show.key, 'put_card', { card: { id: 'd', design: 'jar', data: { n: 1 } } })).status, 200, 'showing one is not changing one');
+  assert.equal((await s.tool(show.key, 'delete_design', { id: 'jar' })).status, 403);
   const state = (await s.sync(sam)).body.state;
   assert.equal(state.tasks.length, 1);
 });

@@ -2,6 +2,8 @@
 // ChatGPT, Claude or Friday change, and the bridge can send commands and layout changes to this dashboard.
 import { settings, saveSettings, data, replaceData, on, emit, bridgeConfig, uid } from './store.js';
 import { checkChanges, applyChanges, currentLayout } from './layout.js';
+import { applyPatch } from './patch.js';
+import { tryDesign } from './frames.js';
 import { toast } from './ui.js';
 import { setBridgeStatus } from './settings.js';
 import * as focus from './focus.js';
@@ -16,11 +18,14 @@ let connected = false;
 let dirty = false;
 let sentZone = '';   // the time zone this page last told the bridge
 
-// Changes the wholesale push (PUT /api/state) doesn't carry: ending a view, the wishes, pausing or deleting a routine item.
+// Changes the wholesale push (PUT /api/state) doesn't carry: ending a view, the wishes, pausing or deleting a routine item,
+// data changed in a design, a moved panel, and how designs came out.
 // They wait in order in one queue, kept across reloads and tabs, go out when the stream opens, and leave it only once
 // the bridge has taken them. Until then they are laid over whatever the bridge sends, so nothing flashes back.
 const QUEUE_KEY = 'gh.opQueue';
-const QUEUED = ['view.end', 'wishes.set', 'routine.pause', 'routine.delete'];
+const CANVAS = ['card.data', 'card.place', 'card.report', 'design.report', 'design.delete'];   // only for a bridge that knows designs
+const QUEUED = ['view.end', 'wishes.set', 'routine.pause', 'routine.delete', ...CANVAS];
+let designs = false;
 const queued = () => { try { return JSON.parse(localStorage.getItem(QUEUE_KEY)) || []; } catch { return []; } };
 const keepQueue = (list) => (list.length ? localStorage.setItem(QUEUE_KEY, JSON.stringify(list)) : localStorage.removeItem(QUEUE_KEY));
 let sending = false;
@@ -45,6 +50,9 @@ function withQueued(server) {
   const out = { ...server };
   for (const { op } of queued()) {
     if (op.type === 'view.end' && out.view && (!op.viewId || op.viewId === out.view.id) && (!op.startedAt || op.startedAt === out.view.startedAt)) out.view = null;
+    if (op.type === 'card.data') out.cards = out.cards.map((c) => { try { return c.id === op.cardId ? { ...c, data: applyPatch(c.data, op.patch) } : c; } catch { return c; } });
+    if (op.type === 'card.place') { out.spots = { ...out.spots, [op.cardId]: op.box }; if (!op.box) delete out.spots[op.cardId]; }
+    if (op.type === 'design.delete') out.designs = (out.designs || []).filter((x) => x.id !== op.id);
     if (op.type === 'wishes.set') out.wishes = { text: op.text, updatedAt: op.at };
     if (op.type === 'routine.pause' || op.type === 'routine.delete') {
       const r = out.routine || { items: [] };
@@ -102,6 +110,8 @@ function noteKeeper(owner = '') {
 }
 
 async function onServerState(server) {
+  designs = Array.isArray(server.designs);
+  if (!designs) keepQueue(queued().filter((q) => !CANVAS.includes(q.op.type)));   // an older bridge would refuse the whole queue
   noteKeeper(server.routine?.owner);
   if (dirty || data.updatedAt > server.updatedAt) {
     // Changed here while the bridge was away (or raced it): push our copy; the server keeps the newest.
@@ -126,6 +136,7 @@ function runCommand(cmd) {
     case 'board': toggleBoard(cmd.open !== false); break;
     case 'spotify.play': sound.stop(); playSpotifyQuery(cmd.query); break;
     case 'spotify.stop': stopSpotify(); break;
+    case 'design.try': tryDesign(cmd); break;
     case 'notify': toast(cmd.text, { timeout: 7000, kind: 'ai' }); break;
     default: break;
   }
@@ -194,6 +205,7 @@ function probe() {
 
 export function initBridge() {
   on('op', (op) => {
+    if (CANVAS.includes(op.type) && connected && !designs) return;
     if (QUEUED.includes(op.type)) {
       keepQueue([...queued(), { id: uid(), op: op.type === 'wishes.set' ? { ...op, at: Date.now() } : op }]);
       return sendQueued();

@@ -2,11 +2,11 @@
 
 import { TOOLS, callTool, caller } from './tools.mjs';
 
-const INSTRUCTIONS = "Golden Hour is the user's new-tab dashboard, and you can put anything they need on it: cards (text, lists, stats, charts, or your own HTML UI using its design kit), questions with buttons, tasks, a main goal and schedules. Call get_guide once to learn the formats and design system, and get_dashboard to see what's there. Keep it calm: few cards, short words, and clean up what you add.";
+const INSTRUCTIONS = "Golden Hour is the user's new-tab dashboard, and what it shows is up to them and you: any interface you can write, anywhere on the screen, from one line to the whole of it. Invent what shows best what they asked for (save_design keeps it, put_card fills it with data), or use a plain card, a question with buttons, tasks, a main goal. Call get_guide once: it explains how to write one and how you hear whether it came out right. Call get_dashboard to see what's there. Keep it calm: few things, short words, and clean up what you add.";
 
 const RESOURCES = [
-  { uri: 'golden-hour://guide', name: 'Agent guide', mimeType: 'text/markdown', description: 'How to use the dashboard, card formats, events, schedules' },
-  { uri: 'golden-hour://design-kit.css', name: 'Design kit', mimeType: 'text/css', description: 'CSS tokens and classes for HTML cards' },
+  { uri: 'golden-hour://guide', name: 'Agent guide', mimeType: 'text/markdown', description: 'How to design for the dashboard, cards, events, schedules' },
+  { uri: 'golden-hour://design-kit.css', name: 'Design kit', mimeType: 'text/css', description: 'CSS names and classes loaded in every design' },
 ];
 
 async function handleRpc(msg, session, ctx) {

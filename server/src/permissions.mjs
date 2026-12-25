@@ -1,7 +1,7 @@
 // What each agent may do. The person picks a level for every agent, and this is the only place it is decided:
 //   read  look only: tools that change nothing
-//   show  read, plus what shows on screen: cards, views, the routine and messages
-//   full  every tool, so also tasks, goals, notes, widgets, layout, designs, focus and sound
+//   show  read, plus what shows on screen: cards (also from a saved design), views, the routine and messages
+//   full  every tool, so also tasks, goals, notes, widgets, layout, focus, sound, and saving or deleting designs
 // A tool this file doesn't know needs full.
 
 export const LEVELS = {

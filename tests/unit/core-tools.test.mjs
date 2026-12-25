@@ -17,8 +17,8 @@ test('every tool has a title, a schema and all three hints', () => {
     for (const k of ['readOnlyHint', 'destructiveHint', 'openWorldHint']) assert.equal(typeof t.annotations[k], 'boolean', `${t.name}.${k}`);
   }
   const where = (k) => TOOLS.filter((t) => t.annotations[k]).map((t) => t.name).sort();
-  assert.deepEqual(where('readOnlyHint'), ['find_bus_stops', 'get_calendar', 'get_dashboard', 'get_guide', 'get_layout', 'list_cards', 'list_notes', 'list_schedules', 'list_tasks']);
-  assert.deepEqual(where('destructiveHint'), ['cancel_schedule', 'clear_completed', 'delete_task', 'remove_card']);
+  assert.deepEqual(where('readOnlyHint'), ['find_bus_stops', 'get_calendar', 'get_dashboard', 'get_design', 'get_guide', 'get_layout', 'list_cards', 'list_designs', 'list_notes', 'list_schedules', 'list_tasks']);
+  assert.deepEqual(where('destructiveHint'), ['cancel_schedule', 'clear_completed', 'delete_design', 'delete_task', 'remove_card']);
   assert.deepEqual(where('openWorldHint'), ['find_bus_stops', 'play_spotify']);
   assert.equal(new Set(TOOLS.map((t) => t.name)).size, TOOLS.length);
   for (const n of AGENT_TOOLS) assert.ok(TOOLS.some((t) => t.name === n), n);

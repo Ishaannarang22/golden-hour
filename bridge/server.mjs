@@ -87,6 +87,14 @@ const ctx = {
   command(cmd) { broadcast('command', cmd); return clients.size; },
   tabsOpen: () => clients.size,
   presence: () => presence,
+  // Dashboards' ops change the same state object while a tool call waits.
+  async wait(check, ms) {
+    for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 50))) {
+      const found = check(state);
+      if (found) return found;
+    }
+    return null;
+  },
   calendar: (days) => (state.calendarSources.length ? calendarEvents(days) : null),
   stops: createStopSearch(),
   guide: fs.readFileSync(path.join(HERE, 'AGENT_GUIDE.md'), 'utf8'),

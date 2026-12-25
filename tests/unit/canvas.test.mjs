@@ -176,7 +176,7 @@ test('views: layouts, card counts, keep and time limits', () => {
   const v = showView(s, { id: 'm', title: 'Morning', layout: 'single', cards: ['a'] }, 'Dot', now);
   assert.deepEqual(v, { id: 'm', title: 'Morning', layout: 'single', cards: ['a'], keep: ['clock'], until: '2026-12-01T09:00:00.000Z', agent: 'Dot', startedAt: '2026-12-01T08:00:00.000Z' });
   assert.equal(s.view, v);
-  assert.throws(() => showView(s, { layout: 'grid', cards: ['a'] }, 'Dot', now), /layout must be one of single, columns, normal/);
+  assert.throws(() => showView(s, { layout: 'wall', cards: ['a'] }, 'Dot', now), /layout must be one of single, columns, normal, full, grid/);
   assert.throws(() => showView(s, { layout: 'single', cards: ['a', 'b'] }, 'Dot', now), /exactly 1 card/);
   assert.throws(() => showView(s, { layout: 'single' }, 'Dot', now), /exactly 1 card/);
   assert.throws(() => showView(s, { layout: 'columns', cards: ['a'] }, 'Dot', now), /2 to 4 cards/);
@@ -248,7 +248,7 @@ test('views: odd input gets a plain answer; id and title are capped', () => {
   const s = {}; ensure(s);
   putCard(s, { id: 'a' }, 'Dot');
   for (const layout of ['constructor', 'toString', '__proto__', 'hasOwnProperty']) {
-    assert.throws(() => showView(s, { layout, cards: ['a'] }, 'Dot'), /^Error: layout must be one of single, columns, normal$/, layout);
+    assert.throws(() => showView(s, { layout, cards: ['a'] }, 'Dot'), /^Error: layout must be one of single, columns, normal, full, grid$/, layout);
   }
   assert.throws(() => showView(s, { id: 'x'.repeat(61), layout: 'single', cards: ['a'] }, 'Dot'), /id can be up to 60 characters/);
   const v = showView(s, { id: 'x'.repeat(60), title: 't'.repeat(500), layout: 'single', cards: ['a'] }, 'Dot');

@@ -53,6 +53,43 @@ const card = (id, extra) => {
 };
 const view = (extra, ms = 3_600_000) => ({ id: 'v', title: '', layout: 'single', cards: [], keep: ['clock'], agent: 'QA',
   startedAt: new Date().toISOString(), until: new Date(Date.now() + ms).toISOString(), ...extra });
+// Headless Chrome doesn't deliver messages between these frames, so here a card's own page (the same card.html) runs
+// unsandboxed, and what it and the dashboard send each other is handed over by hand. `from` sends anything as the frame.
+async function openFrame(where) {
+  const was = await until(() => $(`${where} iframe.ac-frame`), `the frame in ${where}`);
+  const frames = (w.__frames ||= new Map());
+  w.postMessage = (msg) => frames.get(msg.cardId)?.(msg);
+  const el = d.createElement('iframe');
+  el.className = 'ac-frame';
+  el.srcdoc = was.srcdoc;
+  was.replaceWith(el);
+  const win = await until(() => el.contentWindow?.gh && el.contentWindow, 'the frame page');
+  const got = [];
+  win.postMessage = (msg) => { got.push(msg); win.dispatchEvent(new win.MessageEvent('message', { data: msg, source: w })); };
+  const from = (msg) => w.dispatchEvent(new w.MessageEvent('message', { data: msg, source: win }));
+  from({ type: 'gh-ready' });
+  frames.set(got.find((m) => m.type === 'gh-render')?.cardId, from);
+  return { el, win, got, from, doc: win.document };
+}
+// Every op the dashboard sends, from here on.
+async function heardOps() {
+  const { on } = await modules('store');
+  const ops = [];
+  on('op', (op) => ops.push(op));
+  return ops;
+}
+const design = (id, html, more) => ({ id, description: 'A test design.', agent: 'QA', version: 1, html, ...more });
+async function clearCards() {
+  const store = await modules('store');
+  store.replaceData({ ...store.data, cards: [], designs: [], spots: {}, view: null });
+  await until(() => !d.body.classList.contains('viewing'), 'view over');
+}
+function dragBy(el, dx, dy) {
+  const r = el.getBoundingClientRect();
+  return drag(el, r.left + r.width / 2, r.top + r.height / 2, dx, dy);
+}
+const overlaps = (a, b) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1;
+const rect = (sel) => $(sel).getBoundingClientRect();
 // Headless frames are sparse, so a transition left from an earlier test can still be at its start: jump those to their end.
 const settle = () => d.getAnimations().filter((a) => a instanceof w.CSSTransition).forEach((a) => a.finish());
 function closeAll() { key('Escape'); d.body.dispatchEvent(new w.PointerEvent('pointerdown', { bubbles: true })); }
@@ -590,7 +627,7 @@ export const TESTS = [
     // Headless Chrome under virtual time doesn't deliver messages from a sandboxed frame nested this deep;
     // in a real browser, check the full render-and-resize handshake.
     if (!navigator.userAgent.includes('HeadlessChrome')) {
-      await until(() => parseInt(sheetFrame.style.height, 10) >= 80, 'HTML card rendered and sized', 5000);
+      await until(() => parseInt(sheetFrame.closest('.ac-live').style.height, 10) >= 80, 'HTML card rendered and sized', 5000);
     }
     key('Escape');
     click($('.acard[data-id="a"] .ac-x'));
@@ -606,7 +643,8 @@ export const TESTS = [
     const frameEl = $('.view .acard[data-id="h"] iframe');
     expect(frameEl, 'the frame is in the view');
     w.dispatchEvent(new w.MessageEvent('message', { data: { type: 'gh-size', height: 200 }, source: frameEl.contentWindow }));
-    expect(frameEl.style.height === '202px', `the frame is sized, got "${frameEl.style.height}"`);
+    const { height } = frameEl.closest('.ac-live').style;
+    expect(height === '200px', `the frame is sized, got "${height}"`);
     store.replaceData({ ...store.data, cards: [], view: null });
     await until(() => !d.body.classList.contains('viewing'), 'view over');
   }],
@@ -617,17 +655,8 @@ export const TESTS = [
     const appearance = settings.appearance;
     saveSettings({ appearance: { ...appearance, theme: 'light' } });
     store.replaceData({ ...store.data, cards: [card('h', { kind: 'html', html: '<p class="gh-sun">Launch in 3 days</p>' })], view: view({ cards: ['h'] }) });
-    const frameEl = await until(() => d.body.classList.contains('view-on') && $('.view .acard[data-id="h"] iframe'), 'the frame in the view');
     try {
-      // Headless Chrome doesn't deliver messages between these frames, so the same page runs unsandboxed here
-      // and the messages are handed over by hand, both ways.
-      const open = d.createElement('iframe');
-      open.className = 'ac-frame';
-      open.srcdoc = frameEl.srcdoc;
-      frameEl.replaceWith(open);
-      const cw = await until(() => open.contentWindow?.gh && open.contentWindow, 'the frame page');
-      cw.postMessage = (msg) => cw.dispatchEvent(new cw.MessageEvent('message', { data: msg, source: w }));
-      w.dispatchEvent(new w.MessageEvent('message', { data: { type: 'gh-ready' }, source: cw }));
+      const { win: cw } = await openFrame('.view .acard[data-id="h"]');
       const ink = () => { const p = cw.document.querySelector('p'); return p && [getComputedStyle(cw.document.body).color, getComputedStyle(p).color].join(' '); };
       await until(() => ink(), 'the card drawn in its frame');
       expect(ink() === 'rgb(29, 31, 30) rgb(154, 91, 18)', `dark text on the light theme, got ${ink()}`);
@@ -639,6 +668,299 @@ export const TESTS = [
       await until(() => !d.body.classList.contains('viewing'), 'view over').catch(() => {});
     }
   }],
+
+  ['Designs: a card draws from data, new data changes it in place, and what the person does goes back', async () => {
+    await clearCards();
+    const store = await modules('store');
+    const ops = await heardOps();
+    const list = design('list', `<script>gh.render((d) => html\`<h2>\${d.title}</h2>\${(d.items || []).map((x) => html\`<p data-key="\${x.id}"><button class="tick" data-change='\${JSON.stringify({ [\`items.\${x.id}.done\`]: true })}'>\${x.text}\${x.done ? ' done' : ''}</button></p>\`)}<button class="ask" data-action="more" data-value="3">More</button><button class="tab" data-set="tab:two">\${gh.recall('tab', 'one')}</button>\`)</script>`);
+    const c = card('w', { kind: 'design', design: 'list', title: '', data: { title: 'Work', items: [{ id: 'a', text: 'One' }, { id: 'b', text: '<img src=x>' }] } });
+    store.replaceData({ ...store.data, designs: [list], cards: [c] });
+    const f = await openFrame('.card-stack .acard[data-id="w"]');
+    expect(f.doc.querySelector('h2')?.textContent === 'Work' && f.doc.querySelectorAll('p').length === 2, 'drawn from its data');
+    expect(!f.doc.querySelector('p img'), 'text in data stays text');
+    const [cardEl, row] = [$('.acard[data-id="w"]'), f.doc.querySelector('[data-key="b"]')];
+    store.replaceData({ ...store.data, cards: [{ ...c, updatedAt: new Date(Date.now() + 5).toISOString(), data: { title: 'Work today', items: [{ id: 'b', text: 'Two' }, { id: 'c', text: 'Three' }] } }] });
+    await until(() => f.doc.querySelector('h2').textContent === 'Work today', 'the new data');
+    expect($('.acard[data-id="w"]') === cardEl && $('.acard[data-id="w"] iframe') === f.el, 'the card and its frame stay');
+    expect(f.doc.querySelector('[data-key="b"]') === row && row.textContent === 'Two', 'and so does what is still in the data');
+    f.doc.querySelector('[data-key="c"] .tick').click();
+    await until(() => ops.some((o) => o.type === 'card.data' && o.patch['items.c.done'] === true), 'the change is sent');
+    await until(() => f.doc.querySelector('[data-key="c"]').textContent === 'Three done', 'and shows at once');
+    expect(store.data.cards[0].data.items[1].done === true, 'in the data too');
+    f.doc.querySelector('.ask').click();
+    await until(() => ops.some((o) => o.type === 'card.event' && o.action === 'more' && o.value === '3'), 'a button without a script');
+    f.doc.querySelector('.tab').click();
+    await until(() => f.doc.querySelector('.tab').textContent === 'two', 'a remembered choice');
+    expect(JSON.parse(localStorage.getItem('gh.live')).w.mem.tab === 'two', 'kept for the next tab');
+    await until(() => ops.some((o) => o.type === 'card.report' && o.cardId === 'w' && !o.report.problems.length && o.report.text.includes('Work today')), 'how it came out');
+    await clearCards();
+  }],
+
+  ['Designs: errors, empty cards and what does not fit are reported with the message and size', async () => {
+    await clearCards();
+    const store = await modules('store');
+    const ops = await heardOps();
+    const told = (id, kind) => ops.find((o) => o.type === 'card.report' && o.cardId === id && o.report.problems.some((p) => p.kind === kind))?.report;
+    const show = async (id, html) => { store.replaceData({ ...store.data, cards: [card(id, { kind: 'html', title: '', html })] }); return openFrame(`.acard[data-id="${id}"]`); };
+    const f = await show('broken', '<script>gh.render((d) => html`${d.items.length}`)</script>');
+    await until(() => told('broken', 'error'), 'the error');
+    expect(told('broken', 'error').problems[0].message.includes('length'), 'with its message');
+    expect(f.doc.body.textContent.includes('could not be drawn'), 'and a quiet word on the card');
+    await show('empty', '<div></div>');
+    await until(() => told('empty', 'empty'), 'nothing drawn');
+    await show('wide', '<div style="width: 900px; height: 20px">Wide</div>');
+    await until(() => told('wide', 'wide'), 'too wide');
+    expect(told('wide', 'wide').width > 200 && /9\d\d px of content/.test(told('wide', 'wide').problems[0].message), 'with the sizes');
+    await show('tall', '<div style="height: 2000px">Tall</div>');
+    await until(() => told('tall', 'tall'), 'too tall');
+    expect($('.acard[data-id="tall"] .ac-live').offsetHeight <= 420, 'and it keeps to its place');
+    await clearCards();
+  }],
+
+  ['Designs: a frame only gets through what it may send, and one that floods is paused with a note', async () => {
+    await clearCards();
+    const store = await modules('store');
+    const ops = await heardOps();
+    store.replaceData({ ...store.data, cards: [card('f', { kind: 'html', html: '<p>Hi</p>', data: { n: 1 } }), card('x')] });
+    const f = await openFrame('.acard[data-id="f"]');
+    w.dispatchEvent(new w.MessageEvent('message', { data: { type: 'gh-action', cardId: 'f', action: 'forged' }, source: w }));
+    for (const msg of [null, 'text', { type: 'gh-action', action: 'x'.repeat(300) }, { type: 'gh-action', action: 'big', value: 'x'.repeat(5000) }, { type: 'gh-reply', value: '  ' }, { type: 'gh-change', patch: 'n' }, { type: 'gh-size', height: 'tall' }, { type: 'op', op: { type: 'card.dismiss', cardId: 'x' } }]) f.from(msg);
+    f.from({ type: 'gh-action', action: 'mine', cardId: 'x' });
+    const events = () => ops.filter((o) => o.type === 'card.event');
+    expect(events().map((o) => `${o.cardId} ${o.action}`).join() === 'f mine', `only its own, and only what fits, got ${JSON.stringify(events())}`);
+    for (let i = 0; i < 60; i++) f.from({ type: 'gh-action', action: `n${i}` });
+    expect(events().length > 10 && events().length <= 20, `at most 20 events in 10 seconds, got ${events().length}`);
+    for (let i = 0; i < 800; i++) f.from({ type: 'gh-size', height: 100 + (i % 2) });
+    const note = await until(() => byText('.acard[data-id="f"] .ac-rest', 'it is paused'), 'the calm note');
+    expect(!$('.acard[data-id="f"] iframe') && $('.acard[data-id="x"]'), 'its frame is gone, the rest is fine');
+    expect(ops.some((o) => o.type === 'card.report' && o.report.problems[0]?.kind === 'stopped'), 'its agent hears why');
+    click($('button', note));
+    await until(() => $('.acard[data-id="f"] iframe'), 'back with Try again');
+    await clearCards();
+  }],
+
+  ['Designs: frames follow the theme and calm motion, rest in a hidden tab, and few are alive at once', async () => {
+    await clearCards();
+    const store = await modules('store');
+    const { settings, saveSettings } = store;
+    const { appearance } = settings;
+    try {
+      store.replaceData({ ...store.data, cards: [card('t', { kind: 'html', html: '<p>Hi</p>' })] });
+      const f = await openFrame('.acard[data-id="t"]');
+      const root = f.doc.documentElement;
+      expect(!f.win.gh.calm && f.win.gh.theme === 'dark', 'dark, with motion');
+      saveSettings({ appearance: { ...appearance, theme: 'light', lowPerformance: true } });
+      await until(() => f.win.gh.theme === 'light' && f.win.gh.calm && root.classList.contains('gh-calm'), 'light and calm');
+      saveSettings({ appearance });
+      await until(() => !f.win.gh.calm, 'motion again');
+      w.__ghReduceMotion(true);
+      await until(() => f.win.gh.calm, 'calm when the system asks for less motion');
+      w.__ghReduceMotion(false);
+      // Headless Chrome hardly runs the observer that says a card is in sight, so say it here
+      Object.defineProperty($('.acard[data-id="t"] .ac-live').live, 'visible', { get: () => true, set() {} });
+      d.dispatchEvent(new w.Event('visibilitychange'));
+      let ran = 0;
+      f.win.setInterval(() => { ran += 1; }, 50);
+      await until(() => ran > 1, 'its timer runs', 30_000);
+      Object.defineProperty(d, 'hidden', { value: true, configurable: true });
+      d.dispatchEvent(new w.Event('visibilitychange'));
+      await until(() => root.classList.contains('gh-paused'), 'resting');
+      const at = ran;
+      await sleep(400);
+      expect(ran === at, 'its timers wait in a hidden tab');
+      delete d.hidden;
+      d.dispatchEvent(new w.Event('visibilitychange'));
+      await until(() => ran > at, 'and go on when it is back', 30_000);
+      store.replaceData({ ...store.data, cards: Array.from({ length: 11 }, (_, i) => card(`p${i}`, { kind: 'html', title: '', html: '<p>Hi</p>', place: 'panel', box: { x: (i % 4) / 3, y: i / 10, w: 200, h: 80 } })) });
+      await until(() => $$('.panel').length === 11, 'eleven panels');
+      expect($$('iframe.ac-frame').length <= 8, `at most 8 frames, got ${$$('iframe.ac-frame').length}`);
+    } finally {
+      delete d.hidden;
+      w.__ghReduceMotion(false);
+      saveSettings({ appearance });
+      await clearCards();
+    }
+  }],
+
+  ['Panels: anywhere at any size, clear of the clock, and the person\'s own spot wins and stays', async () => {
+    await clearCards();
+    const store = await modules('store');
+    const ops = await heardOps();
+    const panel = (id, box, more) => card(id, { place: 'panel', box, ...more });
+    const cards = [panel('a', { x: 0, y: 0.5, w: 280 }), panel('b', { x: 0.5, y: 0.4, w: 300, h: 160 })];
+    store.replaceData({ ...store.data, cards });
+    await until(() => $$('.panel').length === 2 && rect('.panel[data-id="b"]').width === 300, 'two panels');
+    expect(rect('.panel[data-id="a"]').left < 40, 'on the left, as asked');
+    expect(!overlaps(rect('.panel[data-id="b"]'), rect('#clock-wrap')), 'one asked for in the middle makes way for the clock');
+    const el = $('.panel[data-id="a"]');
+    const was = rect('.panel[data-id="a"]');
+    dragBy($('.pn-move', el), 60, -180);
+    await until(() => ops.some((o) => o.type === 'card.place' && o.cardId === 'a'), 'the new spot is sent');
+    settle();
+    const now = rect('.panel[data-id="a"]');
+    expect(Math.abs(now.left - was.left - 60) < 3 && Math.abs(now.top - was.top + 180) < 3, `it stays where it was left, got ${now.left - was.left} ${now.top - was.top}`);
+    dragBy($('.gp-resize', el), 80, 70);
+    await until(() => store.data.spots.a.w === 360, 'resized');
+    store.replaceData({ ...store.data, cards: [{ ...cards[0], text: 'New words', box: { x: 1, y: 1, w: 500 }, updatedAt: new Date(Date.now() + 5).toISOString() }, cards[1]] });
+    await until(() => $('.panel[data-id="a"]').textContent.includes('New words'), 'an update');
+    settle();
+    const kept = rect('.panel[data-id="a"]');
+    expect(Math.abs(kept.left - now.left) < 3 && Math.abs(kept.width - 360) < 1, "the agent's new box does not move it");
+    key('ArrowRight', $('.panel[data-id="a"] .pn-move'));
+    settle();
+    expect(Math.abs(rect('.panel[data-id="a"]').left - now.left - 24) < 3, 'arrow keys move it too');
+    $('.panel[data-id="a"] .pn-move').dispatchEvent(new w.MouseEvent('dblclick', { bubbles: true }));
+    await until(() => !store.data.spots.a && ops.at(-1).box === null, 'double-click gives it back to the agent');
+    await clearCards();
+  }],
+
+  ['Panels: on smaller windows nothing is off screen or over the clock, and one without room waits behind a button', async () => {
+    await clearCards();
+    const store = await modules('store');
+    const ops = await heardOps();
+    try {
+      store.replaceData({ ...store.data, spots: { mine: { x: 1, y: 0, w: 320 } }, cards: [card('l', { place: 'panel', box: { x: 0, y: 1, w: 300 } }), card('mine', { place: 'panel' }), card('big', { place: 'panel', title: '', kind: 'design', design: 'wide-one', box: { w: 0.95, h: 0.9 } })], designs: [design('wide-one', '<p>Hi</p>')] });
+      for (const [width, height] of [[1440, 900], [1280, 720], [1024, 640]]) {
+        frame.style.width = `${width}px`; frame.style.height = `${height}px`;
+        for (const id of ['l', 'mine']) {
+          await until(() => {
+            settle();
+            const r = rect(`.panel[data-id="${id}"]`);
+            if ($(`.panel[data-id="${id}"]`).classList.contains('folded')) return width < 1100 && byText('.ac-pill', `Card ${id}`);
+            return r.width && r.left >= 0 && r.top >= 0 && r.right <= width && r.bottom <= height && !overlaps(r, rect('#clock-wrap'));
+          }, `${id} on screen and clear of the clock at ${width}`, 30_000);
+        }
+        expect($('.panel[data-id="big"]').classList.contains('folded') && byText('.ac-pill', 'Wide one'), `the big one waits at ${width}`);
+      }
+      await until(() => ops.some((o) => o.type === 'card.report' && o.cardId === 'big' && o.report.problems[0]?.kind === 'hidden'), 'its agent hears there was no room');
+      click(byText('.ac-pill', 'Wide one'));
+      await until(() => isOpen($('.ac-sheet')) && $('.ac-sheet iframe'), 'the button opens it');
+      key('Escape');
+    } finally {
+      frame.style.width = '1440px'; frame.style.height = '900px';
+      await clearCards();
+    }
+  }],
+
+  ['Updates: urgent first, the newest open, the rest in a line each, and many fold into a summary', async () => {
+    await clearCards();
+    const store = await modules('store');
+    const at = (min) => new Date(Date.now() - min * 60_000).toISOString();
+    const up = (id, min, more) => card(id, { updatedAt: at(min), createdAt: at(min), ...more });
+    const list = [up('old', 90), up('new', 2), up('now', 30, { priority: 'high', title: 'Leave now' }), up('low', 1, { priority: 'low' })];
+    store.replaceData({ ...store.data, cards: list });
+    await until(() => $$('.card-stack .acard').length === 4, 'four updates');
+    expect($$('.card-stack .acard').map((e) => e.dataset.id).join() === 'now,new,old,low', `in order of weight, got ${$$('.card-stack .acard').map((e) => e.dataset.id)}`);
+    expect($$('.card-stack .acard.open').map((e) => e.dataset.id).join() === 'now,new', 'what is urgent and what is newest are open');
+    expect(!$('.acard[data-id="now"]').closest('.up-sheet') && $('.acard[data-id="old"]').closest('.up-sheet'), 'urgent stands on its own');
+    click($('.acard[data-id="old"] .ac-flip'));
+    await until(() => $('.acard[data-id="old"]').classList.contains('open'), 'a click opens one');
+    expect($('.acard[data-id="old"] .ac-when').textContent.includes('h ago') || $('.acard[data-id="old"] .ac-when').textContent.includes('h'), 'with a quiet time');
+    store.replaceData({ ...store.data, cards: [...list, ...Array.from({ length: 6 }, (_, i) => up(`m${i}`, 100 + i, { agent: i % 2 ? 'Claude' : 'ChatGPT' }))] });
+    const more = await until(() => $('.up-more') && $('.up-more').isConnected && $('.up-more'), 'the summary');
+    expect(/^5 more from [\w, ]+ and \w+$/.test(more.textContent), `who has more, got ${more.textContent}`);
+    expect($('.up-count').textContent.startsWith('10 updates'), 'and how many there are');
+    click(more);
+    await sleep(600);   // longer than a card takes to leave
+    expect($$('.card-stack .acard:not(.leaving)').length === 10, 'all of them, also one that had just left');
+    expect(rect('.card-stack').bottom <= 900 && rect('.card-stack').top >= 0, 'still on screen');
+    $('.card-stack').getAnimations({ subtree: true }).forEach((a) => a.finish());   // all at their full height
+    frame.style.height = '500px';
+    try {
+      const glass = $('.up-sheet');
+      const scrollTo = (y) => { glass.scrollTop = y; glass.dispatchEvent(new w.Event('scroll')); };   // this page draws no frames, so it sends none itself
+      scrollTo(0);
+      expect(glass.classList.contains('more') && !$('.card-stack').classList.contains('more'), 'the rows fade inside the glass, not the glass itself');
+      expect(rect('.up-sheet').bottom <= rect('.card-stack').bottom + 1, 'which keeps its bottom edge');
+      scrollTo(glass.scrollHeight);
+      expect(!glass.classList.contains('more'), 'nothing fades at the end');
+    } finally { frame.style.height = '900px'; }
+    click(more);
+    await clearCards();
+  }],
+
+  ['Updates: arriving, changing and leaving keep the others in place, and what left can be looked back at', async () => {
+    await clearCards();
+    localStorage.removeItem('gh.past');
+    const store = await modules('store');
+    const ops = await heardOps();
+    const one = card('one', { title: 'Lunch', text: 'At noon with Sam' });
+    store.replaceData({ ...store.data, cards: [one] });
+    const el = await until(() => $('.card-stack .acard[data-id="one"]'), 'the first');
+    store.replaceData({ ...store.data, cards: [one, card('two', { title: 'Report', reply: { placeholder: 'Your answer' } })] });
+    const two = await until(() => $('.card-stack .acard[data-id="two"]'), 'the second');
+    expect($('.acard[data-id="one"]') === el && two.getAnimations().length > 0, 'it unfolds beside the first, which stays');
+    type($('.acard[data-id="two"] :is(input, textarea)'), 'Looks good');
+    await until(() => ops.some((o) => o.eventType === 'reply' && o.value === 'Looks good'), 'the reply');
+    await until(() => $('.acard[data-id="two"]').textContent.includes('Looks good'), 'the card says what was answered');
+    click($('.acard[data-id="one"] .ac-x'));
+    await until(() => !$('.acard[data-id="one"]'), 'dismissed');
+    expect(ops.some((o) => o.type === 'card.dismiss' && o.cardId === 'one'), 'its agent hears');
+    click(byText('.up-head button', 'Earlier'));
+    const past = await until(() => byText('.card-stack .past', 'Lunch'), 'it is kept under Earlier');
+    click($('.ac-flip', past));
+    await until(() => isOpen($('.ac-sheet')) && $('.ac-sheet').textContent.includes('At noon with Sam'), 'and can be read again');
+    key('Escape');
+    click(byText('.up-head button', 'Back'));
+    await until(() => $('.acard[data-id="two"]'), 'back to now');
+    await clearCards();
+    localStorage.removeItem('gh.past');
+  }],
+
+  ['Updates and panels: with low performance they only fade', async () => {
+    await clearCards();
+    const store = await modules('store');
+    const { settings, saveSettings } = store;
+    const { appearance } = settings;
+    saveSettings({ appearance: { ...appearance, lowPerformance: true } });
+    try {
+      await until(() => d.body.classList.contains('fades'), 'fades on');
+      store.replaceData({ ...store.data, cards: [card('a')] });
+      await until(() => $('.card-stack .acard[data-id="a"]'), 'the first');
+      store.replaceData({ ...store.data, cards: [card('b'), ...store.data.cards] });
+      const b = await until(() => $('.card-stack .acard[data-id="b"]'), 'the second');
+      const moves = b.getAnimations().flatMap((a) => a.effect.getKeyframes()).filter((k) => 'height' in k || 'translate' in k);
+      expect(!moves.length, 'nothing grows or slides');
+    } finally {
+      saveSettings({ appearance });
+      await clearCards();
+    }
+  }],
+
+  ['Views: one card over the whole screen, and cards arranged on a grid', async () => {
+    await clearCards();
+    const store = await modules('store');
+    const cards = ['a', 'b', 'c'].map((id) => card(id));
+    store.replaceData({ ...store.data, cards, view: view({ layout: 'full', cards: ['a'], keep: [] }) });
+    await until(() => d.body.classList.contains('view-on') && $('.view .acard[data-id="a"]'), 'the full view');
+    await sleep(900);
+    settle();
+    expect(rect('.view .acard').width > 1300 && rect('.view .acard').height > 640, `it fills the screen, got ${rect('.view .acard').width} x ${rect('.view .acard').height}`);
+    expect($('#clock-wrap').classList.contains('view-hide'), 'the clock makes room');
+    store.replaceData({ ...store.data, view: view({ id: 'g', layout: 'grid', cards: ['a', 'b', 'c'], areas: ['a a b', 'a a c'], keep: [] }) });
+    await until(() => $$('.view .acard').length === 3 && d.body.classList.contains('view-grid'), 'the grid');
+    await sleep(900);
+    settle();
+    const [a, b, c] = ['a', 'b', 'c'].map((id) => rect(`.view .acard[data-id="${id}"]`));
+    expect(a.width > b.width * 1.8 && Math.abs(a.height - (c.bottom - b.top)) < 3, 'the large one spans two by two');
+    expect(b.left > a.right && c.top > b.bottom && Math.abs(b.left - c.left) < 2, 'the others stand beside it');
+    expect(byText('.view-back', 'Back to my dashboard'), 'with a way back');
+    await clearCards();
+  }],
+
+  ['Settings > Agents: designs made for the person are listed and can be deleted', inAgents(async (b) => {
+    b.push({ designs: [design('reading-list', '<p>Hi</p>'), design('steps', '', { ready: true })], cards: [card('r', { kind: 'design', design: 'reading-list', place: 'overlay', data: {} })] });
+    await until(async () => true, 'pushed');
+    const store = await modules('store');
+    await until(() => store.data.designs.length === 2, 'the designs arrive');
+    click('#settings nav [data-s="agents"]');
+    const row = await until(() => $('.settings-body .row[data-id="reading-list"]'), 'the design');
+    expect(row.textContent.includes('Reading list') && !$('.settings-body .row[data-id="steps"]'), 'by its name, without the ones that ship');
+    click($('.icon-btn', row));
+    await until(() => b.ops.some((o) => o.type === 'design.delete' && o.id === 'reading-list') && !b.state.cards.length, 'deleted on the bridge, with its card');
+    expect(!$('.settings-body .row[data-id="reading-list"]'), 'and gone here');
+  })],
 
   ['Balance mode hides work features during downtime', async () => {
     const { settings, saveSettings } = await modules('store');
@@ -1096,7 +1418,7 @@ export const TESTS = [
     expect(cs.animationName === 'gh-fade' && cs.animationDelay === '0s', `the new content fades in at once, got ${cs.animationName} after ${cs.animationDelay}`);
     set('t', { title: 'Distance', value: '4.2', unit: ' mi' });
     const tile = await until(() => $('.agent-tiles [data-id="t"]')?.textContent.includes('4.2') && $('.agent-tiles [data-id="t"]'), 'the tile updated');
-    expect(tile.title === 'Distance · QA', `the tooltip follows the card, got "${tile.title}"`);
+    expect(tile.title === 'Distance, QA', `the tooltip follows the card, got "${tile.title}"`);
     // A card that changes while it fades out of the stack into a view keeps fading.
     store.replaceData({ ...store.data, view: view({ id: 'w2', cards: ['s'] }) });
     const s = await until(() => $('.card-stack .acard[data-id="s"].view-hide'), 'the card fading out of the stack');

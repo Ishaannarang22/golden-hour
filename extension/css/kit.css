@@ -1,4 +1,4 @@
-/* Golden Hour design kit for agent-made HTML cards.
+/* Golden Hour design kit for the interfaces agents make (kind html and design), loaded in every frame.
    Cards sit on a translucent panel over a photo, dark or pale with the theme: keep backgrounds transparent, take
    colors from the --gh- names (they turn dark on the light theme), keep motion calm. */
 @import url('https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600;800&family=Inter:wght@400;500;600&display=swap');
@@ -17,6 +17,8 @@
   --gh-sky: #a9cbe0;
   --gh-rose: #f3a5a5;
   --gh-sand: #d9c7a7;
+  --gh-panel: #232725;            /* solid, for what floats above the rest */
+  --gh-accent: var(--gh-sage);    /* the card's accent, set for each card */
   --gh-radius: 10px;
   --gh-ease: cubic-bezier(0.22, 0.7, 0.18, 1);
 }
@@ -33,7 +35,23 @@
   --gh-sky: #2a5f80;
   --gh-rose: #a3383a;
   --gh-sand: #75603c;
+  --gh-panel: #ffffff;
 }
+/* Straight on the photo (surface clear): brighter names and a soft shadow, so it reads over any part of a picture */
+:root.gh-clear {
+  --gh-ink-soft: rgba(255, 255, 255, 0.94);
+  --gh-ink-faint: rgba(255, 255, 255, 0.8);
+  --gh-line: rgba(255, 255, 255, 0.4);
+  --gh-fill: rgba(255, 255, 255, 0.18);
+  --gh-fill-strong: rgba(255, 255, 255, 0.28);
+  --gh-sage: #b9e4c6;
+  --gh-sun: #ffd9a3;
+  --gh-sky: #cfeafb;
+  --gh-rose: #ffc4c4;
+  --gh-sand: #f2e2c4;
+}
+:root.gh-clear body { text-shadow: 0 0 2px rgba(0, 0, 0, 0.35), 0 1px 12px rgba(0, 0, 0, 0.6); }
+:root.gh-clear svg { filter: drop-shadow(0 1px 5px rgba(0, 0, 0, 0.45)); }
 
 * { box-sizing: border-box; }
 html, body { margin: 0; background: transparent; color: var(--gh-ink); font: 14px/1.45 var(--gh-sans); -webkit-font-smoothing: antialiased; }
@@ -77,10 +95,28 @@ table.gh-table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
 .gh-table td { padding: 7px 4px; border-bottom: 1px solid var(--gh-line); }
 
 .gh-bar { height: 6px; border-radius: 3px; background: var(--gh-fill-strong); overflow: hidden; }
-.gh-bar > span { display: block; height: 100%; background: var(--gh-sage); border-radius: 3px; }
+.gh-bar > span { display: block; height: 100%; background: var(--gh-accent); border-radius: 3px; }
 
 .gh-sage { color: var(--gh-sage); } .gh-sun { color: var(--gh-sun); } .gh-sky { color: var(--gh-sky); } .gh-rose { color: var(--gh-rose); }
+
+/* A round checkbox: <button class="gh-check on">. An icon: gh.icon('check'). Words for when there is nothing: gh-empty. */
+.gh-check { flex: none; width: 18px; height: 18px; padding: 0; border: 1.5px solid var(--gh-ink-faint); border-radius: 50%; background: none; cursor: pointer; transition: background 180ms, border-color 180ms; }
+.gh-check:hover { border-color: var(--gh-accent); background: color-mix(in srgb, var(--gh-accent) 25%, transparent); }
+.gh-check.on { border-color: var(--gh-accent); background: radial-gradient(circle, var(--gh-accent) 45%, transparent 50%); }
+.gh-icon { display: inline-flex; width: 16px; height: 16px; flex: none; }
+.gh-icon svg { width: 100%; height: 100%; }
+.gh-empty { margin: 0; padding: 6px 0; color: var(--gh-ink-soft); }
+.gh-fill .gh-root > .gh-empty { display: grid; height: 100%; place-content: center; text-align: center; }
+.gh-plain { color: inherit; text-decoration: none; }
+.gh-btn.quiet { padding: 3px 0; background: none; color: var(--gh-ink-soft); }
+a.gh-btn { display: inline-block; color: var(--gh-ink); text-decoration: none; white-space: nowrap; }
+.gh-range { width: 100%; height: 18px; margin: 0; accent-color: var(--gh-accent); cursor: pointer; }
+:is(button, a, input, [tabindex]):focus-visible { outline: 2px solid var(--gh-accent); outline-offset: 2px; }
+/* What gh.render draws into; it is as tall as the card when the card has a size of its own */
+.gh-root { position: relative; }
+.gh-fill .gh-root { height: 100%; }
 
 @keyframes gh-rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 .gh-rise { animation: gh-rise 500ms var(--gh-ease) both; }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+.gh-calm * { animation: none !important; transition: none !important; }

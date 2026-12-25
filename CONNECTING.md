@@ -216,8 +216,8 @@ The current bridge is the single-user version of exactly this, so the tool surfa
 
 - Locally, the bridge listens on 127.0.0.1 only. Requests from other websites are refused by origin, so a page you visit can't edit your dashboard. A local request without the token must also be addressed to `localhost` or `127.0.0.1`, which stops sites that point their own name at your computer. The agent prompt, which holds the agent key, goes only to the extension and the bridge's own pages, not to other pages on `localhost`.
 - Remote and hosted requests need the token. Treat a URL with the token in it like a password.
-- Agent HTML runs in a sandboxed frame. It can't read your tasks, storage, cookies or the extension, and it talks to the dashboard only through `gh.action(...)`.
+- Agent HTML runs in a sandboxed frame. It can't read your tasks, storage, cookies or the extension, and it talks to the dashboard only through a few checked messages (an action, a reply, a change to its own data). A card that floods or freezes is paused.
 - The agent key works only as a Bearer header on `POST /api/tools/<name>`, only for the tools listed in section E, and never from a web page. It can't reach tokens, connections, calendar links, Spotify, notes or raw state.
 - A public address is checked before it is saved: the bridge asks it for a one-time value without sending the token or the key, and refuses an address that would let requests in without the token until the bridge runs with `--public`.
 - Text from agents in tables and boards always shows as text, never as HTML. Every view ends by itself within 12 hours, and "Back to my dashboard" is always on screen during one.
-- In Settings > Agents you can edit your day, pause or delete routine items, hide any agent's cards, turn off HTML cards, remove cards and cancel schedules.
+- In Settings > Agents you can edit your day, pause or delete routine items, hide any agent's cards, turn off custom interfaces, delete designs, remove cards and cancel schedules.
