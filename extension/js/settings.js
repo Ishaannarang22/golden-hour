@@ -1,5 +1,5 @@
 // Settings panel: left navigation, cards of toggles and fields. Everything is customizable here.
-import { settings, saveSettings, data, replaceData, resetAll, emit, on, mutate, bridgeConfig } from './store.js';
+import { settings, saveSettings, data, replaceData, resetAll, emit, on, mutate } from './store.js';
 import { SCENES } from './sounds.js';
 import { h, iconEl, setOpen, toast, toggleOpen, ensurePermission } from './ui.js';
 import { allPhotos, photoHistory, showPhoto } from './background.js';
@@ -16,11 +16,9 @@ import { COLORS, calendarState } from './events.js';
 import { addCalendar } from './calview.js';
 import { stopPicker } from './transit/picker.js';
 import { migrateTransit } from './transit/agencies.js';
-import { isConnected } from './sync.js';
 import { cloud } from './cloud.js';
 import { accountSection } from './account.js';
 import { agentsCard } from './connect.js';
-import { bridgeSection, inUse as bridgeInUse } from './bridge.js';
 import { count } from './usage.js';
 import { cronWords, sinceWords } from './routine.js';
 import { hasPast, lookBack } from './updates.js';
@@ -46,14 +44,13 @@ const NEEDS = { 'linksOpts.bookmarksBar': 'bookmarks', 'linksOpts.topSitesFolder
 
 function toggle(path, title, desc) {
   const input = h('input', { type: 'checkbox', class: 'switch', 'aria-label': title });
-  input.checked = path === 'bridge.enabled' ? bridgeConfig().enabled : !!get(path);
+  input.checked = !!get(path);
   input.addEventListener('change', async () => {
     if (input.checked && NEEDS[path] && !(await ensurePermission(NEEDS[path]))) {
       input.checked = false;
       toast('Chrome permission is needed for that.');
       return;
     }
-    if (path === 'bridge.enabled') settings.bridge.optedOut = !input.checked;
     set(path, input.checked);
   });
   return h('label', { class: 'row' }, h('div', {}, h('div', { class: 'row-title' }, title), desc && h('div', { class: 'row-desc' }, desc)), input);
@@ -132,7 +129,7 @@ const SECTIONS = {
       number('timer.long', 'Long break', 1, 90, 'min'), number('timer.longEvery', 'Long break after', 2, 10, 'sessions'),
       toggle('timer.autoBreaks', 'Start breaks and next sessions automatically'), toggle('timer.chime', 'Chime when a session ends')),
     card('Avoid distractions',
-      toggle('focusMode.blockSites', 'Site blocker', 'Block distracting sites during focus sessions (extension only)'),
+      toggle('focusMode.blockSites', 'Site blocker', 'Block distracting sites during focus sessions'),
       blockedSites(),
       toggle('focusMode.blurBackground', 'Blur background', 'Soften the photo while you focus')),
     card('Make focusing a habit',
@@ -158,7 +155,7 @@ const SECTIONS = {
       toggle('linksOpts.newTab', 'Open links in a new tab'),
       toggle('linksOpts.stayOpen', 'Stay open', 'Keep the Links menu open on every new tab')),
     card('Bookmarks bar',
-      toggle('linksOpts.bookmarksBar', 'Show bookmarks bar', 'Your Chrome bookmarks along the top (extension only)'),
+      toggle('linksOpts.bookmarksBar', 'Show bookmarks bar', 'Your Chrome bookmarks along the top'),
       toggle('linksOpts.iconsOnly', 'Icons only', 'Hide titles for a clean, compact look'),
       toggle('linksOpts.topSitesFolder', 'Top sites folder', 'Your most visited sites as the first folder'),
       toggle('linksOpts.bookmarksManager', 'Bookmarks manager shortcut')),
@@ -251,7 +248,7 @@ const SECTIONS = {
     return [
       ...head('Agents', 'Your day, the routine your agent keeps, and what agents put on your dashboard.'),
       cloud.account() && !data.routine.items.length ? agentsCard({ card }) : '',   // first, until one keeps a routine
-      ...(cloud.account() || isConnected() ? [dayCard(), routineCard()] : []),
+      ...(cloud.account() ? [dayCard(), routineCard()] : []),
       cloud.account() ? data.routine.items.length ? agentsCard({ card }) : '' : card('Your agents', h('div', { class: 'rt-empty' }, iconEl('spark'),
         h('div', {}, h('div', { class: 'row-title' }, 'Let your own agent keep this screen'), h('div', { class: 'row-desc' }, 'ChatGPT, Claude or another agent can fill it through the day. Sign in first, so it can reach it.')),
         h('button', { class: 'btn primary', onclick: () => { section = 'account'; render(); } }, 'Sign in'))),
@@ -279,7 +276,6 @@ const SECTIONS = {
     ];
   },
   account: () => accountSection({ card, head }),
-  bridge: () => bridgeSection({ card, head, toggle, text }),
   data: () => [
     ...head('Data', 'Back up or move your dashboard.'),
     card('Backup',
@@ -291,7 +287,7 @@ const SECTIONS = {
 
 const NAV = [['general', 'General'], ['appearance', 'Appearance'], ['focus', 'Focus Mode'], ['calendar', 'Calendar'], ['mantras', 'Mantras'],
   ['photos', 'Photos'], ['quotes', 'Quotes'], ['links', 'Links & Bookmarks'], ['balance', 'Balance'], ['weather', 'Weather'], ['bus', 'Bus'],
-  ['agents', 'Agents'], ['account', 'Account'], ['bridge', 'Local bridge'], ['data', 'Data'], ['help', 'Help']];
+  ['agents', 'Agents'], ['account', 'Account'], ['data', 'Data'], ['help', 'Help']];
 
 const HOTKEYS = [['F', 'Focus mode on or off'], ['Space', 'Pause or resume the timer'], ['T', 'Today board'], ['K', 'Tasks'], ['N', 'Next photo'], [',', 'Settings'], ['/', 'Search'], ['Esc', 'Close panels, leave focus mode']];
 const TIPS = [
@@ -606,7 +602,7 @@ async function importAll(e) {
     const json = JSON.parse(await e.target.files[0].text());
     if (json.settings?.transit) migrateTransit(json.settings.transit);
     if (json.settings?.photos) migratePhotos(json.settings.photos);
-    if (json.settings) saveSettings(json.settings);
+    if (json.settings) { delete json.settings.bridge; saveSettings(json.settings); }   // from when each person ran their own server
     if (json.data) { replaceData({ ...json.data, updatedAt: Date.now() }); emit('local-import'); }
     count('backup_imported');
     toast('Backup imported');
@@ -616,12 +612,10 @@ async function importAll(e) {
   }
 }
 
-// What decides which cards the account and agent sections have.
-const standing = () => `${cloud.account()?.email || ''}|${isConnected()}`;
-let shownFor = '';
+const standing = () => cloud.account()?.email || '';
+let shownFor = '';   // the account the section on screen was drawn for
 
 function render() {
-  nav.querySelector('[data-s="bridge"]').hidden = !bridgeInUse();
   nav.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.s === section));
   const scroll = body.scrollTop;
   const els = SECTIONS[section]();
@@ -646,8 +640,7 @@ export function initSettings() {
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !panel.hidden) setOpen(panel, false); });
   on('sync', () => {
     if (panel.hidden) return;
-    const needsAccount = ['account', 'agents'].includes(section) && shownFor.split('|')[0] !== (cloud.account()?.email || '');
-    if (needsAccount || (['agents', 'bridge'].includes(section) && !cloud.account() && shownFor !== standing())) render();
+    if (['account', 'agents'].includes(section) && shownFor !== standing()) render();
     live.account?.refresh();
   });
   on('events', () => { if (section === 'calendar' && !panel.hidden && !body.contains(document.activeElement)) render(); });   // a calendar loaded or failed

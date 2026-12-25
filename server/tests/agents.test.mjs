@@ -60,7 +60,7 @@ test('tools: errors an agent can use', async () => {
   assert.equal((await s.call('POST', '/v1/tools/get_guide', { token: key, raw: '[1]' })).status, 400);
   assert.equal((await s.call('POST', '/v1/tools/get_guide', { token: key, raw: '{}', headers: { 'Content-Type': 'text/plain' } })).status, 415);
   const guide = (await s.tool(key, 'get_guide')).body.result;
-  assert.doesNotMatch(guide, /bridge|7788|X-Agent/i, 'the guide is about this server');
+  assert.doesNotMatch(guide, /bridge|7788|X-Agent|\/api\/tools/i, 'the guide is about this server');
   const list = await s.call('GET', '/v1/tools', { token: key });
   assert.equal(list.body.level, 'full');
   assert.equal(list.body.tools.length, core.toolsFor('full').length);

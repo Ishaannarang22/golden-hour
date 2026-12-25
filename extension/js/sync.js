@@ -1,7 +1,5 @@
-// Keeps this dashboard in step with a server, so agents and other browsers can reach it. Two ways, one interface:
-//   cloud.js   Golden Hour's own server, whenever someone is signed in
-//   bridge.js  the older server a person runs on their computer
-// Each has start(host), stop(), push(op), pushAll(), nudge() and connected(). The rest of the dashboard only knows this file.
+// Keeps this dashboard in step with the person's account (cloud.js), so agents and other browsers can reach it, and does
+// what an agent asked of this screen. The rest of the dashboard only knows this file.
 // It emits 'sync' when the connection, the account or anything else about it changed.
 import { settings, saveSettings, data, replaceData, on, emit } from './store.js';
 import { checkChanges, applyChanges, currentLayout } from './layout.js';
@@ -9,7 +7,6 @@ import { toast } from './ui.js';
 import { calendarState, events } from './events.js';
 import { dayStart } from './dayplan.js';
 import { cloud } from './cloud.js';
-import { bridge } from './bridge.js';
 import * as focus from './focus.js';
 import * as sound from './sounds.js';
 import { next as nextPhoto, currentPhoto } from './background.js';
@@ -19,8 +16,6 @@ import { playSpotifyQuery, stopSpotify, spotifyPlaying } from './soundsui.js';
 
 let keeper = null;
 let wasFull = false;
-
-export const isConnected = () => cloud.connected() || bridge.connected();
 
 // What an agent asked this screen to do.
 function command(cmd) {
@@ -91,8 +86,6 @@ const host = {
   refused: (why) => toast(`That change couldn't be saved. ${why.replace(/\.?$/, '.')}`, { timeout: 7000 }),
   signedOut: () => toast('You were signed out. Everything is still here. Sign in again in Settings.', { timeout: 8000 }),
   changed() {
-    // The cloud takes over the moment someone signs in; signed out, a bridge someone still runs comes back.
-    if (cloud.account()) bridge.stop(); else if (cloud.ready()) bridge.start(host);
     if (cloud.full() && !wasFull && document.visibilityState === 'visible') toast('Your account is full, so the newest things stay in this browser for now. Clear some finished tasks or old notes to make room.', { timeout: 9000 });
     wasFull = cloud.full();
     emit('sync');
@@ -100,8 +93,8 @@ const host = {
 };
 
 export async function initSync() {
-  on('op', (op) => { cloud.push(op); if (!cloud.account()) bridge.push(op); });
-  on('local-import', () => { cloud.pushAll(); if (!cloud.account()) bridge.pushAll(); });
-  for (const name of ['timer', 'sound', 'photo', 'spotify-now', 'settings', 'events']) on(name, () => { cloud.nudge(); bridge.nudge(); });
+  on('op', (op) => cloud.push(op));
+  on('local-import', () => cloud.pushAll());
+  for (const name of ['timer', 'sound', 'photo', 'spotify-now', 'settings', 'events']) on(name, () => cloud.nudge());
   await cloud.start(host);
 }

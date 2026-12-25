@@ -154,26 +154,30 @@ test('tries: kept for the version that was tried, and put in words', () => {
   assert.match(triedWords(s.designs[0].tried), /80 px tall at 300 wide\.\nWith no data, 300 px wide: it threw an error: x is undefined\.\nIt reads: "Hi"/);
 });
 
-test('tools: how a card came out is in the answer, from a host that can wait and from one that cannot', async () => {
-  const seen = (problems) => ({ wait: async (check) => {
-    const c = ctx.state.cards.at(-1);
-    noteReport(ctx.state, c.id, { width: 320, height: 140, text: 'Bike $340', problems }, c.updatedAt);
-    return check(ctx.state);
-  } });
-  let ctx = host(seen([]));
-  const put = () => callTool('put_card', { card: { id: 'c', design: 'steps', data: {} } }, ctx);
-  assert.match(await put(), /On screen it is 320 px wide and 140 px tall, with no problems\. It reads: "Bike \$340"/);
-  ctx = host(seen([{ kind: 'tall', message: '900 px of content in 600 px' }]));
-  assert.match(await put(), /but it is taller than its place, so it scrolls: 900 px of content in 600 px/);
-  assert.equal(takeEvents(ctx.state).length, 0, 'said in the answer, so not an event again');
-  ctx = host({ wait: async () => null });
-  assert.match(await put(), /No dashboard has drawn it yet/);
-  ctx = host();
-  assert.doesNotMatch(await put(), /drawn|On screen it is/);
-  assert.match(await callTool('save_design', design('jar'), ctx), /Saved design jar \(version 1\)/);
+test('tools: the answer says where to look, and list_cards and get_design say how it came out', async () => {
+  let ctx = host();
+  const put = (card = {}) => callTool('put_card', { card: { id: 'c', design: 'steps', data: {}, ...card } }, ctx);
+  const onScreen = async () => JSON.parse(await callTool('list_cards', {}, ctx))[0].onScreen;
+  assert.match(await put(), /within seconds\.\nGive it half a minute, then list_cards says how it came out \(onScreen\)/);
+  assert.equal(await onScreen(), undefined, 'nobody has drawn it yet');
+  noteReport(ctx.state, 'c', { width: 320, height: 140, text: 'Bike $340', problems: [] }, ctx.state.cards[0].updatedAt);
+  assert.deepEqual([(await onScreen()).width, (await onScreen()).text], [320, 'Bike $340']);
+  ctx.state.cards[0].updatedAt = new Date(Date.now() - 5000).toISOString();
+  assert.match(await put({ data: { n: 1 }, place: 'overlay' }), /opens when the person clicks its pill/);
+  assert.equal(await onScreen(), undefined, 'and not for an older version of the card');
+  assert.doesNotMatch(await callTool('put_card', { card: { id: 't', text: 'Hi' } }, ctx), /onScreen/, 'plain cards need no look');
+
+  assert.match(await callTool('save_design', design('jar'), ctx), /Saved design jar \(version 1\)\.\nAn open dashboard is trying it now.*get_design/);
   assert.equal(ctx.sent.at(-1).type, 'design.try');
-  assert.equal(JSON.parse(await callTool('get_design', { id: 'jar' }, ctx)).html, '<p>Hi</p>');
+  const read = async () => JSON.parse(await callTool('get_design', { id: 'jar' }, ctx));
+  assert.deepEqual([(await read()).html, (await read()).tried], ['<p>Hi</p>', undefined]);
+  noteTried(ctx.state, { id: 'jar', version: 1, tries: [{ with: 'sample', width: 300, height: 80, text: 'Hi', problems: [] }] });
+  assert.match((await read()).tried, /80 px tall at 300 wide/);
   assert.match(await callTool('delete_design', { id: 'jar' }, ctx), /Deleted design jar/);
+
+  ctx = host({ tabs: 0 });
+  assert.doesNotMatch(await put(), /onScreen/, 'no dashboard, nothing to look at yet');
+  assert.match(await callTool('save_design', design('jar'), ctx), /No dashboard is open to try it on/);
 });
 
 test('views: full and grid', () => {

@@ -92,7 +92,7 @@ test('set_departures: an agent that may show things sends bus times, and tabs ge
 });
 
 // Vercel packs the files it can follow from api/index.mjs: written-out imports and new URL('...', import.meta.url).
-test('every file the function imports is there and can be followed', () => {
+test('every file the function imports or reads is there and can be followed', () => {
   const seen = new Set();
   const follow = (url) => {
     if (seen.has(url.href)) return;
@@ -100,9 +100,12 @@ test('every file the function imports is there and can be followed', () => {
     const code = fs.readFileSync(url, 'utf8');
     assert.doesNotMatch(code, /\bimport\((?!['"])/, `${url.pathname} imports something worked out as it runs`);
     for (const [, path] of code.matchAll(/^(?:import|export)\b[^;]*?from '(\.[^']+)'/gm)) follow(new URL(path, url));
+    for (const [, path] of code.matchAll(/readFileSync\(new URL\('([^']+)', import\.meta\.url\)/g)) { const file = new URL(path, url); assert.ok(fs.statSync(file).size, path); seen.add(file.href); }
+    assert.equal(code.split('readFileSync(').length, code.split(/readFileSync\(new URL\('/).length, `${url.pathname} reads a file Vercel can't see`);
   };
   follow(new URL('../api/index.mjs', import.meta.url));
   const has = (path) => [...seen].some((f) => f.endsWith(path));
   assert.ok(has('/server/src/stops.mjs') && has('/extension/js/transit/findstops.js') && has('/extension/js/transit/feed.js') && has('/core/tools.mjs'));
+  assert.ok(has('/core/AGENT_GUIDE.md') && has('/extension/css/kit.css') && has('/extension/manifest.json'), 'and what agents read');
   assert.ok(!has('/transit/gtfs.js') && !has('/js/store.js'), 'nothing that belongs to a page');
 });

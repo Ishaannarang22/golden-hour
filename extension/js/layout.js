@@ -1,6 +1,6 @@
 // What a connected agent may change on the dashboard: which pieces show, where the glass panels sit, the look and the clock.
 // Shared by core/ (to check an agent's request) and the dashboard (to check it again before applying it).
-// Anything private or risky stays out: the bridge token, calendar links, Spotify, the site blocker list, custom UI cards.
+// Anything private or risky stays out: calendar links, Spotify, the site blocker list, custom UI cards.
 // Pure: no DOM, so core/ can import it.
 import { PRESETS, OWN_ID, migrateTransit } from './transit/agencies.js';
 import { OLD_WHERE, WHAT, WHERE, migratePhotos } from './photochoice.js';
@@ -23,7 +23,7 @@ export const LAYOUT = {
   ...Object.fromEntries(Object.entries(SHOW).map(([k, about]) => [`show.${k}`, bool(`Show: ${about}`)])),
   'below.mode': pick(['goal', 'top', 'search', 'events'], 'Under the greeting: main goal, top three tasks, search and links, or next events'),
   'below.launchpad': bool('A row of sites under the clock'),
-  'below.launchpadSource': pick(['top', 'links'], 'Launchpad shows most visited sites or the user\'s links'),
+  'below.launchpadSource': pick(['top', 'links'], 'Launchpad shows most visited sites or their own links'),
   'search.engine': pick(['google', 'duckduckgo', 'bing', 'chatgpt'], 'Search engine'),
   name: { type: 'string', max: 40, about: 'Name in the greeting' },   // never blank: an empty name would mean setup again
   clockStyle: pick(['digital', 'percent', 'analog'], 'Clock style'),

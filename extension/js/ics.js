@@ -1,5 +1,5 @@
 // iCalendar (.ics) parser: time zones, recurring events with their exceptions, and meeting links.
-// Shared by the dashboard and the bridge server (plain ES module, no DOM).
+// No DOM, so the tests can run it in Node.
 // A wall-clock time is { y, m, d, h, mi, s } with m from 0; it becomes an instant (UTC ms) only with a zone.
 
 const DAY = 86_400_000;

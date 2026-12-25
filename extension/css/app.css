@@ -1308,7 +1308,7 @@ select.tp-field option { color: #1d1f1e; background: #fff; }
 .btn:disabled { opacity: 0.45; cursor: default; }
 .btn.primary:disabled { background: var(--accent-strong); }
 .btn.done { background: rgba(143, 179, 154, 0.3); }
-:is(.rt-empty, .pr) .row-desc { word-break: normal; line-height: 1.45; }
+.rt-empty .row-desc { word-break: normal; line-height: 1.45; }
 .wishes { display: block; resize: vertical; min-height: 104px; font: inherit; font-size: 14.5px; line-height: 1.55; }
 .day-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 10px 0 4px; }
 .day-note { font-size: 12.5px; color: var(--ink-faint); transition: color var(--med); }
@@ -1338,18 +1338,10 @@ select.tp-field option { color: #1d1f1e; background: #fff; }
 .rt-empty { display: flex; align-items: center; gap: 14px; padding: 12px 0 6px; }
 .rt-empty > div { flex: 1; }
 .rt-empty > .ico { flex: none; width: 40px; height: 40px; padding: 10px; border-radius: 12px; background: rgba(143, 179, 154, 0.15); color: var(--accent); }
-.pr + .pr { border-top: 1px solid rgba(255, 255, 255, 0.05); }
-.pa-box { display: flex; flex-direction: column; gap: 10px; padding: 0 0 12px; animation: rise var(--med) var(--ease); }
-.pa-line { display: flex; gap: 8px; }
-.pa-error { font-size: 12.5px; color: #f0a39b; }
-.pa-where { margin-top: 6px; }
-.pa-where b { font-weight: 500; color: var(--ink); }
-.pa-change { margin-left: 8px; font-size: inherit; color: var(--ink); opacity: 0.75; text-decoration: underline; text-underline-offset: 2px; }
-.pa-change:hover { opacity: 1; }
-:is(.rt-head, .rt-late, .rt-empty, .pa-box, .pa-where)[hidden], .pa-error:empty { display: none; }
-body.fades :is(.rt-item.arrive, .rt-late, .pa-box) { animation-name: gh-fade; }
+:is(.rt-head, .rt-late, .rt-empty)[hidden] { display: none; }
+body.fades :is(.rt-item.arrive, .rt-late) { animation-name: gh-fade; }
 body.fades .rt-item.leaving { height: auto !important; padding-block: 12px; transform: none; }
-body.theme-light :is(.rt-item, .pr + .pr) { border-color: rgba(0, 0, 0, 0.07); }
+body.theme-light .rt-item { border-color: rgba(0, 0, 0, 0.07); }
 body.theme-light :is(.rt-when, .rt-empty > .ico) { color: #2f6b45; }
 body.theme-light .rt-item.paused .rt-when { color: var(--ink-faint); }
 body.theme-light .rt-owner b { color: #1d1f1e; }
@@ -1357,8 +1349,7 @@ body.theme-light .rt-tag { background: rgba(0, 0, 0, 0.07); }
 body.theme-light .rt-late { background: rgba(196, 140, 40, 0.12); }
 body.theme-light .rt-late::before { background: #c48c28; }
 body.theme-light .day-note.warn { color: #9a6b1f; }
-body.theme-light .pa-error { color: #b3261e; }
-body.theme-light :is(.pr, .rt-empty) .btn:not(.primary) { background: rgba(0, 0, 0, 0.07); }
+body.theme-light .rt-empty .btn:not(.primary) { background: rgba(0, 0, 0, 0.07); }
 body.theme-light .btn.done { background: rgba(95, 138, 108, 0.22); }
 
 /* ---------- Onboarding (onboarding.js): a photo per scene, content rising from a soft blur, glass that frosts in ---------- */
@@ -1661,17 +1652,6 @@ body.low-perf.theme-light .ob-glass { background: rgba(250, 248, 244, 0.94); }
   .ob, .ob *, .ob-rise { animation-duration: 600ms !important; transition-duration: 500ms !important; }
   .ob-photo, .ob-beacon::before, .ob-beacon::after { animation: none !important; }
 }
-
-/* Tailscale: find the address and turn on Funnel (onboarding and Settings > Agents) */
-.ts { display: grid; gap: 8px; padding: 12px 14px; border-radius: 14px; background: rgba(255, 255, 255, 0.07); }
-.ts-line { display: flex; gap: 8px; align-items: flex-start; margin: 0; font-size: 13.5px; line-height: 1.45; }
-.ts-line .ico { width: 16px; height: 16px; flex: none; margin-top: 1px; }
-.ts-addr { font-family: var(--mono, ui-monospace, monospace); font-size: 12.5px; }
-.ts-note { margin: 0; font-size: 12.5px; opacity: 0.72; line-height: 1.45; }
-.ts-error { opacity: 0.9; }
-.ts-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-.ts-actions a { display: inline-flex; align-items: center; gap: 6px; }
-.ts-actions .ico { width: 13px; height: 13px; }
 
 /* One-time note on hiding Chrome's footer (footertip.js), floating just above it */
 .footer-tip {

@@ -9,7 +9,6 @@ import { partOfDay } from './clock.js';
 import { stopPicker } from './transit/picker.js';
 import { cloud } from './cloud.js';
 import { FINE_PRINT, REASONS, signInButton } from './account.js';
-import { bringOver } from './bridge.js';
 import { connectAgent, copyButton, startingMessage } from './connect.js';
 import { count } from './usage.js';
 import { routineList } from './settings.js';
@@ -386,8 +385,7 @@ const SCENES = {
     function paint(now) {
       const me = cloud.account();
       if (me) {
-        const move = bringOver({ btn: 'ob-btn' });
-        panel.replaceChildren(h('div', { class: 'cn-done' }, h('span', { class: 'cn-mark' }, iconEl('check')), h('b', {}, 'You’re signed in'), h('span', { class: 'cn-small' }, me.email)), move || '');
+        panel.replaceChildren(h('div', { class: 'cn-done' }, h('span', { class: 'cn-mark' }, iconEl('check')), h('b', {}, 'You’re signed in'), h('span', { class: 'cn-small' }, me.email)));
         const cont = cta('Continue', onward);
         acts.replaceChildren(cont);
         if (now) { spring(panel); cont.focus({ preventScroll: true }); }

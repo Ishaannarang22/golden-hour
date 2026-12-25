@@ -2,7 +2,6 @@
 import { cloud, SERVER } from './cloud.js';
 import { settings } from './store.js';
 import { h, iconEl, toast } from './ui.js';
-import { bringOver } from './bridge.js';
 import { sinceWords } from './routine.js';
 import { count } from './usage.js';
 
@@ -146,5 +145,5 @@ export function accountSection(ui) {
   });
   if (knownAccount()) paint(knownAccount()); else rest.append(h('div', { class: 'ac-wait', 'aria-label': 'Loading' }));
   setTimeout(load, 0);
-  return [...ui.head('Account', 'Your things, on every browser you sign in to.'), mine, bringOver({ btn: 'btn primary' }) || '', rest];
+  return [...ui.head('Account', 'Your things, on every browser you sign in to.'), mine, rest];
 }

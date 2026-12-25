@@ -1,5 +1,5 @@
-// Stop search for whoever runs core/ (ctx.stops in core/dashboard.mjs): the bridge and the hosted server. The page
-// doesn't use it. Only agencies from the shipped list are ever read, so nobody can point it at an address of their own.
+// Stop search for agents, on the server (ctx.stops in core/dashboard.mjs). The page doesn't use it.
+// Only agencies from the shipped list are ever read, so nobody can point it at an address of their own.
 import { AGENT, OWN_ID, PRESETS } from './agencies.js';
 import { openZip, pickable, readStops } from './feed.js';
 import { allStops } from './infopoint.js';

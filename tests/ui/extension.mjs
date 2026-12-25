@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { signInTest } from './signin.mjs';
 import { makeZip, makeUpdates, mapleCity } from '../fixtures/transit.js';
 
-const EXT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../extension');
+const EXT = path.resolve(process.env.EXTENSION_DIR || path.join(path.dirname(fileURLToPath(import.meta.url)), '../../extension'));   // EXTENSION_DIR: another copy, as unpacked from the store package
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 function expect(cond, msg) { if (!cond) throw new Error(msg); }
 

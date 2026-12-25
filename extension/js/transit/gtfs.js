@@ -30,7 +30,7 @@ function ask(op, agency, args, onProgress) {
 }
 
 export function gtfs(agency) {
-  if (typeof Worker === 'undefined') return { every: 30_000, link: '', ...gtfsReader(agency) };   // the bridge, in Node
+  if (typeof Worker === 'undefined') return { every: 30_000, link: '', ...gtfsReader(agency) };   // in Node, for the tests
   return {
     every: 30_000,
     link: '',

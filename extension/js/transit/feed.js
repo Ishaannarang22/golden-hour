@@ -1,7 +1,7 @@
 // Reads an agency's GTFS timetable straight from its zip, for one stop, without keeping the feed.
 // When the server can send parts of a file (most can), only the few lists we need are downloaded, one at a time;
 // otherwise the zip is fetched once, up to a cap. Lists are read as a stream, row by row, so even a big city's
-// timetable never sits in memory. Runs in a worker (gtfsworker.js) in the page; the bridge can call it too.
+// timetable never sits in memory. Runs in a worker (gtfsworker.js) in the page; the server calls it too.
 import { readTripUpdates } from './protobuf.js';
 import { TransitError, capped, get, departure, splitStopName, hex } from './times.js';
 

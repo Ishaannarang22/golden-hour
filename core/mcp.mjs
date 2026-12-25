@@ -1,61 +1,33 @@
-// MCP over JSON-RPC, without a transport: the host reads the body, keeps the session and sends the answer.
+// MCP over JSON-RPC, without a transport and without the tools: the host lists and calls those itself, by what each
+// agent may do. Everything else a client asks is answered here.
 
-import { TOOLS, callTool, caller } from './tools.mjs';
-
-const INSTRUCTIONS = "Golden Hour is the user's new-tab dashboard, and what it shows is up to them and you: any interface you can write, anywhere on the screen, from one line to the whole of it. Invent what shows best what they asked for (save_design keeps it, put_card fills it with data), or use a plain card, a question with buttons, tasks, a main goal. Call get_guide once: it explains how to write one and how you hear whether it came out right. Call get_dashboard to see what's there. Keep it calm: few things, short words, and clean up what you add.";
+const INSTRUCTIONS = "Golden Hour is the person's new-tab page, and part of it is yours to shape: any interface you can write, anywhere on the screen, from one line to all of it. Think about what they need to see at a glance, then invent what shows it best, or use a plain card when plain is right. Call get_guide once before you start: it explains how to write an interface, keep it fresh with data, and learn how it came out. Call get_dashboard to see what is there now. Keep it calm: few things, short words, and clean up what you add.";
 
 const RESOURCES = [
-  { uri: 'golden-hour://guide', name: 'Agent guide', mimeType: 'text/markdown', description: 'How to design for the dashboard, cards, events, schedules' },
-  { uri: 'golden-hour://design-kit.css', name: 'Design kit', mimeType: 'text/css', description: 'CSS names and classes loaded in every design' },
+  { uri: 'golden-hour://guide', name: 'Agent guide', mimeType: 'text/markdown', description: 'How to design for the screen, keep it fresh and hear back from the person' },
+  { uri: 'golden-hour://design-kit.css', name: 'Design kit', mimeType: 'text/css', description: 'The colors, type and classes loaded in every design' },
 ];
 
-async function handleRpc(msg, session, ctx) {
-  const { id, method, params = {} } = msg;
+// Answers one message, or null for a notification. context: { guide, kit, version }.
+export function answer({ id, method, params = {} }, { guide, kit, version }) {
   const reply = (result) => ({ jsonrpc: '2.0', id, result });
   const fail = (code, message) => ({ jsonrpc: '2.0', id, error: { code, message } });
-  if (method?.startsWith('notifications/')) return null;
-  try {
-    switch (method) {
-      case 'initialize': {
-        session.client = params.clientInfo?.name || '';
-        return reply({
-          protocolVersion: params.protocolVersion || '2025-06-18',
-          capabilities: { tools: { listChanged: false }, resources: {} },
-          serverInfo: { name: 'golden-hour', title: 'Golden Hour dashboard', version: ctx.version },
-          instructions: INSTRUCTIONS,
-        });
-      }
-      case 'ping': return reply({});
-      case 'tools/list': return reply({ tools: TOOLS });
-      case 'tools/call': {
-        try {
-          const out = await callTool(params.name, params.arguments, { ...ctx, ...caller(session.client) });
-          return reply({ content: [{ type: 'text', text: out }] });
-        } catch (e) {
-          return reply({ content: [{ type: 'text', text: e.message }], isError: true });
-        }
-      }
-      case 'resources/list': return reply({ resources: RESOURCES });
-      case 'resources/read': {
-        const body = { 'golden-hour://guide': ['text/markdown', ctx.guide], 'golden-hour://design-kit.css': ['text/css', ctx.kit] }[params.uri];
-        if (!body) return fail(-32602, `Unknown resource ${params.uri}`);
-        return reply({ contents: [{ uri: params.uri, mimeType: body[0], text: body[1] }] });
-      }
-      case 'prompts/list': return reply({ prompts: [] });
-      default: return fail(-32601, `Method not found: ${method}`);
+  if (String(method).startsWith('notifications/')) return null;
+  switch (method) {
+    case 'initialize': return reply({
+      protocolVersion: params.protocolVersion || '2025-06-18',
+      capabilities: { tools: { listChanged: false }, resources: {} },
+      serverInfo: { name: 'golden-hour', title: 'Golden Hour', version },
+      instructions: INSTRUCTIONS,
+    });
+    case 'ping': return reply({});
+    case 'resources/list': return reply({ resources: RESOURCES });
+    case 'resources/read': {
+      const body = { 'golden-hour://guide': guide, 'golden-hour://design-kit.css': kit }[params.uri];
+      if (!body) return fail(-32602, `Unknown resource ${params.uri}`);
+      return reply({ contents: [{ uri: params.uri, mimeType: RESOURCES.find((r) => r.uri === params.uri).mimeType, text: body }] });
     }
-  } catch (e) {
-    return fail(-32603, e.message);
+    case 'prompts/list': return reply({ prompts: [] });
+    default: return fail(-32601, `Method not found: ${method}`);
   }
-}
-
-// Answers one message or a batch; null when there is nothing to send back (notifications). `session` is this
-// connection's { client }: initialize fills in the client's name and later calls read it, so keep it between requests.
-// `ctx` is described in dashboard.mjs. A batch runs in order, so its calls never save over each other.
-export async function handleMcp(body, session, ctx) {
-  if (!Array.isArray(body)) return handleRpc(body, session, ctx);
-  const out = [];
-  for (const m of body) out.push(await handleRpc(m, session, ctx));
-  const replies = out.filter(Boolean);
-  return replies.length ? replies : null;
 }

@@ -294,7 +294,7 @@ test('import: a first sign-in merges without losing or doubling, a backup replac
   assert.equal((await send({ mode: 'merge', data: [] })).status, 400);
 });
 
-test('someone who ran their own server brings what their agents made', async () => {
+test('import: a browser that was used without an account brings what agents made there', async () => {
   const mia = await s.signIn('mia@example.com');
   const send = async (data, mode = 'merge') => (await s.call('POST', '/v1/import', { token: mia.token, body: { mode, data } })).body.state;
   const data = {
@@ -315,18 +315,14 @@ test('someone who ran their own server brings what their agents made', async () 
   const later = await send({ cards: [{ id: 'plan', text: 'Older words' }], routine: { owner: 'Other', items: [{ id: 'z', when: '0 9 * * *', what: 'Else' }] } });
   assert.equal(later.cards.find((c) => c.id === 'plan').text, 'Slow start');
   assert.equal(later.routine.owner, 'Claude');
-  // Designs: first as a browser has them (html only for those in use), then whole, from the server they were on.
+  // Designs, as a browser has them: html only for those in use.
   const jar = { id: 'jar', description: 'A jar', agent: 'Claude', version: 4, html: '<p>Jar</p>' };
   const cards = [{ id: 'j', kind: 'design', design: 'jar', data: { n: 1 }, place: 'panel' }, { id: 'w', kind: 'design', design: 'no-such-design', data: {} }];
   const designed = await send({ cards, designs: [jar, { id: 'unused', description: 'No html' }], spots: { j: { x: 0.5, y: 0.2, w: 300, at: 5 }, nobody: { x: 1 }, plan: { x: 9 } } });
   assert.deepEqual(designed.designs.map((d) => [d.id, d.html, d.agent]), [['jar', '<p>Jar</p>', 'Claude']]);
   assert.deepEqual([designed.cards.some((c) => c.id === 'j'), designed.cards.some((c) => c.id === 'w')], [true, false]);
   assert.deepEqual([Object.keys(designed.spots), designed.spots.j.x], [['j'], 0.5]);
-  const { key } = await s.agent(mia, 'full', 'Claude');
-  const shape = async () => JSON.parse((await s.tool(key, 'get_design', { id: 'jar' })).body.result);
-  await send({ designs: [{ ...jar, shape: { n: 'number' }, sample: { n: 2 } }] });
-  assert.deepEqual([(await shape()).shape, (await shape()).sample], [{ n: 'number' }, { n: 2 }]);
-  await send({ designs: [{ ...jar, shape: 'Else', html: '<p>Else</p>' }], spots: { j: { x: 1 } } });
-  assert.deepEqual([(await shape()).html, (await s.sync(mia)).body.state.spots.j.x], ['<p>Jar</p>', 0.5], 'what is here stays');
-  assert.equal((await send({ cards: [{ id: 'new', text: 'Hi' }] }, 'replace')).cards.some((c) => c.id === 'new'), false, 'a backup never brings cards back');
+  await send({ designs: [{ ...jar, html: '<p>Else</p>' }], spots: { j: { x: 1 } } });
+  const last = (await s.sync(mia)).body.state;
+  assert.deepEqual([last.designs.find((d) => d.id === 'jar').html, last.spots.j.x], ['<p>Jar</p>', 0.5], 'what is here stays');
 });

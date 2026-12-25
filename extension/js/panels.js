@@ -1,6 +1,6 @@
 // Free panels: cards an agent put anywhere on the screen, at any size (place: panel). The person can drag one by its top,
 // size it by its corner and double-click its top to put it back; arrow keys do the same (with Shift, its size). Their
-// spot is kept on the bridge and wins over the agent's. place.js keeps them on screen and off the clock.
+// spot is kept with their account and wins over the agent's. place.js keeps them on screen and off the clock.
 import { data, mutate, on } from './store.js';
 import { h } from './ui.js';
 import { drag } from './panel.js';

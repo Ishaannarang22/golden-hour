@@ -1,14 +1,13 @@
-// The agent tools and MCP over an in-memory host, and two people served side by side.
+// The agent tools over an in-memory host, what core answers over MCP, and two people served side by side.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { AGENT_TOOLS, TOOLS, callTool, caller, displayAgent, sourceFor } from '../../core/tools.mjs';
-import { applyClientOp, notePresence, publicState, runDue } from '../../core/dashboard.mjs';
-import { handleMcp } from '../../core/mcp.mjs';
+import fs from 'node:fs';
+import { ACCENTS, KEEPABLE, KINDS, PLACES } from '../../core/canvas.mjs';
+import { TOOLS, callTool, sourceFor } from '../../core/tools.mjs';
+import { applyClientOp, publicState, runDue } from '../../core/dashboard.mjs';
+import { answer } from '../../core/mcp.mjs';
 import { host } from './core-harness.mjs';
 
-const rpc = (method, params = {}, id = 1) => ({ jsonrpc: '2.0', id, method, params });
-const call = (name, args, id) => rpc('tools/call', { name, arguments: args }, id);
-const said = (out) => out.result.content[0].text;
 
 test('every tool has a title, a schema and all three hints', () => {
   for (const t of TOOLS) {
@@ -21,7 +20,6 @@ test('every tool has a title, a schema and all three hints', () => {
   assert.deepEqual(where('destructiveHint'), ['cancel_schedule', 'clear_completed', 'delete_design', 'delete_task', 'remove_card']);
   assert.deepEqual(where('openWorldHint'), ['find_bus_stops', 'play_spotify']);
   assert.equal(new Set(TOOLS.map((t) => t.name)).size, TOOLS.length);
-  for (const n of AGENT_TOOLS) assert.ok(TOOLS.some((t) => t.name === n), n);
 });
 
 test('every listed tool is handled', async () => {
@@ -33,10 +31,8 @@ test('every listed tool is handled', async () => {
   await assert.rejects(callTool('no_such_tool', {}, host()), /Unknown tool no_such_tool/);
 });
 
-test('who is calling', () => {
+test('what a change is marked with, from the name of the agent', () => {
   assert.deepEqual(['openai-mcp', 'codex-mcp-client', 'claude-ai', 'Dot', 'curl'].map(sourceFor), ['chatgpt', 'chatgpt', 'claude', 'ai', 'ai']);
-  assert.deepEqual(['openai-mcp', 'claude-ai', 'Dot', ''].map(displayAgent), ['ChatGPT', 'Claude', 'Dot', 'Agent']);
-  assert.deepEqual(caller('claude-ai'), { agent: 'Claude', source: 'claude' });
 });
 
 test('check_in: settles first, hands out due items and events once, and saves without marking a change', async () => {
@@ -71,21 +67,21 @@ test('set_routine says what the person paused or deleted', async () => {
 
 test('cards and views say whether they are on screen, in the person\'s time', async () => {
   const c = host({ timeZone: 'America/New_York' });
-  assert.equal(await callTool('put_card', { card: { id: 'a', title: 'Hi', kind: 'table', columns: ['x'], rows: [['1']] } }, c), 'Placed card "Hi" (id a, stack). It is on screen now.');
+  assert.equal(await callTool('put_card', { card: { id: 'a', title: 'Hi', kind: 'table', columns: ['x'], rows: [['1']] } }, c), 'Placed card "Hi" (id a, stack). It reaches the open dashboard within seconds.');
   const until = new Date(Date.now() + 3_600_000);
   const time = until.toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' });
-  assert.equal(await callTool('show_view', { title: 'Morning', layout: 'single', cards: ['a'], until: until.toISOString() }, c), `Showing view "Morning" (single, 1 card) until ${time}. It is on screen now.`);
+  assert.equal(await callTool('show_view', { title: 'Morning', layout: 'single', cards: ['a'], until: until.toISOString() }, c), `Showing view "Morning" (single, 1 card) until ${time}. It reaches the open dashboard within seconds.`);
   assert.equal(await callTool('clear_view', {}, c), 'The view ended. The usual dashboard is back.');
   assert.equal(await callTool('clear_view', {}, c), 'No view is showing.');
   c.tabs = 0;
-  assert.match(await callTool('put_card', { card: { id: 'a' } }, c), /^Updated .* No tab is open; the user will see it on their next new tab\.$/);
+  assert.match(await callTool('put_card', { card: { id: 'a' } }, c), /^Updated .* No dashboard is open; the person sees it the next time they open a tab\.$/);
   await callTool('put_card', { card: { id: 'b', agent: 'Tester' } }, { ...c, agent: 'Dot' });
   assert.deepEqual(JSON.parse(await callTool('list_cards', { mine: true }, c)).map((x) => x.id), ['a'], 'mine goes by who put it, not the name it shows');
 });
 
 test('customize saves and sends only the new layout entry; get_layout reports the last one seen', async () => {
-  const c = host({ client: 'claude-ai', tabs: 2, presence: notePresence(null, { layout: { clock24: false } }) });
-  assert.equal(await callTool('customize', { changes: { 'show.agenda': true, 'bridge.token': 'x' } }, c), "Changed show.agenda on 2 open dashboards. Skipped: bridge.token can't be changed by an agent.");
+  const c = host({ client: 'Claude', tabs: 2, presence: { at: Date.now(), layout: { at: Date.now(), values: { clock24: false } } } });
+  assert.equal(await callTool('customize', { changes: { 'show.agenda': true, 'spotify.clientId': 'x' } }, c), "Changed show.agenda on 2 open dashboards. Skipped: spotify.clientId can't be changed by an agent.");
   await callTool('customize', { changes: { clock24: true } }, c);
   assert.deepEqual(c.layouts, c.state.layout);
   assert.deepEqual([c.layouts[0].source, c.layouts[0].changes, c.commits], ['Claude', { 'show.agenda': true }, 0]);
@@ -150,7 +146,7 @@ test('get_calendar: none connected, then only what has not ended', async () => {
 });
 
 test('tasks, the top three, schedules and screen commands', async () => {
-  const c = host({ client: 'claude-ai', timeZone: 'America/New_York' });
+  const c = host({ client: 'Claude', timeZone: 'America/New_York' });
   assert.equal(await callTool('add_tasks', { tasks: [{ title: 'Write tests' }, { title: 'Later', list: 'inbox' }] }, c), 'Added 2 tasks: "Write tests", "Later".');
   assert.deepEqual(c.state.tasks.map((t) => [t.source, t.list]), [['claude', 'today'], ['claude', 'inbox']]);
   assert.equal(await callTool('complete_task', { task: 'write' }, c), 'Marked "Write tests" done.');
@@ -167,37 +163,31 @@ test('tasks, the top three, schedules and screen commands', async () => {
 });
 
 // ---------------------------------------------------------------- MCP
-test('MCP: initialize names the client, whose calls then carry its name', async () => {
-  const c = host({ client: '' });
-  const session = { client: '' };
-  const init = await handleMcp(rpc('initialize', { protocolVersion: '2025-06-18', clientInfo: { name: 'claude-ai' } }), session, c);
-  assert.deepEqual([init.id, init.result.serverInfo.version, init.result.protocolVersion], [1, '9.9.9', '2025-06-18']);
-  assert.match(init.result.instructions, /^Golden Hour is the user's new-tab dashboard/);
-  assert.equal(session.client, 'claude-ai');
-  assert.equal(said(await handleMcp(call('add_tasks', { tasks: [{ title: 'X' }] }), session, c)), 'Added 1 task: "X".');
-  await handleMcp(call('put_card', { card: { id: 'a' } }), session, c);
-  assert.deepEqual([c.state.tasks[0].source, c.state.cards[0].agent], ['claude', 'Claude']);
+test('MCP: initialize, the guide and the kit as resources, errors and notifications', () => {
+  const ask = (method, params, id = 1) => answer({ jsonrpc: '2.0', id, method, params }, { guide: 'GUIDE TEXT', kit: '.kit {}', version: '9.9.9' });
+  const { id, result } = ask('initialize', { protocolVersion: '2025-06-18' });
+  assert.deepEqual([id, result.serverInfo.version, result.protocolVersion], [1, '9.9.9', '2025-06-18']);
+  assert.match(result.instructions, /^Golden Hour is the person's new-tab page.*get_guide/);
+  assert.deepEqual(ask('ping').result, {});
+  assert.deepEqual(ask('prompts/list').result, { prompts: [] });
+  assert.deepEqual(ask('resources/list').result.resources.map((r) => r.uri), ['golden-hour://guide', 'golden-hour://design-kit.css']);
+  assert.equal(ask('resources/read', { uri: 'golden-hour://guide' }).result.contents[0].text, 'GUIDE TEXT');
+  assert.equal(ask('resources/read', { uri: 'golden-hour://design-kit.css' }).result.contents[0].text, '.kit {}');
+  assert.equal(ask('resources/read', { uri: 'golden-hour://nope' }).error.code, -32602);
+  assert.equal(ask('bogus/method').error.code, -32601);
+  assert.equal(ask('notifications/initialized', {}, undefined), null);
 });
 
-test('MCP: tools, resources, errors, notifications and batches in order', async () => {
-  const c = host();
-  const ask = (m) => handleMcp(m, { client: '' }, c);
-  assert.deepEqual((await ask(rpc('tools/list'))).result.tools, TOOLS);
-  assert.deepEqual((await ask(rpc('ping'))).result, {});
-  assert.deepEqual((await ask(rpc('prompts/list'))).result, { prompts: [] });
-  assert.deepEqual((await ask(rpc('resources/list'))).result.resources.map((r) => r.uri), ['golden-hour://guide', 'golden-hour://design-kit.css']);
-  assert.equal((await ask(rpc('resources/read', { uri: 'golden-hour://guide' }))).result.contents[0].text, 'GUIDE TEXT');
-  assert.equal((await ask(rpc('resources/read', { uri: 'golden-hour://design-kit.css' }))).result.contents[0].text, '.kit {}');
-  assert.equal((await ask(rpc('resources/read', { uri: 'golden-hour://nope' }))).error.code, -32602);
-  assert.equal((await ask(rpc('bogus/method'))).error.code, -32601);
-  const failed = await ask(call('complete_task', { task: 'nope' }));
-  assert.equal(failed.result.isError, true);
-  const note = { jsonrpc: '2.0', method: 'notifications/initialized' };
-  assert.equal(await ask(note), null);
-  assert.equal(await ask([note]), null);
-  const batch = await ask([call('put_card', { card: { id: 'z' } }, 1), note, call('show_view', { layout: 'single', cards: ['z'] }, 2)]);
-  assert.deepEqual(batch.map((m) => m.id), [1, 2]);
-  assert.match(said(batch[1]), /^Showing view/);
+// ---------------------------------------------------------------- the guide
+test('the guide: names every tool, every icon and every place, and only tools there are', () => {
+  const guide = fs.readFileSync(new URL('../../core/AGENT_GUIDE.md', import.meta.url), 'utf8');
+  const ui = fs.readFileSync(new URL('../../extension/js/ui.js', import.meta.url), 'utf8');
+  for (const t of TOOLS) assert.ok(guide.includes(`\`${t.name}\``), `the guide leaves out ${t.name}`);
+  for (const [, name] of ui.matchAll(/^  '?([\w-]+)'?: svg\(/gm)) assert.ok(guide.includes(`\`${name}\``), `the guide leaves out the icon ${name}`);
+  for (const k of [...PLACES, ...KINDS, ...KEEPABLE, ...ACCENTS]) assert.ok(guide.includes(`\`${k}\``), k);
+  const rows = guide.slice(guide.indexOf('## Tools'), guide.indexOf('## Changing the screen')).split('\n').filter((l) => l.startsWith('| `')).map((l) => l.split('|')[1]);
+  assert.deepEqual(rows.join().match(/\w+/g).sort(), TOOLS.map((t) => t.name).filter((n) => n !== 'get_guide').sort());
+  assert.doesNotMatch(guide + JSON.stringify(TOOLS), /\buser\b|\bbridge\b|[\u2013\u2014]/i);
 });
 
 // ---------------------------------------------------------------- two people
@@ -205,16 +195,15 @@ test('two people served in turns, and at the same time, never see or change each
   // Every host function takes a different time, so calls for the two really do overlap.
   const slow = (fn, ms) => async (...a) => { await new Promise((r) => setTimeout(r, ms)); return fn(...a); };
   const person = (name, tz, tabs, ms) => {
-    const c = host({ client: '', tabs, timeZone: tz, presence: notePresence(null, { photo: `${name} photo`, layout: { name } }), calendar: [{ title: `${name} event`, start: Date.now() + 60_000, end: Date.now() + 120_000 }] });
+    const c = host({ client: `${name}'s agent`, tabs, timeZone: tz, presence: { at: Date.now(), photo: `${name} photo`, layout: { at: Date.now(), values: { name } } }, calendar: [{ title: `${name} event`, start: Date.now() + 60_000, end: Date.now() + 120_000 }] });
     for (const k of ['commit', 'command', 'tabsOpen', 'presence', 'calendar']) c[k] = slow(c[k], ms);
-    return { name, c, session: { client: '' }, id: 0 };
+    return { name, c };
   };
   const sam = person('Sam', 'America/Los_Angeles', 1, 1);
   const kai = person('Kai', 'Asia/Kolkata', 0, 3);
   const both = [sam, kai];
-  const use = async (p, name, args) => { const out = await handleMcp(call(name, args, ++p.id), p.session, p.c); assert.ok(!out.result.isError, said(out)); return said(out); };
+  const use = (p, name, args) => callTool(name, args, p.c);
   const steps = [
-    (p) => handleMcp(rpc('initialize', { clientInfo: { name: `${p.name}'s agent` } }), p.session, p.c),
     (p) => applyClientOp(p.c.state, { type: 'wishes.set', text: `${p.name} wishes` }),
     (p) => use(p, 'set_routine', { items: [{ id: 'same-id', when: '0 8 * * *', what: `${p.name} morning` }] }),
     (p) => use(p, 'put_card', { card: { id: 'same-id', title: `${p.name} card` } }),

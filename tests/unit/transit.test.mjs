@@ -234,7 +234,7 @@ test('agent provider: the same shape as any other, with how old it is', async ()
   assert.equal((await p.stop()).stop.name, 'Main St');
 });
 
-// ---------- the stop search the bridge and the server share ----------
+// ---------- the stop search on the server ----------
 test('find_bus_stops: from the shipped agencies only, or a clear answer', async () => {
   await withFetch([[/catabus\.com.*GetAllStops/, [{ StopId: 511, Name: 'Vairo Blvd at The Pointe Inbound' }]]], async (asked) => {
     const find = createStopSearch();

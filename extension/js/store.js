@@ -45,7 +45,6 @@ export const DEFAULT_SETTINGS = {
   },
   weather: { units: fahrenheit ? 'f' : 'c', place: null },   // place: {name, lat, lon} or null for auto
   calendar: { sources: [] },               // [{name, url, color}]
-  bridge: { url: 'http://localhost:7788', token: '', enabled: false },
   agents: { allowHtml: true, hidden: [] },
   links: [
     { title: 'Gmail', url: 'https://mail.google.com' },
@@ -133,6 +132,9 @@ function merge(base, extra) {
 }
 
 export const settings = merge(DEFAULT_SETTINGS, read('settings', {}));
+// From when each person ran their own server: its address and key go.
+if (settings.bridge) { delete settings.bridge; write('settings', settings); }
+localStorage.removeItem('gh.opQueue');
 // Photos used to come from one or two states: that choice keeps working.
 migratePhotos(settings.photos);
 // Before other agencies existed only a CATA stop number was saved: that stop keeps working.
@@ -160,15 +162,6 @@ export function mutate(fn, op) {
   write('data', data);
   emit('data', data);
   if (op) emit('op', op);
-}
-
-// The page served by the bridge (http/https) connects to its own origin by default.
-const DEFAULT_BRIDGE = 'http://localhost:7788';
-const servedByBridge = /^https?:$/.test(location.protocol);
-export function bridgeConfig() {
-  const b = settings.bridge;
-  const url = (servedByBridge && b.url === DEFAULT_BRIDGE ? location.origin : b.url).replace(/\/$/, '');
-  return { url, token: b.token, enabled: b.enabled || (servedByBridge && !b.optedOut) };
 }
 
 export const today = () => {
