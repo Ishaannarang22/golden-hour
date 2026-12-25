@@ -1157,7 +1157,7 @@ body.fades .tr-row.enter, body.fades .tr-row.leave { transform: none; }
 body.fades .tr-pick { transition: opacity var(--med) var(--ease); }
 body.fades :is(.tr-live, .tr-ghost, .tp-spin) { animation: none; }
 body.fades :is(.tr-say, .tp-view) { animation-name: gh-fade; }
-@media (max-width: 1100px) { .transit { left: 18px; } .agenda { right: 18px; } .gp-card { width: 270px; } .tp-near { padding: 0 9px; font-size: 0; gap: 0; } }
+@media (max-width: 1100px) { .transit { left: 18px; } .agenda { right: 18px; } .gp-card { width: 270px; } .transit .tp-near { padding: 0 9px; font-size: 0; gap: 0; } .transit .tp-seg button { padding: 6px 2px; font-size: 11px; } }
 @media (max-width: 900px) { .gpanel { display: none; } }
 /* Agent cards share the right side: the calendar moves to the top and the cards sit under it */
 body:has(.card-stack .acard) .agenda:not(.placed) { top: 92px; translate: none; }
@@ -1166,7 +1166,7 @@ body:has(.card-stack .acard):has(.agenda:not(.placed):not(.off)) .card-stack { t
 /* ---------- Picking an agency and a stop (transit/picker.js): in the bus panel, Settings and first-run setup ---------- */
 /* Colors come from the text color, so it sits well on any glass and in the light theme */
 .tp { --soft: color-mix(in srgb, currentColor 10%, transparent); --softer: color-mix(in srgb, currentColor 6%, transparent); --edge: color-mix(in srgb, currentColor 20%, transparent); font-size: 13.5px; text-align: left; }
-.tp-view { display: grid; gap: 9px; animation: tp-in var(--med) var(--ease); }
+.tp-view { display: grid; grid-template-columns: minmax(0, 1fr); gap: 9px; animation: tp-in var(--med) var(--ease); }
 .tp-view > div:empty { display: none; }
 @keyframes tp-in { from { opacity: 0; transform: translateY(8px); } }
 .tp-field { width: 100%; min-width: 0; padding: 9px 12px; border-radius: 11px; border: 1px solid var(--edge); background: var(--softer); color: inherit; font-size: 13.5px; outline: none; user-select: text; transition: border-color var(--fast), background var(--fast); }
@@ -1210,7 +1210,7 @@ select.tp-field option { color: #1d1f1e; background: #fff; }
 .tp-back { display: inline-flex; align-items: center; gap: 3px; justify-self: start; font-size: 12.5px; opacity: 0.75; }
 .tp-back:hover { opacity: 1; }
 .tp-back .ico { width: 14px; height: 14px; }
-.tp-form { display: grid; gap: 10px; }
+.tp-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
 .tp-label { display: grid; gap: 4px; font-size: 12.5px; font-weight: 500; }
 .tp-seg { display: flex; gap: 2px; padding: 3px; border-radius: 11px; background: var(--softer); }
 .tp-seg button { flex: 1; padding: 6px 4px; border-radius: 8px; font-size: 12px; font-weight: 500; opacity: 0.75; white-space: nowrap; transition: background var(--fast), opacity var(--fast); }
@@ -1219,7 +1219,7 @@ select.tp-field option { color: #1d1f1e; background: #fff; }
 .tp-go:hover { background: color-mix(in srgb, currentColor 28%, transparent); }
 .tp-go:disabled { opacity: 0.5; cursor: default; }
 .tp-allow { display: grid; gap: 10px; font-size: 13px; line-height: 1.45; }
-.tr-pick .tp-form { max-height: 52vh; overflow: auto; scrollbar-width: none; }
+.tr-pick .tp-form { max-height: calc(100vh - 230px); overflow: auto; scrollbar-width: thin; scrollbar-color: var(--edge) transparent; }
 
 /* ---------- Settings > Agents: your day, the routine, the prompt ---------- */
 .btn .ico { width: 16px; height: 16px; }

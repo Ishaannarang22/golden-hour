@@ -236,10 +236,10 @@ test('agent provider: the same shape as any other, with how old it is', async ()
 // ---------- the bridge's stop search ----------
 test('find_bus_stops: through the agency\'s provider, or a clear answer', async () => {
   await withFetch([[/catabus\.com.*GetAllStops/, [{ StopId: 511, Name: 'Vairo Blvd at The Pointe Inbound' }]]], async () => {
-    assert.deepEqual(await findBusStops('cata', 'vairo'), { agency: 'cata', stops: [{ stop: '511', name: 'Vairo Blvd at The Pointe', direction: 'Inbound' }] });
-    assert.match(await findBusStops('cata', 'zzz'), /No CATA stops match "zzz"/);
+    assert.deepEqual(await findBusStops({ agency: 'cata', query: 'vairo' }), { agency: 'cata', stops: [{ stop: '511', name: 'Vairo Blvd at The Pointe', direction: 'Inbound' }] });
+    assert.match(await findBusStops({ agency: 'cata', query: 'zzz' }), /No CATA stops match "zzz"/);
   });
-  assert.match(await findBusStops(null, 'x'), /hasn't chosen.*mbta \(MBTA, Boston/);
-  assert.match(await findBusStops('my-abc', 'x'), /stay in their browser/);
-  assert.match(await findBusStops('agent', 'x'), /departures you send yourself/);
+  assert.match(await findBusStops({ agency: null, query: 'x' }), /hasn't chosen.*mbta \(MBTA, Boston/);
+  assert.match(await findBusStops({ agency: 'my-abc', query: 'x' }), /stay in their browser/);
+  assert.match(await findBusStops({ agency: 'agent', query: 'x' }), /departures you send yourself/);
 });

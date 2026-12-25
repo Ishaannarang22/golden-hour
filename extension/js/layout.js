@@ -1,7 +1,7 @@
 // What a connected agent may change on the dashboard: which pieces show, where the glass panels sit, the look and the clock.
-// Shared by the bridge (to check an agent's request) and the dashboard (to check it again before applying it).
+// Shared by core/ (to check an agent's request) and the dashboard (to check it again before applying it).
 // Anything private or risky stays out: the bridge token, calendar links, Spotify, the site blocker list, custom UI cards.
-// Pure: no DOM, so the bridge can import it.
+// Pure: no DOM, so core/ can import it.
 import { PRESETS, OWN_ID, migrateTransit } from './transit/agencies.js';
 
 const bool = (about) => ({ type: 'boolean', about });

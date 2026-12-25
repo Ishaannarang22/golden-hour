@@ -220,11 +220,16 @@ extension/            Chrome extension (also served by the bridge at http://loca
   js/layout.js        what agents may change on the screen
   js/bridge.js        sync with the bridge
   sw.js               service worker for the site blocker
-bridge/server.mjs     REST + live updates + MCP, no dependencies
-bridge/canvas.mjs     agent cards, events, views, time zones, schedules (cron)
+core/                 the dashboard logic, with no HTTP, files or accounts, so any server can run it
+  dashboard.mjs       the state, what dashboards send, the overview, timed work
+  tools.mjs           the tools agents call
+  mcp.mjs             MCP messages, without a transport
+  canvas.mjs          agent cards, events, views, schedules
+  routine.mjs         your day, the routine, what's due, check-ins
+  prompt.mjs          the prompt that hands your screen to your agent
+  time.mjs, ids.mjs   time zones and cron, short ids
+bridge/server.mjs     runs core on your computer: REST, live updates, MCP, storage. No dependencies
 bridge/busstops.mjs   stop search for agents, at the person's agency
-bridge/routine.mjs    your day, the routine, what's due, check-ins
-bridge/prompt.mjs     the prompt that hands your screen to your agent
 bridge/status.html    status page at /status
 bridge/AGENT_GUIDE.md what agents read: tools, card formats, views, the routine, design system
 setup/Setup.command   sets everything up on another Mac (npm run mac-setup)

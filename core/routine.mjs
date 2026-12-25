@@ -1,7 +1,7 @@
 // The person's wishes and the routine their agent keeps: what's due, check-ins and who keeps it.
-// Pure logic over the shared `state` object; server.mjs wires it to storage, SSE and the tools.
+// Pure logic over one person's `state` object.
 
-import { nextCron, wallTime } from './canvas.mjs';
+import { nextCron, wallTime } from './time.mjs';
 
 const MAX_WISHES = 2000;
 const MAX_ITEMS = 20;
