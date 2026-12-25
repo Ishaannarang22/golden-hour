@@ -5,7 +5,8 @@ import { agentPrompt } from '../../core/prompt.mjs';
 const BASE = 'https://mini.example.ts.net';
 const KEY = 'test-agent-key-123';
 const tools = agentPrompt({ form: 'tools' });
-const commands = agentPrompt({ form: 'commands', base: BASE, agentKey: KEY, tools: ['check_in', 'set_top_tasks', 'add_tasks', 'get_calendar'] });
+const TOOLS = ['get_guide', 'check_in', 'set_routine', 'put_card', 'show_view', 'clear_view', 'remove_card', 'set_top_tasks', 'add_tasks', 'get_calendar'];
+const commands = agentPrompt({ form: 'commands', base: BASE, agentKey: KEY, tools: TOOLS });
 
 // What design section 3 requires, in both forms.
 const REQUIRED = [
@@ -54,4 +55,11 @@ test('prompt: refuses an unknown form or a commands form without address and key
   assert.throws(() => agentPrompt({ form: 'email' }), /tools or commands/);
   assert.throws(() => agentPrompt({ form: 'commands', base: BASE }), /agent key/);
   assert.throws(() => agentPrompt({ form: 'commands', agentKey: KEY }), /public address/);
+});
+
+test('prompt: a key that may call fewer tools gets commands for those only, at the address the host gives', () => {
+  const p = agentPrompt({ form: 'commands', base: BASE, path: '/v1/tools/', agentKey: KEY, tools: TOOLS.filter((t) => t !== 'set_top_tasks') });
+  assert.ok(!p.includes('set_top_tasks'));
+  assert.ok(p.includes(`${BASE}/v1/tools/check_in `));
+  assert.ok(!p.includes('/api/tools/'));
 });
