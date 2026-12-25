@@ -9,12 +9,12 @@ import { QUOTES } from './quotes.js';
 import { BUILTIN as MANTRA_LIST, history as mantraHistory, toggleFavorite as toggleMantraFav } from './mantras.js';
 import { FONTS } from './appearance.js';
 import { enter as startFocus } from './focus.js';
-import { cataStops } from './transit.js';
 import { resetPlacement } from './panel.js';
 import { AGENDA_SIZES, agendaView } from './agenda.js';
 import { COLORS, calendarState } from './events.js';
 import { addCalendar } from './calview.js';
-import { matchStops } from './cata.js';
+import { stopPicker } from './transit/picker.js';
+import { migrateTransit } from './transit/agencies.js';
 import { getAgentPrompt, setPublicUrl, getPublicUrl, isConnected } from './bridge.js';
 import { tailscaleHelper } from './tailscale.js';
 import { cronWords, sinceWords } from './routine.js';
@@ -192,10 +192,10 @@ const SECTIONS = {
         settings.weather.place && h('button', { class: 'btn', onclick: () => { saveSettings({ weather: { ...settings.weather, place: null } }); localStorage.removeItem('gh.weather'); render(); } }, 'Use my location'))),
   ],
   bus: () => [
-    ...head('Bus', 'Live CATA departures for a State College stop. Pick your stop below, or ask your agent.'),
+    ...head('Bus', 'The next buses, trams or trains from your stop.'),
+    card('Your stop', stopPicker({ showStop: true })),
     card('Bus times',
-      toggle('show.transit', 'Show bus times', 'The next buses. Updates every 15 seconds. Drag the panel\'s corner down to see more.'),
-      busStop(),
+      toggle('show.transit', 'Show bus times', 'Kept up to date while the page is open. Drag the panel\'s corner down to see more.'),
       seg('transit.scale', 'Size', [[0.85, 'Small'], [1, 'Medium'], [1.3, 'Large']], "Or drag the panel's bottom-right corner"),
       h('div', { class: 'row' },
         h('div', {}, h('div', { class: 'row-title' }, 'Position'), h('div', { class: 'row-desc' }, 'Drag the top of the panel to move it. Double-click it to put it back.')),
@@ -297,7 +297,7 @@ const SECTIONS = {
     card('Backup',
       h('div', { class: 'row' }, h('div', { class: 'row-title' }, 'Export settings and tasks'), h('button', { class: 'btn', onclick: exportAll }, 'Export')),
       h('label', { class: 'row' }, h('div', { class: 'row-title' }, 'Import from a backup'), h('input', { type: 'file', accept: 'application/json', class: 'file', onchange: importAll })),
-      h('div', { class: 'row' }, h('div', {}, h('div', { class: 'row-title' }, 'Reset this browser'), h('div', { class: 'row-desc' }, 'Clears settings, tasks and your uploaded photos here. A connected bridge keeps its own copy.')), h('button', { class: 'btn danger', onclick: () => { if (confirm('Reset all settings, tasks and uploaded photos on this browser?')) { resetAll(); indexedDB.deleteDatabase('golden-hour'); setTimeout(() => location.reload(), 150); } } }, 'Reset'))),
+      h('div', { class: 'row' }, h('div', {}, h('div', { class: 'row-title' }, 'Reset this browser'), h('div', { class: 'row-desc' }, 'Clears settings, tasks and your uploaded photos here. A connected bridge keeps its own copy.')), h('button', { class: 'btn danger', onclick: () => { if (confirm('Reset all settings, tasks and uploaded photos on this browser?')) { resetAll(); indexedDB.deleteDatabase('golden-hour'); indexedDB.deleteDatabase('gh-transit'); setTimeout(() => location.reload(), 150); } } }, 'Reset'))),
   ],
 };
 
@@ -512,26 +512,6 @@ function promptRow([form, title, desc]) {
     form === 'commands' ? box : '');
 }
 
-// Pick any CATA stop by name. The panel offers the stop across the street as the other direction.
-function busStop() {
-  const current = h('div', { class: 'row-desc' }, settings.transit.stop ? `Stop ${settings.transit.stop}` : 'No stop yet');
-  const input = h('input', { class: 'field', placeholder: 'Search stops, e.g. Vairo or Pattee', 'aria-label': 'Search CATA stops' });
-  const results = h('div', { class: 'city-results' });
-  let all = [];
-  cataStops().then((list) => {
-    all = list;
-    const me = list.find((x) => x.StopId === settings.transit.stop);
-    if (me) current.textContent = me.Name;
-  }).catch(() => { current.textContent = "Can't reach CATA right now"; });
-  input.addEventListener('input', () => {
-    const hits = matchStops(all, input.value, 8);
-    results.replaceChildren(...hits.map((x) => h('button', {
-      onclick: () => { saveSettings({ transit: { ...settings.transit, stop: x.StopId } }); render(); },
-    }, h('span', {}, x.Name), h('small', {}, `#${x.StopId}`))));
-  });
-  return h('div', { class: 'row col' }, h('div', {}, h('div', { class: 'row-title' }, 'Stop'), current), input, results);
-}
-
 function hourInput(path) {
   const input = h('input', { type: 'number', class: 'field num', min: 0, max: 24, step: 0.5, value: get(path) });
   input.addEventListener('change', () => set(path, Math.min(24, Math.max(0, Number(input.value) || 0))));
@@ -714,6 +694,7 @@ function exportAll() {
 async function importAll(e) {
   try {
     const json = JSON.parse(await e.target.files[0].text());
+    if (json.settings?.transit) migrateTransit(json.settings.transit);
     if (json.settings) saveSettings(json.settings);
     if (json.data) { replaceData({ ...json.data, updatedAt: Date.now() }); emit('local-import'); }
     toast('Backup imported');

@@ -33,16 +33,20 @@ Read this once per session with `get_guide`. Call `get_dashboard` (or `check_in`
 | `start_focus`, `stop_focus`, `play_sound`, `play_spotify`, `next_photo`, `show_today_board` | Control the open dashboard. |
 | `set_metric`, `add_countdown`, `add_note`, `list_notes` | Small widgets and notes. |
 | `get_layout`, `customize` | See and change the screen itself: which pieces show, where the glass panels sit, theme, font, clock, photos. See "Customizing the screen". |
-| `find_bus_stops` | Find a CATA bus stop id (State College, PA) for the bus panel. |
+| `find_bus_stops` | Find a stop id at the user's transit agency, for the bus panel. |
+| `set_departures` | Send bus times you looked up yourself, for an agency that isn't listed. |
 
 ## Customizing the screen
 
-Golden Hour is a set of building blocks. The user can ask you to shape their screen, for example "show my calendar on the right and hide the quote" or "bus times for College and Allen".
+Golden Hour is a set of building blocks. The user can ask you to shape their screen, for example "show my calendar on the right and hide the quote" or "bus times for Main and 5th".
 
 1. Call `get_layout`. `canChange` lists every setting you may change and what it accepts. `now` is how the screen is set right now (null if no dashboard has reported yet).
 2. Call `customize` with only the settings to change: `{"changes": {"show.agenda": true, "show.quote": false}}`. Every dashboard applies it, now if open, otherwise the next time it opens, and shows the user who changed it. Text settings such as `name` need at least one visible character.
 3. Panel spots are fractions of the window: `agenda.x: 0.7, agenda.y: 0.2` puts the calendar panel's top-left corner 70% across and 20% down. `null` puts it back in its default spot. `agenda.w` and `agenda.h` are the calendar panel's width and height in pixels, and decide what it shows: a height under 200 shows the next event only, 440 or more a day on a timeline, and a width of 500 or more several days side by side, 760 the whole week. `null` is the panel's own size, with today as a list. `agenda.scale` is its text size.
-4. For bus times, find the stop with `find_bus_stops`, then send `{"show.transit": true, "transit.stop": <id>}`.
+4. For bus times, see `transit.agency` in `get_layout`: `canChange` lists the agencies. Find the stop with `find_bus_stops` (`{"query": "Main and 5th", "agency": "<agency id>"}`; leave `agency` out for the one the user already chose), then send `{"show.transit": true, "transit.agency": "<agency id>", "transit.stop": "<stop id>"}`. Changing the agency without a stop clears the old stop. Some agencies need one click from the user before Chrome lets the page read them; the panel asks.
+   If the user's agency isn't listed, ask them to add it in Settings > Bus. You can't add an agency, its address or a key, and `find_bus_stops` can't search one the user added.
+
+For an agency Golden Hour can't read, send the times yourself with `set_departures`: `{"title": "Maple City", "stop": "Main and 5th", "departures": [{"id": "trip-81", "route": "10", "headsign": "Harbor", "at": "2027-01-05T08:15:00-05:00", "live": true}]}`. `at` is ISO with a zone; `scheduled` (the timetable time) and `color` (`#rrggbb`) are optional. The panel shows them when `transit.agency` is `agent`, which the user can also pick in Settings > Bus as "My AI agent". Each call replaces the last, departures leave as they pass, and an empty list clears them. The panel says how old your times are, so send new ones before the last has left, for example from a routine item. Send only times from the agency or a live source, never a guess.
 
 Change only what the user asked for, and tell them what you changed. They can always change it back in Settings. Private settings (connections, tokens, calendar links, Spotify, the site blocker list) are not on the list and cannot be changed.
 
@@ -169,7 +173,7 @@ If nothing is due and there are no events, change nothing.
 
 ## With the agent key
 
-A cloud agent with the agent key calls `POST <address>/api/tools/<name>` with `Authorization: Bearer <key>` and the tool's input as the JSON body. That key works for: `get_guide`, `get_dashboard`, `check_in`, `set_routine`, `put_card`, `remove_card`, `list_cards`, `get_events`, `show_view`, `clear_view`, `set_top_tasks`, `get_layout`, `customize`, `find_bus_stops`, `list_tasks`, `add_tasks`, `update_task`, `complete_task`, `set_main_goal`, `set_metric`, `add_countdown`, `get_calendar` and `show_message`. Anything else answers 403. Name yourself with an `X-Agent` header if you like; otherwise you show as "Your agent". Keep the key private: never put it on the screen or send it anywhere else.
+A cloud agent with the agent key calls `POST <address>/api/tools/<name>` with `Authorization: Bearer <key>` and the tool's input as the JSON body. That key works for: `get_guide`, `get_dashboard`, `check_in`, `set_routine`, `put_card`, `remove_card`, `list_cards`, `get_events`, `show_view`, `clear_view`, `set_top_tasks`, `get_layout`, `customize`, `find_bus_stops`, `set_departures`, `list_tasks`, `add_tasks`, `update_task`, `complete_task`, `set_main_goal`, `set_metric`, `add_countdown`, `get_calendar` and `show_message`. Anything else answers 403. Name yourself with an `X-Agent` header if you like; otherwise you show as "Your agent". Keep the key private: never put it on the screen or send it anywhere else.
 
 ## Events: hearing back from the user
 

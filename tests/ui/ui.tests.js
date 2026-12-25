@@ -37,6 +37,15 @@ function key(k, target) {
 }
 const isOpen = (el) => el && !el.hidden;
 const modules = (name) => w.eval(`import('/extension/js/${name}.js')`);
+// The bus panel on screen with this agency and stop, whatever an earlier test left.
+async function busPanel(agency = null, stop = null) {
+  const { settings, saveSettings } = await modules('store');
+  w.__ghFetch.length = 0;
+  Object.assign(settings.transit, { agency, stop, own: [], x: null, y: null, scale: 1, rows: null });
+  saveSettings({ show: { ...settings.show, transit: true } });
+  if ($('.transit .tr-pick.open')) click('.transit .tr-stop');
+  await until(() => !$('.transit').classList.contains('off') && $('.transit .tr-stop'), 'the bus panel');
+}
 // Agent cards and views, as the bridge sends them.
 const card = (id, extra) => {
   const at = new Date().toISOString();
@@ -654,9 +663,11 @@ export const TESTS = [
   ['Bus times: next buses live, direction switch, move, resize, more buses when taller, change stop', async () => {
     const { settings, saveSettings } = await modules('store');
     saveSettings({ show: { ...settings.show, transit: true } });
-    await until(() => $('.transit .tr-stop')?.textContent === 'Pick a stop' && byText('.transit .gp-empty', 'Pick a stop above'), 'no stop until one is picked');
-    saveSettings({ transit: { ...settings.transit, stop: 511 } });
-    const rows = () => $$('.transit .tr-row:not(.leave)');
+    await until(() => $('.transit .tr-stop')?.textContent === 'Pick your bus' && byText('.transit .tr-act', 'Choose your agency'), 'nothing until an agency is picked');
+    saveSettings({ transit: { ...settings.transit, agency: 'cata' } });
+    await until(() => byText('.transit .gp-empty', 'Which CATA stop do you use?'), 'then a stop');
+    saveSettings({ transit: { ...settings.transit, stop: '511' } });
+    const rows = () => $$('.transit .tr-row:not(.leave, .tr-ghost)');
     await until(() => rows().length === 3, 'three buses', 6000);
     const routes = rows().map((r) => $('.tr-badge', r).textContent).join(',');
     expect(routes === 'V,NV,V', `soonest first, got ${routes}`);
@@ -666,10 +677,10 @@ export const TESTS = [
     expect(/^\d:\d\d$/.test($('.tr-eta', first).textContent), `minutes and seconds under ten minutes, got ${$('.tr-eta', first).textContent}`);
     expect(!rows()[1].classList.contains('live') && $('.tr-sub', rows()[1]).textContent.includes('Scheduled'), 'untracked bus is scheduled');
     click(await until(() => byText('.tr-dir button', 'Outbound'), 'direction switch'));
-    await until(() => settings.transit.stop === 512 && rows().length === 1 && $('.tr-dest', rows()[0]).textContent.includes('Colonnade'), 'outbound side');
+    await until(() => settings.transit.stop === '512' && rows().length === 1 && $('.tr-dest', rows()[0]).textContent.includes('Colonnade'), 'outbound side');
     expect(!$('.transit .tr-note').hidden, 'a note when the stop lists fewer buses than fit');
     click(byText('.tr-dir button', 'Inbound'));
-    await until(() => settings.transit.stop === 511 && rows().length === 3 && $('.transit .tr-note').hidden, 'back to the inbound side');
+    await until(() => settings.transit.stop === '511' && rows().length === 3 && $('.transit .tr-note').hidden, 'back to the inbound side');
 
     // Move by dragging the top, resize from the corner, double-click the top to put it back.
     const ptr = (target, type, x, y) => target.dispatchEvent(new w.PointerEvent(type, { bubbles: true, button: 0, clientX: x, clientY: y }));
@@ -705,13 +716,168 @@ export const TESTS = [
 
     // Change the stop from the panel.
     click('.transit .tr-stop');
-    const search = await until(() => !$('.transit .tr-pick').hidden && $('.transit .tr-search'), 'stop search');
+    const search = await until(() => $('.transit .tr-pick.open input[aria-label="Search stops"]'), 'stop search');
     type(search, 'pattee', false);
-    click(await until(() => byText('.transit .tr-results button', 'Pattee Transit Center'), 'search result'));
-    await until(() => settings.transit.stop === 1 && $('.transit .tr-pick').hidden && byText('.transit .gp-empty', 'No more buses'), 'new stop picked');
+    click(await until(() => byText('.transit .tp-row', 'Pattee Transit Center'), 'search result'));
+    await until(() => settings.transit.stop === '1' && !$('.transit .tr-pick.open') && byText('.transit .gp-empty', 'No more buses'), 'new stop picked');
     expect($('.transit .tr-stop').textContent === 'Pattee Transit Center' && !$$('.transit .tr-dir button').length, 'stop name, no direction switch');
-    saveSettings({ show: { ...settings.show, transit: false }, transit: { stop: 511 } });
+    saveSettings({ show: { ...settings.show, transit: false }, transit: { stop: '511' } });
     await until(() => $('.transit').classList.contains('off'), 'hidden when switched off');
+  }],
+
+  ['Bus times: a stop saved before other agencies existed keeps working, with nothing to do', async () => {
+    const saved = JSON.parse(localStorage.getItem('gh.settings'));
+    saved.transit = { stop: 511, x: 0.3, y: 0.2, scale: 1.2, rows: 2 };   // as older versions saved it
+    saved.show.transit = true;
+    localStorage.setItem('gh.settings', JSON.stringify(saved));
+    localStorage.setItem('gh.cata', '{}');
+    await load();
+    const { settings } = await modules('store');
+    await until(() => $$('.transit .tr-row:not(.tr-ghost)').length === 2 && $('.transit .tr-stop').textContent === 'Vairo Blvd at The Pointe', 'the same stop, live');
+    const t = settings.transit;
+    expect(t.agency === 'cata' && t.stop === '511' && t.x === 0.3 && t.y === 0.2 && t.scale === 1.2 && t.rows === 2, `kept: ${JSON.stringify(t)}`);
+    expect($('.transit').classList.contains('placed') && !localStorage.getItem('gh.cata'), 'still where it was; the old cache is gone');
+  }],
+
+  ['Bus times: choose an agency, Chrome\u2019s permission and saying no, stops near me', async () => {
+    await busPanel();
+    const { settings } = await modules('store');
+    const asked = [];
+    let answer = false;
+    const granted = new Set();
+    const before = w.chrome;
+    w.chrome = { ...before, permissions: {
+      contains: async ({ origins }) => origins.every((o) => granted.has(o)),
+      request: async ({ origins }) => { asked.push(...origins); if (answer) origins.forEach((o) => granted.add(o)); return answer; },
+      remove: async ({ origins }) => { origins.forEach((o) => granted.delete(o)); return true; },
+    } };
+    try {
+      click(await until(() => byText('.transit .tr-act', 'Choose your agency'), 'the first step'));
+      const input = await until(() => $('.transit .tr-pick.open .tp-agencies input'), 'the list of agencies');
+      expect($$('.transit .tp-results .tp-row').length > 8 && !asked.length, 'a list, and nothing asked yet');
+      type(input, 'boston', false);
+      expect($$('.transit .tp-results .tp-row').length === 1, 'search by city');
+      type(input, 'boston');
+      await until(() => byText('.transit .tp-hint.bad', 'can\u2019t show times'), 'saying no is explained');
+      expect(settings.transit.agency === null && asked.join() === 'https://cdn.mbta.com/*', `only that agency's address: ${asked}`);
+      type(input, 'nowhere at all', false);
+      expect(byText('.transit .tp-hint', 'You can add any agency below'), 'not on the list');
+      type(input, 'state college');
+      const search = await until(() => $('.transit input[aria-label="Search stops"]'), 'on to the stop');
+      expect(settings.transit.agency === 'cata' && asked.length === 1, 'an open agency needs no permission');
+      type(search, 'zzz', false);
+      await until(() => byText('.transit .tp-hint', 'No stops match'), 'no match');
+      click(byText('.transit .tp-near', 'Near me'));
+      await until(() => $$('.transit .tp-results .tp-row').length === 2, 'two stops nearby');
+      expect($('.transit .tp-results .tp-row').textContent.includes('Inbound') && /\d+ ft/.test($('.transit .tp-results .tp-row').textContent), 'closest first, with how far');
+      key('Escape', search);
+      expect(!$('.transit .tr-pick.open'), 'Escape closes it');
+      // An agent can choose an agency Chrome hasn't allowed yet: the panel asks for a click.
+      const { applyLayout } = await modules('bridge');
+      applyLayout([{ at: settings.layoutAt + 1, changes: { 'transit.agency': 'mbta', 'transit.stop': '110' }, source: 'QA' }]);
+      const box = await until(() => $('.transit .tp-allow'), 'Chrome needs your OK');
+      expect(box.textContent.includes('cdn.mbta.com'), 'it names the address');
+      click($('.tp-go', box));
+      await until(() => box.textContent.includes('can\u2019t show times'), 'no again');
+    } finally { w.chrome = before; }
+  }],
+
+  ['Bus times: add your own agency; a wrong key and a wrong link are explained; remove it', async () => {
+    await busPanel('cata', '511');
+    const { settings } = await modules('store');
+    let code = 401;
+    const at = Date.now();
+    w.__ghFetch.push([/oba\.maple\.example/, (url) => ({ code, data: /arrivals/.test(url)
+      ? { entry: { arrivalsAndDepartures: [{ tripId: 't', serviceDate: 1, stopSequence: 1, routeId: 'r', routeShortName: '10', tripHeadsign: 'Harbor <b>', predicted: true, predictedDepartureTime: at + 200_000, scheduledDepartureTime: at + 200_000 }] }, references: { routes: [] } }
+      : /stop\/m_1/.test(url) ? { entry: { id: 'm_1', name: 'Main St', direction: 'N' } } : { list: [{ id: 'm_1', name: 'Main St', direction: 'N', lat: 1, lon: 1 }] } })]);
+    click('.transit .tr-stop');
+    click(await until(() => $('.transit .tp-agency'), 'the current agency'));
+    click(await until(() => byText('.transit .tp-row', 'Add your own'), 'add your own'));
+    const form = await until(() => $('.transit .tp-form'), 'the form');
+    const f = (name) => $(`[name="${name}"]`, form);
+    const go = () => click($('.tp-go', form));
+    go();
+    expect(byText('.tp-hint.bad', 'Give the agency a name', form) && d.activeElement === f('name'), 'a name is needed');
+    type(f('name'), 'Maple City', false);
+    type(f('url'), 'nonsense', false);
+    go();
+    expect(byText('.tp-hint.bad', 'doesn\u2019t look right', form), 'a link that is not one');
+    type(f('url'), 'https://oba.maple.example/api/where', false);
+    expect($('.tp-seg .on', form).textContent === 'OneBusAway' && f('realtime').closest('label').hidden, 'the link says what kind it is');
+    type(f('key'), 'secret', false);
+    expect(f('key').type === 'password', 'the key is not shown');
+    go();
+    await until(() => byText('.tp-hint.bad', 'didn\u2019t accept that key', form), 'a wrong key');
+    expect(!settings.transit.own.length, 'nothing saved');
+    code = 200;
+    go();
+    const search = await until(() => $('.transit input[aria-label="Search stops"]'), 'added, on to the stop');
+    expect(settings.transit.own.length === 1 && settings.transit.agency === settings.transit.own[0].id, 'saved and chosen');
+    type(search, 'main', false);
+    click(await until(() => byText('.transit .tp-row', 'Main St'), 'its stop'));
+    await until(() => $('.transit .tr-row.live .tr-dest')?.textContent === 'Harbor <b>', 'its live times, as text');
+    expect($('.transit .tr-dir').textContent === 'Northbound' && $('.transit .tr-label').textContent === 'Maple City', 'direction and agency');
+    click('.transit .tr-stop');
+    click(await until(() => $('.transit .tp-agency'), 'the current agency'));
+    click(await until(() => $('.transit .tp-x'), 'remove'));
+    expect(!settings.transit.own.length && settings.transit.agency === null && settings.transit.stop === null, 'gone');
+    key('Escape', $('.transit .tp-field'));
+  }],
+
+  ['Bus times: loading, trouble and trying again; the last times stay when the agency goes quiet', async () => {
+    await busPanel();
+    const { settings, saveSettings } = await modules('store');
+    let mode = 'down';
+    w.__ghFetch.push([/StopDepartures/, () => (mode === 'down' ? new w.Response('', { status: 503 }) : new w.Response('[{"RouteDirections":[{"RouteId":43,"Departures":[{"STA":"/Date(' + (Date.now() + 300_000) + ')/"}]}]}]'))]);
+    saveSettings({ transit: { ...settings.transit, agency: 'cata', stop: '511' } });
+    expect($$('.transit .tr-ghost').length === 3, 'quiet shapes while it loads');
+    const again = await until(() => byText('.transit .tr-act', 'Try again'), 'trouble');
+    expect(byText('.transit .tr-say', 'isn\u2019t answering'), 'in plain words');
+    mode = 'up';
+    click(again);
+    await until(() => $$('.transit .tr-row:not(.tr-ghost)').length === 1 && $('.transit .tr-foot').textContent.includes('Live'), 'back');
+    mode = 'down';
+    w.dispatchEvent(new w.Event('online'));
+    await until(() => $('.transit .tr-foot').textContent.includes('Offline'), 'says so');
+    expect($$('.transit .tr-row:not(.tr-ghost)').length === 1 && $('.transit .tr-foot').classList.contains('stale'), 'the last times stay');
+  }],
+
+  ['Bus times from your agent: shown with their age, departed ones hidden, never as markup', async () => {
+    await busPanel('cata', '511');
+    const { settings, data, replaceData } = await modules('store');
+    const send = (departures, updatedAt) => replaceData({ ...data, transit: { title: 'Maple City', stop: 'Main St', source: 'Friday', updatedAt, departures } });
+    const iso = (min) => new Date(Date.now() + min * 60_000).toISOString();
+    click('.transit .tr-stop');
+    click(await until(() => $('.transit .tp-agency'), 'the current agency'));
+    click(await until(() => byText('.transit .tp-row', 'My AI agent'), 'my agent'));
+    await until(() => settings.transit.agency === 'agent' && byText('.transit .tr-say', 'Nothing from your agent yet'), 'nothing sent yet');
+    send([
+      { id: 'gone', route: '10', headsign: 'Left', at: iso(-4) }, { id: 'a', route: '10', headsign: '<img src=x onerror="window.__pwned=1">', at: iso(9), scheduled: iso(5), live: true, color: '#0066cc' },
+      { id: 'b', route: '12', headsign: 'Depot', at: iso(30) }, { id: 'bad', route: '12', headsign: 'No time', at: 'soon' },
+    ], Date.now() - 5 * 60_000);
+    const rows = () => $$('.transit .tr-row:not(.leave, .tr-ghost)');
+    await until(() => rows().length === 2, 'two still to come');
+    expect(rows()[0].textContent.includes('4 min late') && $('.tr-dest', rows()[0]).textContent.startsWith('<img') && !w.__pwned, 'agent text stays text');
+    await until(() => $('.transit .tr-foot').textContent === 'From Friday \u00b7 5 min ago', `how old it is, got ${$('.transit .tr-foot').textContent}`);
+    expect($('.transit .tr-stop').textContent === 'Main St' && $('.transit .tr-label').textContent === 'Maple City', 'its stop and title');
+    send([{ id: 'gone', route: '10', headsign: 'Left', at: iso(-4) }], Date.now() - 3 * 3600_000);
+    await until(() => byText('.transit .tr-say', 'Every bus Friday sent has left'), 'all gone');
+    expect($('.transit .tr-foot').classList.contains('stale') && $('.transit .tr-foot').textContent.includes('3h ago'), 'marked old');
+  }],
+
+  ['Bus times from your agent arrive with everything else it sends, and an empty list clears them', async () => {
+    const bridge = await withBridge();
+    await busPanel('agent');
+    const at = new Date(Date.now() + 9 * 60_000).toISOString();
+    const state = { title: 'Maple City', stop: 'Main St', source: 'Friday', updatedAt: Date.now(), departures: [{ id: 'a', route: '10', headsign: 'Harbor', at }] };
+    bridge.push({ transit: state });
+    await until(() => $('.transit .tr-row:not(.leave, .tr-ghost) .tr-dest')?.textContent === 'Harbor' && $('.transit .tr-foot').textContent.includes('From Friday'), 'the times it sent');
+    const { settings, saveSettings, data } = await modules('store');
+    expect(data.transit.stop === 'Main St', 'kept with the rest of the synced data');
+    bridge.push({ transit: { title: '', stop: '', source: '', updatedAt: 0, departures: [] } });
+    await until(() => byText('.transit .tr-say', 'Nothing from your agent yet') && !$('.transit .tr-row:not(.leave, .tr-ghost)'), 'cleared');
+    saveSettings({ show: { ...settings.show, transit: false } });
+    bridge.stop();
   }],
 
   ['Agent layout changes apply once, and the user can change them back', async () => {
@@ -1507,10 +1673,11 @@ export const TESTS = [
     expect(settings.below.mode === 'top' && !settings.show.weather && !settings.show.focusButton && !settings.show.focusStat, 'slot and tiles saved');
     click(tile('Bus times'));
     const bus = $('.ob-bus');
-    expect(settings.show.transit && !bus.hidden && d.activeElement === $('input', bus), 'bus times opens a stop search');
-    type($('input', bus), 'Vairo', false);
-    click(await until(() => byText('.ob-results button', 'Vairo Blvd at The Pointe Inbound'), 'stop results'));
-    await until(() => settings.transit.stop === 511 && $('.ob-picked').textContent.includes('Vairo Blvd at The Pointe Inbound'), 'the stop saved');
+    expect(settings.show.transit && !bus.hidden && d.activeElement === $('input', bus), 'bus times opens the agency search');
+    type($('input', bus), 'state college');
+    type(await until(() => $('input[aria-label="Search stops"]', bus), 'then the stop'), 'Vairo in', false);
+    click(await until(() => byText('.tp-row', 'Vairo Blvd at The Pointe', bus), 'stop results'));
+    await until(() => settings.transit.stop === '511' && $('.tp-picked', bus).textContent === 'Vairo Blvd at The Pointe, Inbound', 'the stop saved');
     click('.ob-cta');
     await until(() => $('.ob-s-look') && !$('.ob-scene.leaving'), 'make it yours');
     expect($$('.ob-font-sample').every((el) => /^Good \w+, Sam\.$/.test(el.textContent)), 'each font shows your greeting');
@@ -1525,7 +1692,8 @@ export const TESTS = [
     await until(() => $('.ob-s-screen') && !$('.ob-scene.leaving'), 'back to your screen');
     expect($('.ob-s-screen').style.getPropertyValue('--dir') === '-1', 'back reverses the direction');
     expect(byText('.ob-slot button', 'Top three').classList.contains('on') && tile('Weather').getAttribute('aria-pressed') === 'false'
-      && tile('Bus times').classList.contains('on') && !$('.ob-bus').hidden && $('.ob-picked').textContent.includes('Vairo'), 'choices kept');
+      && tile('Bus times').classList.contains('on') && !$('.ob-bus').hidden, 'choices kept');
+    await until(() => $('.ob-bus .tp-picked').textContent.includes('Vairo'), 'and the stop');
     key('Enter', $('.ob-tile'));   // Enter on a control presses it; it doesn't move on
     key('Enter');
     await until(() => $('.ob-s-look') && !$('.ob-scene.leaving'), 'Enter continues');
@@ -1536,7 +1704,7 @@ export const TESTS = [
     await load();
     await until(() => $('.ob-s-agent'), 'the same scene after a reload');
     const { settings: kept } = await modules('store');
-    expect(kept.appearance.theme === 'light' && kept.appearance.font === 'modern' && kept.photos.region === 'pa' && kept.transit.stop === 511, 'choices survived the reload');
+    expect(kept.appearance.theme === 'light' && kept.appearance.font === 'modern' && kept.photos.region === 'pa' && kept.transit.stop === '511', 'choices survived the reload');
   }],
 
   ['Onboarding: a reload resumes the scene you were on; the dashboard stays out of reach', async () => {
@@ -1547,7 +1715,7 @@ export const TESTS = [
     await sleep(150);
     expect($('#settings').hidden && !$('.tasks-pop.open') && $('#board').hidden && !d.body.classList.contains('focus-mode'), 'shortcuts do nothing');
     const { settings } = await modules('store');
-    expect(settings.appearance.theme === 'light' && settings.transit.stop === 511, 'choices survived the reload');
+    expect(settings.appearance.theme === 'light' && settings.transit.stop === '511', 'choices survived the reload');
   }],
 
   ['Onboarding without a bridge: a start-your-bridge card, Later skips ahead, the dashboard assembles', async () => {

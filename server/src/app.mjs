@@ -10,6 +10,7 @@ import { createDaily } from './daily.mjs';
 import { createDashboards } from './dashboards.mjs';
 import { createMailer, welcomeEmail } from './email.mjs';
 import { floodGate, limit } from './limits.mjs';
+import { createStops } from './stops.mjs';
 import { createNeonAuth } from './neonauth.mjs';
 import * as pages from './pages.mjs';
 import { bearer, HttpError, ipOf, isObject, json, log, readJson, safeEqual, text } from './util.mjs';
@@ -34,11 +35,11 @@ const whole = (v, what) => {
   return n;
 };
 
-export function createApp({ db, config, fetch = globalThis.fetch, later = (p) => { p.catch(() => {}); }, auth: givenAuth, mailer: givenMailer, readCalendar = createCalendar() }) {
+export function createApp({ db, config, fetch = globalThis.fetch, later = (p) => { p.catch(() => {}); }, auth: givenAuth, mailer: givenMailer, readCalendar = createCalendar(), stops = createStops() }) {
   const auth = givenAuth || createNeonAuth({ ...config, fetch });
   const mailer = givenMailer || createMailer({ config, fetch });
   const analytics = createAnalytics({ config, fetch, later });
-  const dashboards = createDashboards({ db, config });
+  const dashboards = createDashboards({ db, config, stops });
   const agents = createAgents({ db, auth, config, dashboards, analytics });
   const connect = createConnect({
     db, auth, config, newState: core.createState,

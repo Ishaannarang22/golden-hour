@@ -15,7 +15,7 @@ const connect = async (who, level, query = s.neon.oauthQuery()) => s.call('POST'
 test('permissions: every tool has a level, and an unknown one needs full', () => {
   const names = (level) => core.toolsFor(level).map((t) => t.name);
   assert.ok(names('read').every((n) => core.findTool(n).annotations.readOnlyHint));
-  for (const n of ['put_card', 'show_view', 'set_routine', 'check_in', 'show_message']) { assert.ok(names('show').includes(n)); assert.ok(!names('read').includes(n)); }
+  for (const n of ['put_card', 'show_view', 'set_routine', 'check_in', 'show_message', 'set_departures']) { assert.ok(names('show').includes(n)); assert.ok(!names('read').includes(n)); }
   for (const n of ['add_tasks', 'delete_task', 'set_main_goal', 'set_top_tasks', 'customize', 'add_note']) { assert.equal(levelFor(core.findTool(n)), 'full'); assert.ok(!names('show').includes(n)); }
   assert.equal(levelFor({ name: 'save_design', annotations: { readOnlyHint: false } }), 'full');
   assert.equal(allows('admin', core.findTool('get_guide')), false);
