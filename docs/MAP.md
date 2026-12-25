@@ -665,6 +665,10 @@ A 20 s `setInterval` (`housekeep`) near the bottom of `bridge/server.mjs`, start
 
 `publicState()` (what dashboards receive) excludes `events`, `calendarSources`, `layout` (sent as its own SSE event), `top.finished` and the routine's `paused`, `deleted` and `wishesSeen` (`routine.publicRoutine`).
 
+### The hosted server (`server/`)
+
+The server that takes the bridge's place, for many people. It runs `core/` the same way, through `server/src/adapter.mjs`, with a Postgres row for each person instead of `state.json` and polling instead of SSE. The extension doesn't use it yet. Routes are in one table in `server/src/app.mjs`; how it works, settings, tests and deploying are in `server/README.md`.
+
 ## 10. Agent cards pipeline
 
 1. Agent calls `put_card` (MCP or `POST /api/tools/put_card`). `callTool` runs `canvas.putCard(state, card, agent)` in `core/canvas.mjs`:
