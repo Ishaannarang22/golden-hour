@@ -20,8 +20,9 @@ function unfold(text) {
 // NAME;PARAM="may hold : and ;":value
 function parseLine(line) {
   const m = line.match(/^((?:[^:"]|"[^"]*")+):(.*)$/s);
-  if (!m) return null;
-  const [name, ...rawParams] = m[1].match(/(?:[^;"]|"[^"]*")+/g);
+  const parts = m?.[1].match(/(?:[^;"]|"[^"]*")+/g);
+  if (!parts) return null;
+  const [name, ...rawParams] = parts;
   const params = Object.fromEntries(rawParams.map((p) => {
     const i = p.indexOf('=');
     return [p.slice(0, i).toUpperCase(), p.slice(i + 1).replace(/^"|"$/g, '')];
@@ -32,10 +33,10 @@ function parseLine(line) {
 const words = (s) => s.slice(0, MAX_TEXT).replace(/\\([\\;,nN])/g, (_, c) => (c === 'n' || c === 'N' ? '\n' : c));
 
 const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
-const TAGS = /<\/?(?:a|b|i|u|p|em|hr|ul|ol|li|h[1-6]|div|span|font|strong|small|table|tbody|thead|t[rdh]|html|head|body|meta)(?=[\s>/])[^>]*>/gi;
+const TAGS = /<\/?(?:a|b|i|u|p|em|hr|ul|ol|li|h[1-6]|div|span|font|strong|small|table|tbody|thead|t[rdh]|html|head|body|meta)(?=[\s>/])[^<>]*>/gi;
 // Calendars often send HTML in descriptions. Keep the words and line breaks only.
 function plain(s) {
-  return s.replace(/<(?:br|\/p|\/div|\/li)(?=[\s>/])[^>]*>/gi, '\n').replace(TAGS, '')
+  return s.replace(/<(?:br|\/p|\/div|\/li)(?=[\s>/])[^<>]*>/gi, '\n').replace(TAGS, '')
     .replace(/&(?:#(\d+)|(\w+));/g, (all, n, name) => (n ? String.fromCodePoint(Math.min(+n, 0x10ffff)) : ENTITIES[name] ?? all))
     .replace(/\n{3,}/g, '\n\n').trim();
 }
@@ -131,7 +132,8 @@ function parseDuration(s) {
 function parseRule(s) {
   return Object.fromEntries(s.split(';').map((kv) => kv.split('=')).map(([k, v = '']) => [k.toUpperCase(), [...new Set(v.toUpperCase().split(','))].slice(0, MAX_LIST).join(',')]));
 }
-const numbers = (s) => (s ? s.split(',').map(Number).filter(Number.isFinite) : null);
+// The numbers in a list, or null when it has none, as if the list weren't there.
+const numbers = (s) => { const all = (s || '').split(',').filter(Boolean).map(Number).filter(Number.isFinite); return all.length ? all : null; };
 
 // The days of one month a monthly or yearly rule falls on, in order.
 function daysInMonth(y, m, rule, fallback) {
@@ -229,7 +231,9 @@ export function meetingService(link) {
 function meetingLink(...texts) {
   for (const text of texts) {
     for (const [raw] of (text || '').replace(/&amp;/g, '&').matchAll(/https?:\/\/[^\s<>"]+/gi)) {
-      let url = raw.replace(/[).,;\]]+$/, '');
+      let end = raw.length;
+      while (').,;]'.includes(raw[end - 1])) end -= 1;   // the sentence around the link
+      let url = raw.slice(0, end);
       // Outlook wraps links it has checked.
       if (/^https:\/\/[\w.]*safelinks\.protection\.outlook\.com\//i.test(url)) url = new URL(url).searchParams.get('url') || '';
       if (meetingService(url)) return safeUrl(url);
@@ -327,11 +331,11 @@ export function parseICS(text, { fromMs = Date.now() - DAY, toMs = Date.now() + 
     } else end = start + (e.end ? toUtc(e.end) - toUtc(e.start) : e.duration ?? 0);
     end = Math.max(start, end);
     if (end < fromMs || start > toMs) return;
+    e.read ??= { link: meetingLink(...e.links, e.url, e.location, e.notes), notes: plain(e.notes || '').slice(0, NOTES_MAX) };   // once for all its repeats
     out.push({
       id: `${e.uid || e.title || ''}|${dates?.day ?? start}`,
       title: e.title || '(No title)', start, end, allDay, ...dates,
-      location: e.location || '', link: meetingLink(...e.links, e.url, e.location, e.notes), calendar,
-      notes: plain(e.notes || '').slice(0, NOTES_MAX), url: e.url || '', free: !!e.free,
+      location: e.location || '', ...e.read, calendar, url: e.url || '', free: !!e.free,
     });
   }
 

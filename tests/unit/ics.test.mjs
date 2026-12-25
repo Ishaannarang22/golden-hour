@@ -198,3 +198,14 @@ test('all-day events and times without a zone use the time zone asked for, where
   const here = read();
   assert.equal(here.Holiday.start, new Date(2026, 11, 1).getTime(), 'without one, the day begins at midnight on this computer');
 });
+
+test('a broken line or list in a file does not stop the rest from being read, or take long', () => {
+  const t0 = performance.now();
+  const daily = (uid, notes) => [`UID:${uid}`, 'DTSTART:20261130T100000Z', 'RRULE:FREQ=DAILY', `DESCRIPTION:${notes}`];
+  const out = parseICS(ics([';:x', 'UID:m', 'SUMMARY:Birthday', 'DTSTART:20261130T100000Z', 'RRULE:FREQ=YEARLY;BYMONTH=abc;BYMONTHDAY=x;BYSETPOS=?'],
+    daily('t', '<p '.repeat(6600)), daily('p', `https://${')'.repeat(19_000)}a`), daily('j', 'Join (https://meet.google.com/abc-defg-hij).')), window7);
+  assert.deepEqual(out.filter((e) => e.title === 'Birthday').map(iso), ['2026-11-30T10:00'], 'a list with no numbers counts as not there');
+  assert.equal(out.length, 1 + 3 * 6);
+  assert.ok(out.filter((e) => e.id.startsWith('j|')).every((e) => e.link === 'https://meet.google.com/abc-defg-hij'), 'the sentence around a link is left out');
+  assert.ok(performance.now() - t0 < 1000, `took ${Math.round(performance.now() - t0)} ms`);
+});
