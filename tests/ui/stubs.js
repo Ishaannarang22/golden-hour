@@ -26,8 +26,8 @@
       { RouteId: 25, RouteAbbreviation: 'NV', LongName: 'Havershire/Vairo/Toftrees/Downtown', Color: '635f5f', TextColor: 'ffffff' },
     ]],
     [/catabus\.com\/InfoPoint\/rest\/Stops\/GetAllStops/, () => [
-      { StopId: 511, Name: 'Vairo Blvd at The Pointe Inbound' }, { StopId: 512, Name: 'Vairo Blvd at The Pointe Outbound' },
-      { StopId: 1, Name: 'Pattee Transit Center' },
+      { StopId: 511, Name: 'Vairo Blvd at The Pointe Inbound', Latitude: 37.771, Longitude: -122.42 }, { StopId: 512, Name: 'Vairo Blvd at The Pointe Outbound', Latitude: 37.772, Longitude: -122.42 },
+      { StopId: 1, Name: 'Pattee Transit Center', Latitude: 40.79, Longitude: -77.86 },
     ]],
     [/calendar\.google\.com\/calendar\/ical\/test\//, () => {
       const utc = (mins) => new Date(Date.now() + mins * 60_000).toISOString().replace(/[-:]|\.\d+/g, '');
@@ -50,12 +50,15 @@
     [/geocoding-api\.open-meteo\.com\/v1\/reverse/, () => ({ results: [{ name: 'San Francisco' }] })],
     [/geocoding-api\.open-meteo\.com\/v1\/search/, () => ({ results: [{ name: 'Kyoto', admin1: 'Kyoto', country: 'Japan', timezone: 'Asia/Tokyo', latitude: 35, longitude: 135.7 }] })],
   ];
+  window.__ghFetch = [];
   const realFetch = window.fetch.bind(window);
   window.fetch = (input, init) => {
     const url = String(input?.url || input);
     if (bridge.on && url.startsWith(`${location.origin}/api/`)) return bridge.fetch(url, init);
-    const hit = fixtures.find(([re]) => re.test(url));
-    const body = hit?.[1]();
+    // A test can add its own: __ghFetch.push([pattern, (url) => body or Response]).
+    const hit = [...window.__ghFetch, ...fixtures].find(([re]) => re.test(url));
+    const body = hit?.[1](url);
+    if (body instanceof Response) return Promise.resolve(body);
     if (hit) return Promise.resolve(new Response(typeof body === 'string' ? body : JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } }));
     return realFetch(input, init);
   };

@@ -14,6 +14,7 @@ browser    --  /connect, /account      --+        |
 - `api/index.mjs` is the only Vercel function. It hands every request to `src/app.mjs`, where all routes are in one table.
 - `src/adapter.mjs` is the only file that imports `core/`. What a tool, op, view or schedule does is decided there, not here.
 - **Changes take turns.** Every change is one transaction that locks that person's row (`change` in `src/dashboards.mjs`), runs what is due, does the work and saves once. If the work fails, nothing is saved. Calendar links and bus stops are read without the lock.
+- **Bus stops** come from the agencies the extension ships with, never from an address an agent sends (`src/stops.mjs`). One read may take 15 seconds, 40 MB for a whole timetable and 10 MB for its list of stops; past that the agent gets a sentence that says so. Lists are kept for a day, in the instance and in Vercel's Runtime Cache.
 - **Sync is polling.** A tab asks `GET /v1/sync` with the revision it has. Usually the answer is "nothing new", from one small query. The answer also says when to ask again, so the pace can change without a new extension.
 - **Ops apply once.** Each has an id, and an op that arrives again is reported as a duplicate. `src/shapes.mjs` checks every op and rebuilds it from known keys. A bad one is refused by itself and the rest still apply.
 - **No clock runs.** Schedules, expiring cards and views happen when a tab or an agent next asks after they are due. `next_run` says when that is.

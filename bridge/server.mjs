@@ -25,6 +25,7 @@ import { handleMcp } from '../core/mcp.mjs';
 import { setTimeZone } from '../core/canvas.mjs';
 import { agentPrompt, FORMS } from '../core/prompt.mjs';
 import { tailscaleStatus, startFunnel } from './tailscale.mjs';
+import { createStopSearch } from '../extension/js/transit/findstops.js';
 
 globalThis.crypto ??= crypto.webcrypto;   // Node 18 has no global one, and core makes its ids with it
 
@@ -95,6 +96,7 @@ const ctx = {
     return null;
   },
   calendar: (days) => (state.calendarSources.length ? calendarEvents(days) : null),
+  stops: createStopSearch(),
   guide: fs.readFileSync(path.join(HERE, 'AGENT_GUIDE.md'), 'utf8'),
   kit: fs.readFileSync(path.join(STATIC_ROOT, 'css/kit.css'), 'utf8'),
   version: VERSION,

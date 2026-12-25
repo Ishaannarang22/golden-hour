@@ -1,4 +1,6 @@
 // Settings (local to this browser) and dashboard data (tasks, focus), with a tiny event bus.
+import { migrateTransit } from './transit/agencies.js';
+import { NO_TRANSIT } from './transit/agent.js';
 
 const PREFIX = 'gh.';
 
@@ -53,7 +55,9 @@ export const DEFAULT_SETTINGS = {
   focusExtras: { showTasks: true, topTaskInCenter: false, countUp: false, showLinks: true, showCalendar: true, showWidgets: false },
   search: { engine: 'google' },
   agenda: { x: null, y: null, scale: 1 },   // spot (0-1) and size of the calendar panel
-  transit: { stop: null, x: null, y: null, scale: 1 },   // CATA stop id, picked by the user or their agent; spot (0-1) and size of the panel
+  // agency: an id from transit/agencies.js, one of `own` (agencies the person added, with any key), or 'agent'. stop: that
+  // agency's stop id. Then the spot (0-1) and size of the panel.
+  transit: { agency: null, stop: null, own: [], x: null, y: null, scale: 1 },
   onboarding: { done: false, step: 0, started: false, agent: '', publicUrl: '' },
   tips: { footer: { done: false, shown: 0 } },   // one-time notes: how to hide Chrome's footer   // first-run setup: the scene you're on, how your agent connects
   layoutAt: 0,                   // time of the last agent layout change applied here (bridge clock)
@@ -75,6 +79,7 @@ const DEFAULT_DATA = {
   timeZone: '',                    // the person's time zone, as the bridge knows it
   wishes: { text: '', updatedAt: 0 },   // what the person wants from their screen, in their words
   routine: { owner: '', items: [], lastCheckIn: 0, staleSince: 0 },   // the routine their agent keeps
+  transit: NO_TRANSIT,             // departures an agent sends for the bus panel (shape in transit/agent.js)
   updatedAt: 0,
 };
 
@@ -128,6 +133,9 @@ if (Array.isArray(settings.photos.categories)) {
   settings.photos.off = ['parks', 'waterfalls', 'greenery', 'goldengate', 'sf', 'wine', 'coast', 'lakes', 'socal', 'desert', 'mine'].filter((id) => !was.includes(id));
   delete settings.photos.categories;
 }
+// Before other agencies existed only a CATA stop number was saved: that stop keeps working.
+migrateTransit(settings.transit);
+localStorage.removeItem('gh.cata');
 export let data = merge(DEFAULT_DATA, read('data', {}));
 
 export function saveSettings(patch) {

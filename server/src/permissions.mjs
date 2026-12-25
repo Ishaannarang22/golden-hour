@@ -10,7 +10,7 @@ export const LEVELS = {
   full: { label: 'Full help', about: 'Also change your tasks, goals, notes, layout and designs, and start focus and sounds.' },
 };
 const RANK = ['read', 'show', 'full'];
-const SHOW = new Set(['check_in', 'set_routine', 'put_card', 'remove_card', 'show_view', 'clear_view', 'get_events', 'schedule', 'cancel_schedule', 'show_message']);
+const SHOW = new Set(['check_in', 'set_routine', 'put_card', 'remove_card', 'show_view', 'clear_view', 'get_events', 'schedule', 'cancel_schedule', 'show_message', 'set_departures']);
 
 export const isReadOnly = (tool) => tool.annotations?.readOnlyHint === true;
 export const levelFor = (tool) => (isReadOnly(tool) ? 'read' : SHOW.has(tool.name) ? 'show' : 'full');

@@ -134,7 +134,7 @@ The ChatGPT desktop app runs the bridge as a local MCP server, and its schedules
 
 ### E. A Dot or another cloud agent, with your own computer off
 
-A ChatGPT Dot runs in the cloud, so the bridge needs a public HTTPS address on a Mac that stays on. Your Dot posts with its own key, as a Bearer header on `POST /api/tools/<name>` only. That key can keep your screen: `get_guide`, `get_dashboard`, `check_in`, `set_routine`, `put_card`, `remove_card`, `list_cards`, `get_events`, `show_view`, `clear_view`, `set_top_tasks`, `get_layout`, `customize`, `find_bus_stops`, `list_tasks`, `add_tasks`, `update_task`, `complete_task`, `set_main_goal`, `set_metric`, `add_countdown`, `get_calendar` and `show_message`. It can't read notes, delete tasks, schedule, control focus, sounds or Spotify, or fetch the prompt, and it doesn't work over MCP.
+A ChatGPT Dot runs in the cloud, so the bridge needs a public HTTPS address on a Mac that stays on. Your Dot posts with its own key, as a Bearer header on `POST /api/tools/<name>` only. That key can keep your screen: `get_guide`, `get_dashboard`, `check_in`, `set_routine`, `put_card`, `remove_card`, `list_cards`, `get_events`, `show_view`, `clear_view`, `set_top_tasks`, `get_layout`, `customize`, `find_bus_stops`, `set_departures`, `list_tasks`, `add_tasks`, `update_task`, `complete_task`, `set_main_goal`, `set_metric`, `add_countdown`, `get_calendar` and `show_message`. It can't read notes, delete tasks, schedule, control focus, sounds or Spotify, or fetch the prompt, and it doesn't work over MCP.
 
 **One file for another Mac:** `npm run mac-setup` builds `dist/golden-hour-mac-setup.zip`. Send it over (AirDrop works), unzip it and run `Setup.command`. It installs the bridge in public mode, asks before turning on the public address, and walks through the extension, the Dot prompt and the status page. The steps by hand:
 
@@ -169,7 +169,7 @@ The status page at `http://127.0.0.1:7788/status` shows whether the bridge and p
 
 If that key ever leaks, delete `agentKey` from `config.json`, restart the bridge and copy the prompt again.
 
-The same key can also shape your screen: `get_layout`, `customize` and `find_bus_stops`. Ask your Dot something like "show my calendar panel on the right and bus times for College and Allen", and give it the commands in the same form as the prompt, for example:
+The same key can also shape your screen: `get_layout`, `customize` and `find_bus_stops`. Ask your Dot something like "show my calendar panel on the right and bus times for Main and 5th", and give it the commands in the same form as the prompt, for example:
 
 ```bash
 curl -sS -X POST https://<your-mac>.<your-tailnet>.ts.net/api/tools/customize -H 'Authorization: Bearer <agent key>' -H 'Content-Type: application/json' -d '{"changes":{"show.agenda":true}}'

@@ -1,7 +1,6 @@
 // The tools agents call: what they are, who may call them and what each does. Used over MCP (mcp.mjs) and plain HTTP.
 
 import { LAYOUT, checkChanges, describe } from '../extension/js/layout.js';
-import { fetchStops, matchStops } from '../extension/js/cata.js';
 import * as canvas from './canvas.mjs';
 import * as designs from './designs.mjs';
 import * as routine from './routine.mjs';
@@ -92,11 +91,12 @@ export const TOOLS = [
   { name: 'show_today_board', title: "Show today's board", description: "Open (or close) the full-screen board of today's tasks.", inputSchema: { type: 'object', properties: { open: { type: 'boolean' } } }, annotations: WRITE },
   { name: 'get_layout', title: 'See the screen settings', description: "See what you can change on the user's screen with customize, and how it is set now: which pieces show, where the glass panels sit, the look and the clock.", inputSchema: NONE, annotations: READ },
   { name: 'customize', title: 'Change the screen', description: "Change the user's screen. Send only the settings to change, by name from get_layout, e.g. {\"show.agenda\": true, \"appearance.theme\": \"light\"}. Every dashboard applies it, now if open, otherwise the next time it opens. The user can change it back in Settings.", inputSchema: { type: 'object', properties: { changes: { type: 'object', description: 'Setting name to new value' } }, required: ['changes'] }, annotations: { ...WRITE, idempotentHint: true } },
-  { name: 'find_bus_stops', title: 'Find bus stops', description: 'Find CATA bus stops (State College, PA) by street or place name, to set transit.stop with customize.', inputSchema: { type: 'object', properties: { query: str('Street or place, e.g. "College Allen" or "Pattee"') }, required: ['query'] }, annotations: { ...READ, openWorldHint: true } },
+  { name: 'find_bus_stops', title: 'Find bus stops', description: "Find stops by street or place name at the user's transit agency, to set transit.agency and transit.stop with customize.", inputSchema: { type: 'object', properties: { query: str('Street or place, e.g. "Main and 5th"'), agency: str('Agency id from transit.agency in get_layout. Default: the one the user chose') }, required: ['query'] }, annotations: { ...READ, openWorldHint: true } },
+  { name: 'set_departures', title: 'Send bus times', description: 'Send the next departures from the user\'s stop, for an agency Golden Hour can\'t read itself. They show in the bus panel when its agency is "My AI agent" (transit.agency "agent"). Only send times you looked up from the agency or a live source, never guesses. Each call replaces the last one, departures leave the panel as they pass, and an empty list clears it. The panel shows how old they are, so send new ones before the last has left.', inputSchema: { type: 'object', properties: { title: str('Agency or line, a few words'), stop: str('Name of the stop'), departures: { type: 'array', maxItems: 60, description: 'Up to 60, soonest first', items: { type: 'object', properties: { id: str('Stable id for this departure, e.g. its trip number'), route: str('Route number or short name, up to 12 characters'), headsign: str('Where it goes'), at: str('When it leaves, ISO with a zone: 2027-01-05T08:15:00-05:00'), scheduled: str('The timetable time, if at is a live estimate. Shows how late it is'), live: { type: 'boolean', description: 'true if at comes from live tracking' }, color: str('Route color, #rrggbb') }, required: ['at'] } } }, required: ['departures'] }, annotations: { ...WRITE, idempotentHint: true } },
 ];
 
 // Everything a cloud agent needs to keep the screen; never notes, deleting, schedules, focus, sound or Spotify.
-export const AGENT_TOOLS = new Set(['get_guide', 'get_dashboard', 'check_in', 'set_routine', 'put_card', 'remove_card', 'list_cards', 'save_design', 'list_designs', 'get_design', 'delete_design', 'get_events', 'show_view', 'clear_view', 'set_top_tasks', 'get_layout', 'customize', 'find_bus_stops', 'list_tasks', 'add_tasks', 'update_task', 'complete_task', 'set_main_goal', 'set_metric', 'add_countdown', 'get_calendar', 'show_message']);
+export const AGENT_TOOLS = new Set(['get_guide', 'get_dashboard', 'check_in', 'set_routine', 'put_card', 'remove_card', 'list_cards', 'save_design', 'list_designs', 'get_design', 'delete_design', 'get_events', 'show_view', 'clear_view', 'set_top_tasks', 'get_layout', 'customize', 'find_bus_stops', 'set_departures', 'list_tasks', 'add_tasks', 'update_task', 'complete_task', 'set_main_goal', 'set_metric', 'add_countdown', 'get_calendar', 'show_message']);
 
 // ---------------------------------------------------------------- who is calling
 export function displayAgent(clientName = '') {
@@ -135,8 +135,6 @@ async function cameOut(ctx, card, tabs) {
   }
   return lines;
 }
-
-let busStops = { at: 0, list: [] };   // every CATA stop, the same for everyone, fetched once a day
 
 // Runs a tool for ctx (see dashboard.mjs) and returns its answer as text. Throws with a plain message when it can't.
 export async function callTool(name, args, ctx) {
@@ -265,9 +263,21 @@ export async function callTool(name, args, ctx) {
       return errors.length ? `${done} Skipped: ${errors.join('; ')}.` : done;
     }
     case 'find_bus_stops': {
-      if (Date.now() - busStops.at > 86_400_000) busStops = { at: Date.now(), list: await fetchStops() };
-      const hits = matchStops(busStops.list, String(a.query || ''), 8);
-      return hits.length ? text(hits.map((x) => ({ stop: x.StopId, name: x.Name }))) : `No CATA stops match "${a.query}".`;
+      if (!ctx.stops) return "Stops can't be searched from here. Ask the user to pick theirs in Settings > Bus.";
+      // The agency asked for, else what the last dashboard reported, else what an agent set before one did.
+      const seen = (await ctx.presence())?.layout?.values;
+      const chosen = seen ? seen['transit.agency'] : state.layout.findLast((e) => e.changes['transit.agency'])?.changes['transit.agency'];
+      const found = await ctx.stops({ agency: a.agency || chosen || undefined, query: String(a.query || '') });
+      return typeof found === 'string' ? found : text(found);
+    }
+    case 'set_departures': {
+      const errors = ops.setDepartures(state, a, agent);
+      await commit(ctx);
+      const n = state.transit.departures.length;
+      if (!n) return 'Cleared the departures you sent.';
+      const seen = (await ctx.presence())?.layout?.values;
+      const shown = seen?.['show.transit'] && seen['transit.agency'] === 'agent';
+      return `Saved ${n} departure${n === 1 ? '' : 's'}.${shown ? '' : ' The bus panel may not be showing them: it needs show.transit true and transit.agency "agent" (customize), or the user can turn on Bus times and pick "My AI agent" in Settings > Bus.'}${errors.length ? ` Skipped: ${errors.join('; ')}.` : ''}`;
     }
     default: throw new Error(`Unknown tool ${name}`);
   }
